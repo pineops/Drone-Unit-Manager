@@ -33,14 +33,24 @@ WORKDIR /app
 # zlib1g is named so the security update is pulled in while the base image
 # still ships an older build (CVE-2026-76844, fixed in Debian's deb13u1).
 # The krb5 libraries (fixed in 1.21.3-5+deb13u2) and libzstd1 (fixed in
-# 1.5.7+dfsg-1+deb13u1) are named for the same reason.
+# 1.5.7+dfsg-1+deb13u1) are named for the same reason, as are glibc
+# (CVE-2026-136270, fixed in 2.41-12+deb13u6), OpenSSL (CVE-2026-107494,
+# fixed in 3.5.10-1~deb13u1) and shadow (CVE-2026-150246, fixed in
+# 1:4.17.5-0+deb13u1).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    libc-bin \
+    libc6 \
     libgssapi-krb5-2 \
     libk5crypto3 \
     libkrb5-3 \
     libkrb5support0 \
+    libssl3t64 \
     libzstd1 \
+    login.defs \
+    openssl \
+    openssl-provider-legacy \
+    passwd \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
