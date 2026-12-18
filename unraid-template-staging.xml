@@ -20,21 +20,21 @@
 -->
 <Container version="2">
   <Name>DroneUnitManager-Staging</Name>
-  <Repository>ghcr.io/jongaydos/drone-unit-manager:main</Repository>
-  <Registry>https://github.com/JonGaydos/Drone-Unit-Manager/pkgs/container/drone-unit-manager</Registry>
+  <Repository>ghcr.io/pineops/drone-unit-manager:main</Repository>
+  <Registry>https://github.com/pineops/Drone-Unit-Manager/pkgs/container/drone-unit-manager</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/JonGaydos/Drone-Unit-Manager/issues</Support>
-  <Project>https://github.com/JonGaydos/Drone-Unit-Manager</Project>
+  <Support>https://github.com/pineops/Drone-Unit-Manager/issues</Support>
+  <Project>https://github.com/pineops/Drone-Unit-Manager</Project>
   <Overview>
     Staging instance of Drone Unit Manager, tracking the :main channel. Every merge to main lands here, so changes can be exercised against a copy of real data before a release is cut and production moves. Runs on its own port and its own appdata directory; it shares nothing with the production container. If its appdata was seeded from production, clear the SMTP credentials and the Skydio token before first start, or this instance will email real recipients and sync the real Skydio account on a schedule. See docs/staging.md in the repository.
   </Overview>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:3015]/</WebUI>
   <TemplateURL/>
-  <Icon>https://raw.githubusercontent.com/JonGaydos/Drone-Unit-Manager/main/frontend/public/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/pineops/Drone-Unit-Manager/main/frontend/public/icon.png</Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

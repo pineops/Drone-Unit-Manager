@@ -156,7 +156,7 @@ docker run -d \
   -p 3014:8000 \
   -v /path/to/data:/app/data \
   -e TZ=America/Chicago \
-  ghcr.io/jongaydos/drone-unit-manager:latest
+  ghcr.io/pineops/drone-unit-manager:latest
 ```
 
 Open `http://localhost:3014` and complete the setup wizard.
@@ -166,7 +166,7 @@ Open `http://localhost:3014` and complete the setup wizard.
 ```yaml
 services:
   app:
-    image: ghcr.io/jongaydos/drone-unit-manager:latest
+    image: ghcr.io/pineops/drone-unit-manager:latest
     ports:
       - "3014:8000"
     volumes:
@@ -193,7 +193,7 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 ### Unraid
 
 1. Add container from the Community Applications template, or manually:
-   - Repository: `ghcr.io/jongaydos/drone-unit-manager:latest`
+   - Repository: `ghcr.io/pineops/drone-unit-manager:latest`
    - Port: 3014 -> 8000
    - Path: /mnt/user/appdata/drone-unit-manager -> /app/data
 2. Start the container

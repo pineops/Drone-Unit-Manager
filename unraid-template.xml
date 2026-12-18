@@ -1,21 +1,21 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>DroneUnitManager</Name>
-  <Repository>ghcr.io/jongaydos/drone-unit-manager:latest</Repository>
-  <Registry>https://github.com/JonGaydos/Drone-Unit-Manager/pkgs/container/drone-unit-manager</Registry>
+  <Repository>ghcr.io/pineops/drone-unit-manager:latest</Repository>
+  <Registry>https://github.com/pineops/Drone-Unit-Manager/pkgs/container/drone-unit-manager</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/JonGaydos/Drone-Unit-Manager/issues</Support>
-  <Project>https://github.com/JonGaydos/Drone-Unit-Manager</Project>
+  <Support>https://github.com/pineops/Drone-Unit-Manager/issues</Support>
+  <Project>https://github.com/pineops/Drone-Unit-Manager</Project>
   <Overview>
     Self-hosted drone fleet management platform. Track flights, pilots, certifications, equipment, and maintenance for your drone program. Features include Skydio Cloud API integration, interactive analytics dashboard, certification matrix, mission and training logs, customizable reports, and mobile-responsive design. Built for law enforcement and public safety drone programs.
   </Overview>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:3014]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/JonGaydos/Drone-Unit-Manager/main/unraid-template.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/JonGaydos/Drone-Unit-Manager/main/frontend/public/icon.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/pineops/Drone-Unit-Manager/main/unraid-template.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/pineops/Drone-Unit-Manager/main/frontend/public/icon.png</Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>

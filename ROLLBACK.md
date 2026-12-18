@@ -9,6 +9,10 @@ a "Roll production back" section for the release before it.
 3.4.x and later read `TRUSTED_PROXIES`, set to the tunnel's address
 (`172.17.0.1` on this host). 3.3.0 ignores that variable, so it can stay on a rollback.
 
+The repository moved to github.com/pineops/Drone-Unit-Manager on 2026-12-17.
+Releases after 3.7.2 publish to `ghcr.io/pineops/drone-unit-manager`. The
+images below were built before the move and stay at `ghcr.io/jongaydos`.
+
 | Version | Tag | Commit | Image | Extra Parameters |
 | --- | --- | --- | --- | --- |
 | 3.7.2 | `v3.7.2` | set when tagged | `ghcr.io/jongaydos/drone-unit-manager:3.7.2` (digest recorded after the tag build) | `--restart unless-stopped` |
