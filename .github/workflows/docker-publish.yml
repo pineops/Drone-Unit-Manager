@@ -145,7 +145,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       # GHCR requires a lowercase image path; github.repository can contain
-      # uppercase (e.g. JonGaydos/...). The build/Trivy steps use the
+      # uppercase (e.g. pineops/Drone-Unit-Manager). The build/Trivy steps use the
       # metadata-action's auto-lowercased tags; cosign/SBOM need it lowercased here.
       - name: Lowercase image ref
         if: github.event_name != 'pull_request'

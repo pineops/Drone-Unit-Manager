@@ -249,7 +249,7 @@ The sync data loss bug taught us that multi-phase operations (sync flights → s
 ## Infrastructure Notes
 
 ### Unraid Deployment
-- Docker image: `ghcr.io/jongaydos/drone-unit-manager:latest`
+- Docker image: `ghcr.io/pineops/drone-unit-manager:latest`
 - Port mapping: 3014 → 8000
 - Volume: `/mnt/user/appdata/drone-unit-manager` → `/app/data`
 - Contains: SQLite DBs, uploaded documents, photos, media cache

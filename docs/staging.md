@@ -50,7 +50,7 @@ send the digest to real recipients.
     docker run --rm \
       -v /mnt/user/appdata/drone-unit-manager-staging:/app/data \
       --entrypoint python \
-      ghcr.io/jongaydos/drone-unit-manager:main \
+      ghcr.io/pineops/drone-unit-manager:main \
       -c "import sqlite3; c = sqlite3.connect('/app/data/drone_unit_manager.db'); c.execute(\"DELETE FROM settings WHERE key IN ('smtp_host','smtp_username','smtp_password','skydio_api_token','skydio_token_id')\"); c.execute(\"UPDATE settings SET value='false' WHERE key='backup_enabled'\"); c.execute(\"UPDATE settings SET value='0' WHERE key IN ('sync_interval','telemetry_sync_interval')\"); c.commit(); print('cleared', c.total_changes, 'rows')"
 
 It removes the SMTP and Skydio credentials, disables the nightly backup, and
@@ -71,4 +71,4 @@ That builds and publishes `:2.3.0` and `:latest` from that exact commit.
 
 Every build is tagged with its short commit SHA, so production can be pointed at
 any previous build by changing the Repository field to
-`ghcr.io/jongaydos/drone-unit-manager:<sha>` and applying.
+`ghcr.io/pineops/drone-unit-manager:<sha>` and applying.

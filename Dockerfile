@@ -21,10 +21,10 @@ RUN npm run build
 # RUN step below the entrypoint copy, and the image smoke test that checks it).
 FROM python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
-LABEL maintainer="JonGaydos"
+LABEL maintainer="pineops"
 LABEL org.opencontainers.image.title="Drone Unit Manager"
 LABEL org.opencontainers.image.description="Self-hosted drone fleet management platform"
-LABEL org.opencontainers.image.source="https://github.com/JonGaydos/Drone-Unit-Manager"
+LABEL org.opencontainers.image.source="https://github.com/pineops/Drone-Unit-Manager"
 
 WORKDIR /app
 
