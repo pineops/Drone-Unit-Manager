@@ -37,8 +37,12 @@ export function ReleaseHoldDialog({ itemName, onSubmit, onClose }) {
     }
   }
 
+  // Not while the release is being sent: its answer closes this dialog, and
+  // would otherwise close the next one opened in its place.
+  const dismiss = () => { if (!saving) onClose() }
+
   return (
-    <Modal open onClose={onClose} title="Release legal hold" className="max-w-md">
+    <Modal open onClose={dismiss} title="Release legal hold" className="max-w-md">
       <form onSubmit={submit} className="space-y-3" noValidate>
         <p className="text-sm text-foreground">
           Releasing the hold on {itemName} lets it be edited, deleted and purged again.
@@ -53,7 +57,7 @@ export function ReleaseHoldDialog({ itemName, onSubmit, onClose }) {
         </div>
         {error && <p id={errorId} role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={dismiss} disabled={saving}>Cancel</Button>
           <Button type="submit" disabled={saving}>Release hold</Button>
         </div>
       </form>
