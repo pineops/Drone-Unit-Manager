@@ -202,6 +202,33 @@ def test_pilots_sign_in_with_the_password_alone_when_their_switch_is_off(client,
     assert _password(client, "admin", ADMIN_PASSWORD).json()["status"] == "code_sent"
 
 
+@pytest.mark.parametrize("code", ["123456", "not a code"])
+def test_a_code_a_resend_removed_during_its_check_is_used_up(db, ready, admin_user, code):
+    """The check commits its count, then reads the code again; a resend that
+    deleted it in between ends the check as used up, not as a server error."""
+    from app import database
+    user = db.get(User, admin_user.id)
+    challenge, _ = email_codes.issue(db, user)
+    db.commit()
+    row = email_codes.find(db, challenge)
+    commit = db.commit
+
+    def commit_then_resend():
+        commit()
+        other = database.SessionLocal()
+        try:
+            email_codes.end_codes(other, user.id)
+            other.commit()
+        finally:
+            other.close()
+
+    db.commit = commit_then_resend
+    try:
+        assert email_codes.check(db, row, challenge, code) == email_codes.USED_UP
+    finally:
+        db.commit = commit
+
+
 # 2. Trusted devices ---------------------------------------------------------------
 
 def test_a_trusted_device_skips_the_code_and_stays_signed_in(client, db, ready, mail):

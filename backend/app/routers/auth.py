@@ -725,12 +725,13 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
     attempt = policy.take_attempt("code_verify", str(user.id))
     if not attempt.ok:
         _refuse(attempt.retry_after, "Too many code attempts for this account.")
+    # Read before the check commits: a resend may remove the row after that.
+    code_email = row.email
     result = email_codes.check(db, row, challenge, req.code)
     if result == email_codes.USED_UP:
         raise HTTPException(status_code=400, detail="Too many wrong codes. Sign in again to get a new code.")
     if result == email_codes.WRONG:
         raise HTTPException(status_code=400, detail="That code is not right. Check the newest email and try again.")
-    code_email = row.email
     email_codes.end_codes(db, user.id)
     db.commit()
     client_ip = _client_ip(request)
