@@ -143,17 +143,19 @@ def _check_weather_thresholds(value: str) -> None:
             raise HTTPException(422, f"{label} GO ({t[go]}) must not be {relation} CAUTION ({t[caution]})")
 
 
-# Whole-number settings and their allowed range, as the requirements settings route checks them.
+# Whole-number settings and their allowed range. A key in BLANK_ALLOWED may also
+# be saved empty, which means its default (the SMTP sender then uses port 587).
 INTEGER_RANGES = {
     "requirements_grace_days": (0, 60, "Grace days must be a whole number from 0 to 60"),
     "fiscal_year_start_month": (1, 12, "Fiscal year start month must be a whole number from 1 to 12"),
     "smtp_port": (1, 65535, "SMTP port must be a whole number from 1 to 65535"),
 }
+BLANK_ALLOWED = {"smtp_port"}
 
 
 def _check_integer_range(key: str, value: str) -> None:
     """Refuse a whole-number setting outside its range."""
-    if key not in INTEGER_RANGES:
+    if key not in INTEGER_RANGES or (value == "" and key in BLANK_ALLOWED):
         return
     low, high, message = INTEGER_RANGES[key]
     try:

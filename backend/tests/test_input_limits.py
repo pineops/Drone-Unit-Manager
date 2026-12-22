@@ -42,7 +42,7 @@ from app.models.pilot import Pilot
 from app.models.setting import Setting
 from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
-from app.services import excel_import, jobs
+from app.services import email_digest, excel_import, jobs
 from app.services.file_validation import (
     LOGO_MAX_PIXELS, PHOTO_MAX_PIXELS, enable_decompression_bomb_errors, exceeds_pixel_limit,
 )
@@ -537,7 +537,7 @@ def test_weather_coordinates_are_bounded(client, admin_headers, lat, lon):
 
 # 8. SMTP port checked on save; Skydio client logging and URL quoting ----------------
 
-@pytest.mark.parametrize("port", ["0", "65536", "abc", ""])
+@pytest.mark.parametrize("port", ["0", "65536", "abc", " "])
 def test_bulk_save_refuses_a_bad_smtp_port(client, db, admin_headers, port):
     resp = client.put("/api/settings/bulk", headers=admin_headers, json=[{"key": "smtp_port", "value": port}])
 
@@ -556,6 +556,28 @@ def test_valid_smtp_port_saves(client, db, admin_headers):
 
     assert resp.status_code == 200
     assert db.query(Setting).filter(Setting.key == "smtp_port").one().value == "465"
+
+
+def test_blank_smtp_port_saves_and_the_sender_uses_587(client, db, admin_headers, monkeypatch):
+    ports = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, **kwargs):
+            ports.append(port)
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    monkeypatch.setattr(email_digest.smtplib, "SMTP", FakeSMTP)
+    resp = client.put("/api/settings/bulk", headers=admin_headers, json=[
+        {"key": "smtp_port", "value": ""}, {"key": "smtp_host", "value": "mail.example.test"},
+        {"key": "smtp_from_address", "value": "unit@example.test"}, {"key": "smtp_tls", "value": "false"},
+    ])
+
+    assert resp.status_code == 200
+    db.expire_all()
+    assert email_digest.send_email("pilot@example.test", "s", "<p>x</p>", db)
+    assert ports == [587]
 
 
 SKYDIO_CREDS = ProviderCredentials(api_token="t", token_id="id")
