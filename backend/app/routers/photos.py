@@ -404,12 +404,19 @@ def _resolve_photo_path(photo) -> Optional[Path]:
     return None
 
 
+def _image_headers(mime: str) -> dict[str, str]:
+    """Headers for a served image. no-store: the URL is the same for every user
+    and session, so a kept copy could be shown after sign-out, or to the next
+    account in this browser, without the permission check."""
+    return {**user_file_headers(mime), "Cache-Control": "no-store"}
+
+
 def _serve_image(path: Path, mime: str | None = None) -> FileResponse:
     """Serve a stored photo. The type comes from the server-chosen file
     extension, never the stored upload type, so a record saved with a spoofed
     type is still served as an image."""
     mime = mime or mime_for_filename(str(path))
-    return FileResponse(str(path), media_type=mime, headers=user_file_headers(mime))
+    return FileResponse(str(path), media_type=mime, headers=_image_headers(mime))
 
 
 def _record_full_view(db, viewer: User, photo) -> None:
@@ -521,7 +528,7 @@ def view_thumbnail(photo_id: int, db: DBSession, _user: ViewUser):
         raise HTTPException(404, "File not found on disk")
     built = _build_thumbnail(db, photo_id, resolved)
     if built is None:
-        return Response(placeholder_thumbnail(), media_type=MIME_PNG, headers=user_file_headers(MIME_PNG))
+        return Response(placeholder_thumbnail(), media_type=MIME_PNG, headers=_image_headers(MIME_PNG))
     return _serve_image(built, MIME_JPEG)
 
 
