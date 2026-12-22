@@ -123,6 +123,7 @@ def _assert_references_kept(db, telemetry_db, flight_id, refs, points):
 
 
 def test_bulk_delete_keeps_telemetry_and_references(client, db, telemetry_db, admin_headers, admin_user):
+    admin_id = admin_user.id
     pilot = _seed_pilot(db)
     flight = _seed_flight(db, purpose="patrol")
     _seed_telemetry(telemetry_db, flight.id, n=4)
@@ -135,7 +136,7 @@ def test_bulk_delete_keeps_telemetry_and_references(client, db, telemetry_db, ad
     db.expunge_all()
     kept = db.query(Flight).filter(Flight.id == flight.id).one()
     assert kept.deleted_at is not None
-    assert kept.deleted_by_id == admin_user.id
+    assert kept.deleted_by_id == admin_id
     _assert_references_kept(db, telemetry_db, flight.id, refs, 4)
 
 

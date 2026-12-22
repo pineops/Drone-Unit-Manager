@@ -204,11 +204,11 @@ def test_purge_needs_admin_and_a_prior_delete(client, db, admin_headers, supervi
     live = db.query(Flight).first()
     assert client.delete(f"{FLIGHTS}/{live.id}/purge", headers=admin_headers).status_code == 409
 
-    flight = _deleted_flight(db, scene)
-    assert client.delete(f"{FLIGHTS}/{flight.id}/purge", headers=supervisor_headers).status_code == 403
-    assert client.delete(f"{FLIGHTS}/{flight.id}/purge", headers=admin_headers).status_code == 200
+    flight_id = _deleted_flight(db, scene).id
+    assert client.delete(f"{FLIGHTS}/{flight_id}/purge", headers=supervisor_headers).status_code == 403
+    assert client.delete(f"{FLIGHTS}/{flight_id}/purge", headers=admin_headers).status_code == 200
     db.expire_all()
-    assert db.get(Flight, flight.id) is None
+    assert db.get(Flight, flight_id) is None
 
 
 def _held_photo(db):
