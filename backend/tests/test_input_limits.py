@@ -168,25 +168,33 @@ def test_request_time_thumbnail_skips_an_oversized_image(tmp_path, no_decode, bo
     assert photos_router._render_thumbnail(str(source)) is None
 
 
+class _Slots:
+    """Stands in for the thumbnail semaphore; records whether it is held."""
+
+    def __init__(self, free=True):
+        self.free = free
+        self.inside = False
+        self.timeouts = []
+
+    def acquire(self, timeout=None):
+        self.timeouts.append(timeout)
+        self.inside = self.free
+        return self.free
+
+    def release(self):
+        self.inside = False
+
+
 def test_upload_thumbnail_waits_for_the_shared_decode_slot(client, admin_headers, photo_dir, monkeypatch):
+    slots = _Slots()
     held = []
-
-    class Slots:
-        inside = False
-
-        def __enter__(self):
-            Slots.inside = True
-
-        def __exit__(self, *exc):
-            Slots.inside = False
-
     real_render = photos_router._render_thumbnail
 
     def render(path):
-        held.append(Slots.inside)
+        held.append(slots.inside)
         return real_render(path)
 
-    monkeypatch.setattr(photos_router, "_thumbnail_builds", Slots())
+    monkeypatch.setattr(photos_router, "_thumbnail_builds", slots)
     monkeypatch.setattr(photos_router, "_render_thumbnail", render)
 
     resp = client.post("/api/photos/upload", headers=admin_headers,
@@ -194,6 +202,17 @@ def test_upload_thumbnail_waits_for_the_shared_decode_slot(client, admin_headers
 
     assert resp.status_code == 200, resp.text
     assert held == [True]
+    assert slots.timeouts == [photos_router.THUMB_BUILD_WAIT_SECONDS]
+
+
+def test_upload_saves_without_a_thumbnail_when_no_slot_frees(client, db, admin_headers, photo_dir, monkeypatch):
+    monkeypatch.setattr(photos_router, "_thumbnail_builds", _Slots(free=False))
+
+    resp = client.post("/api/photos/upload", headers=admin_headers,
+                       files={"file": ("small.png", _small_png(), "image/png")})
+
+    assert resp.status_code == 200, resp.text
+    assert db.get(Photo, resp.json()["id"]).thumbnail_path is None
 
 
 def test_oversized_logo_is_refused(client, admin_headers, tmp_path, monkeypatch, no_decode):

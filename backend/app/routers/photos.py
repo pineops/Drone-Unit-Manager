@@ -383,9 +383,11 @@ def upload_photo(db: DBSession, upload: UploadPermissionForm):
         os.remove(file_path)
         raise HTTPException(400, f"Image is too large. Maximum is {PHOTO_MAX_PIXELS // 1_000_000} megapixels")
 
-    # Generate thumbnail, sharing the decode limit with thumbnails built on request
-    with _thumbnail_builds:
-        photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
+    # Generate thumbnail, sharing the decode slots with thumbnails built on request.
+    # With no slot free in time the photo is saved without one; the first view builds it.
+    with _waited_for(_thumbnail_builds) as ready:
+        if ready:
+            photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
 
     # Create pilot associations
     _attach_photo_pilots(db, photo.id, fields.pilot_ids)
