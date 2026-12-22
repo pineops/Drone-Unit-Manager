@@ -44,10 +44,36 @@ DROP_TRIGGERS = (
     "DROP TRIGGER IF EXISTS audit_logs_no_delete",
 )
 
+# Dropping (or, depending on the default, adding) a column rebuilds the table on
+# SQLite; keep its AUTOINCREMENT (0014) and the ids it has handed out.
+KEEP_AUTOINCREMENT = {'sqlite_autoincrement': True}
+
+
+def _sequence(table: str) -> int | None:
+    """The highest id AUTOINCREMENT has handed out for table (SQLite)."""
+    bind = op.get_bind()
+    if bind.dialect.name != 'sqlite':
+        return None
+    return bind.execute(sa.text("SELECT seq FROM sqlite_sequence WHERE name = :t"), {"t": table}).scalar()
+
+
+def _keep_sequence(table: str, seq: int | None) -> None:
+    """A rebuild copies the rows, so the sequence restarts at the highest id
+    left: an id purged before the rebuild would be handed out again. Put back
+    at least the value it had."""
+    if seq is None:
+        return
+    bind = op.get_bind()
+    params = {"t": table, "s": seq}
+    if bind.execute(sa.text("UPDATE sqlite_sequence SET seq = max(seq, :s) WHERE name = :t"), params).rowcount == 0:
+        bind.execute(sa.text("INSERT INTO sqlite_sequence (name, seq) VALUES (:t, :s)"), params)
+
 
 def upgrade() -> None:
-    with op.batch_alter_table(TABLE, schema=None) as batch_op:
+    seq = _sequence(TABLE)
+    with op.batch_alter_table(TABLE, schema=None, table_kwargs=KEEP_AUTOINCREMENT) as batch_op:
         batch_op.add_column(sa.Column('sealed', sa.Boolean(), server_default=sa.true(), nullable=False))
+    _keep_sequence(TABLE, seq)
     op.create_index(INDEX, TABLE, ['id'], unique=False, sqlite_where=sa.text('sealed = 0'))
     for _name, sql in TRIGGERS:
         op.execute(sql)
@@ -57,5 +83,7 @@ def downgrade() -> None:
     for sql in DROP_TRIGGERS:
         op.execute(sql)
     op.drop_index(INDEX, table_name=TABLE)
-    with op.batch_alter_table(TABLE, schema=None) as batch_op:
+    seq = _sequence(TABLE)
+    with op.batch_alter_table(TABLE, schema=None, table_kwargs=KEEP_AUTOINCREMENT) as batch_op:
         batch_op.drop_column('sealed')
+    _keep_sequence(TABLE, seq)

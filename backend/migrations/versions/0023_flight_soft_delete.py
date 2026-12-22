@@ -26,21 +26,46 @@ down_revision: str | None = '0022_audit_append_only'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# Adding a foreign key rebuilds the table on SQLite; keep its AUTOINCREMENT (0014).
+# Adding a foreign key rebuilds the table on SQLite; keep its AUTOINCREMENT (0014)
+# and the ids it has handed out.
 KEEP_AUTOINCREMENT = {'sqlite_autoincrement': True}
 
 
+def _sequence(table: str) -> int | None:
+    """The highest id AUTOINCREMENT has handed out for table (SQLite)."""
+    bind = op.get_bind()
+    if bind.dialect.name != 'sqlite':
+        return None
+    return bind.execute(sa.text("SELECT seq FROM sqlite_sequence WHERE name = :t"), {"t": table}).scalar()
+
+
+def _keep_sequence(table: str, seq: int | None) -> None:
+    """A rebuild copies the rows, so the sequence restarts at the highest id
+    left: an id purged before the rebuild would be handed out again. Put back
+    at least the value it had."""
+    if seq is None:
+        return
+    bind = op.get_bind()
+    params = {"t": table, "s": seq}
+    if bind.execute(sa.text("UPDATE sqlite_sequence SET seq = max(seq, :s) WHERE name = :t"), params).rowcount == 0:
+        bind.execute(sa.text("INSERT INTO sqlite_sequence (name, seq) VALUES (:t, :s)"), params)
+
+
 def upgrade() -> None:
+    seq = _sequence('flights')
     with op.batch_alter_table('flights', schema=None, table_kwargs=KEEP_AUTOINCREMENT) as batch_op:
         batch_op.add_column(sa.Column('deleted_at', sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column('deleted_by_id', sa.Integer(), nullable=True))
         batch_op.create_foreign_key('fk_flights_deleted_by_id_users', 'users', ['deleted_by_id'], ['id'])
         batch_op.create_index('ix_flights_deleted_at', ['deleted_at'], unique=False)
+    _keep_sequence('flights', seq)
 
 
 def downgrade() -> None:
+    seq = _sequence('flights')
     with op.batch_alter_table('flights', schema=None, table_kwargs=KEEP_AUTOINCREMENT) as batch_op:
         batch_op.drop_index('ix_flights_deleted_at')
         batch_op.drop_constraint('fk_flights_deleted_by_id_users', type_='foreignkey')
         batch_op.drop_column('deleted_by_id')
         batch_op.drop_column('deleted_at')
+    _keep_sequence('flights', seq)

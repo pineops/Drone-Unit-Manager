@@ -136,3 +136,91 @@ def test_migration_rebuilds_tables_keeping_rows_ids_indexes_and_keys(tmp_path, m
 def test_migrations_have_a_single_head():
     cfg = _config("sqlite://")
     assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
+
+
+def _table_sql(conn, table):
+    return conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).scalar()
+
+
+def _flight(conn):
+    conn.exec_driver_sql(f"INSERT INTO flights ({FLAGS}) VALUES (0, 0, 'approved', 0)")
+    return conn.exec_driver_sql("SELECT max(id) FROM flights").scalar()
+
+
+def _audit(conn):
+    conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type) VALUES ('Tester', 'create', 'pilot')")
+    return conn.exec_driver_sql("SELECT max(id) FROM audit_logs").scalar()
+
+
+def test_flight_ids_stay_unused_across_the_soft_delete_rebuild(tmp_path, monkeypatch):
+    """0023 rebuilds flights. A flight purged before the upgrade (or the
+    downgrade) keeps its id from being handed out again, as AUTOINCREMENT
+    promised before the rebuild."""
+    url = f"sqlite:///{tmp_path / 'flights.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _config(url)
+    command.upgrade(cfg, "0022_audit_append_only")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            _flight(conn)
+            newest = _flight(conn)
+            conn.exec_driver_sql("DELETE FROM flights WHERE id = ?", (newest,))
+        command.upgrade(cfg, "0023_flight_soft_delete")
+        with engine.begin() as conn:
+            assert "AUTOINCREMENT" in _table_sql(conn, "flights").upper()
+            after_upgrade = _flight(conn)
+            assert after_upgrade == newest + 1
+            conn.exec_driver_sql("DELETE FROM flights WHERE id = ?", (after_upgrade,))
+        command.downgrade(cfg, "0022_audit_append_only")
+        with engine.begin() as conn:
+            assert "AUTOINCREMENT" in _table_sql(conn, "flights").upper()
+            assert _flight(conn) == after_upgrade + 1
+    finally:
+        engine.dispose()
+
+
+def test_an_emptied_flights_table_keeps_its_ids_across_the_rebuild(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _config(url)
+    command.upgrade(cfg, "0022_audit_append_only")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            used = _flight(conn)
+            conn.exec_driver_sql("DELETE FROM flights")
+        command.upgrade(cfg, "0023_flight_soft_delete")
+        with engine.begin() as conn:
+            assert _flight(conn) == used + 1
+    finally:
+        engine.dispose()
+
+
+def test_audit_ids_stay_unused_across_the_append_only_migration(tmp_path, monkeypatch):
+    """0022's downgrade drops a column, which rebuilds audit_logs on SQLite:
+    it keeps AUTOINCREMENT and the ids already handed out."""
+    url = f"sqlite:///{tmp_path / 'audit.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _config(url)
+    command.upgrade(cfg, "0021_encrypt_secret_settings")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            _audit(conn)
+            newest = _audit(conn)
+            conn.exec_driver_sql("DELETE FROM audit_logs WHERE id = ?", (newest,))
+        command.upgrade(cfg, "0022_audit_append_only")
+        with engine.begin() as conn:
+            # Written unsealed, so the trigger lets it be removed.
+            conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type, sealed) "
+                                 "VALUES ('Tester', 'create', 'pilot', 0)")
+            after_upgrade = conn.exec_driver_sql("SELECT max(id) FROM audit_logs").scalar()
+            assert after_upgrade == newest + 1
+            conn.exec_driver_sql("DELETE FROM audit_logs WHERE id = ?", (after_upgrade,))
+        command.downgrade(cfg, "0021_encrypt_secret_settings")
+        with engine.begin() as conn:
+            assert "AUTOINCREMENT" in _table_sql(conn, "audit_logs").upper()
+            assert _audit(conn) == after_upgrade + 1
+    finally:
+        engine.dispose()
