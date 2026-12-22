@@ -1,0 +1,8 @@
+# CodeRabbit review settings: test files are covered by CI and were reviewed phase by phase.
+reviews:
+  path_filters:
+    - "!backend/tests/**"
+    - "!frontend/e2e/**"
+    - "!frontend/src/test/**"
+    - "!**/*.test.js"
+    - "!**/*.test.jsx"
