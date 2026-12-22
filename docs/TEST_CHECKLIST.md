@@ -784,7 +784,8 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] Email Settings sends a test email, and a Skydio sync works, with no setting entered again
 - [ ] Put `SECRETS_KEY` in a file outside the data folder, set `SECRETS_KEY_FILE` to it instead, restart; it starts. A file inside `/app/data` is refused
 - [ ] Start with a different `SECRETS_KEY`; the health page names the SMTP and Skydio settings to enter again, and sending mail fails without showing the stored value. Put the right key back
-- [ ] Rotate: set the old key as `SECRETS_KEY_OLD` and a new one as `SECRETS_KEY`, run `docker exec <container> python -m app.cli rotate-secrets-key`; it reports the settings moved, mail still sends after a restart, and a second run says they are already on the new key
+- [ ] Rotate: stop the container, put the new key as `SECRETS_KEY` and the old one as `SECRETS_KEY_OLD` in a `rotate.env` file, and run `docker run --rm --user 99:100 -v <data folder>:/app/data --env-file rotate.env --entrypoint python <image> -m app.cli rotate-secrets-key`; it reports the settings moved. Start the app with the new `SECRETS_KEY`; mail still sends, the health page names no setting, and a second rotate run says they are already on the new key
+- [ ] With a mail login set, turn Use TLS off on port 587; the health page says email cannot sign in. Turn Use TLS back on and the warning clears
 
 ### 47.2 Mail TLS
 - [ ] With Use TLS on and port 587, a test email arrives

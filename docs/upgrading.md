@@ -101,6 +101,13 @@ without it every visitor shares the proxy's address.
   office's public address and lift a block early under **Sign-in Security**.
   Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
   proxy's address.
+- **Before upgrading: make sure mail does not need a plain-text login.** From
+  4.0.0 the app will not send the SMTP username and password over an
+  unencrypted connection, and sign-in codes go by email. In Integrations,
+  Email (SMTP), turn on **Use TLS**, or use port 465, and choose **Send Test
+  Email** before upgrading. If email stops after the upgrade, the health page
+  says why, and `docker exec -it <container> python -m app.cli admin-signin
+  <username>` prints a one-time sign-in link to get in and fix it.
 - **Before upgrading: set `SECRETS_KEY`.** The app will not start without it.
   It encrypts the SMTP password and the Skydio token in the database. Make
   one with `openssl rand -base64 32` and set it as `SECRETS_KEY` (on Unraid,
@@ -111,12 +118,23 @@ without it every visitor shares the proxy's address.
 - **Migration 0021 runs on start.** It encrypts the stored SMTP password and
   Skydio token with `SECRETS_KEY`. To go back, see "Roll back a release with
   migration 0021" in `ROLLBACK.md`; it needs the same key.
-- **Changing the key.** Set the new key as `SECRETS_KEY` and the old one as
-  `SECRETS_KEY_OLD`, then run
-  `docker exec <container> python -m app.cli rotate-secrets-key`. It moves
-  every secret setting to the new key, or changes nothing if one will not
-  open. Remove `SECRETS_KEY_OLD` afterwards. If the key is lost, the health
-  page names the settings to enter again.
+- **Changing the key.** Stop the app. Put both keys in a file readable only
+  by you, for example `rotate.env` with the lines `SECRETS_KEY=<new key>` and
+  `SECRETS_KEY_OLD=<old key>`, and run the command once in a throwaway
+  container on the same data folder, as the user that owns it (99:100 on
+  Unraid):
+
+        docker run --rm --user 99:100 -v <data folder>:/app/data \
+          --env-file rotate.env --entrypoint python <image> \
+          -m app.cli rotate-secrets-key
+
+  With Docker Compose, put the new key in `.env` as `SECRETS_KEY`, then
+  `SECRETS_KEY_OLD=<old key> docker compose run --rm -e SECRETS_KEY_OLD
+  --entrypoint python drone-unit-manager -m app.cli rotate-secrets-key`.
+  It moves every secret setting to the new key, or changes nothing if one
+  will not open. Then start the app with `SECRETS_KEY` set to the new key,
+  and delete `rotate.env`. If the key is lost, the health page names the
+  settings to enter again.
 - **Mail certificates are checked, and passwords need TLS.** The SMTP
   server's certificate must be valid for its host name. With **Use TLS** off,
   the app will not send the username and password over an unencrypted

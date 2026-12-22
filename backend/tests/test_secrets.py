@@ -263,6 +263,19 @@ def test_smtp_logs_in_on_port_465_with_tls_off(db, fake_smtp):
     assert fake_smtp.logins == [("unit", "mail-pass")]
 
 
+@pytest.mark.parametrize("tls,port,warned", [("false", "587", True), ("true", "587", False),
+                                             ("false", "465", False)])
+def test_health_warns_when_the_mail_login_would_be_refused(db, tls, port, warned):
+    _smtp(db, tls, port=port)
+    assert any("Email cannot sign in" in w for w in _health_warnings(db)) is warned
+
+
+def test_no_mail_warning_without_a_login(db):
+    db.add_all([Setting(key="smtp_host", value="mail.example.test"), Setting(key="smtp_tls", value="false")])
+    db.commit()
+    assert not any("Email cannot sign in" in w for w in _health_warnings(db))
+
+
 def test_smtp_does_not_fall_back_when_the_server_refuses_starttls(db, monkeypatch):
     class NoStartTLS(_FakeSMTP):
         def starttls(self, context=None):

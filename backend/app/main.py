@@ -346,7 +346,8 @@ def _health_warnings(db) -> list[str]:
     from app.services.scheduler import scheduler_running
     from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
-        Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token"])).all()}
+        Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token", "smtp_username",
+                         "smtp_password", "smtp_port", "smtp_tls"])).all()}
     warnings = []
     if not scheduler_running():
         warnings.append("The background scheduler is not running")
@@ -357,6 +358,9 @@ def _health_warnings(db) -> list[str]:
                         "(Settings, General, Backup & Restore)")
     if values.get("skydio_api_token") and _older_than(values.get("last_sync_timestamp"), STALE_AFTER):
         warnings.append("No successful Skydio sync in the last 26 hours")
+    if _smtp_login_refused(values):
+        warnings.append("Email cannot sign in: a username and password are set but Use TLS is off and the port "
+                        "is not 465, so the app refuses to send them. Turn on Use TLS, or use port 465")
     unreadable = unreadable_secrets(db)
     if unreadable:
         warnings.append(f"SECRETS_KEY does not open these settings; enter them again: {', '.join(unreadable)}")
@@ -364,6 +368,15 @@ def _health_warnings(db) -> list[str]:
     if unwritable:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")
     return warnings
+
+
+def _smtp_login_refused(values: dict) -> bool:
+    """Whether the mail settings ask for a login over a plain connection, which
+    email_digest refuses (so sign-in codes and digests do not go out)."""
+    if not (values.get("smtp_username") and values.get("smtp_password")):
+        return False
+    tls = (values.get("smtp_tls") or "true").lower() == "true"
+    return not tls and (values.get("smtp_port") or "587").strip() != "465"
 
 
 def _safe_health_warnings(db) -> list[str]:

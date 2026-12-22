@@ -11,9 +11,12 @@ the server can run it.
     python -m app.cli rotate-secrets-key
 
 moves every secret setting from the key in SECRETS_KEY_OLD to the key in
-SECRETS_KEY (both base64 of 32 bytes). Stop the app first. Safe to run again:
-values already under the new key are left as they are. If any value opens with
-neither key, nothing is saved and its setting is named.
+SECRETS_KEY (both base64 of 32 bytes). Run it once with the app stopped, in a
+throwaway container on the same data folder (docker run --rm --env-file ...
+--entrypoint python <image> -m app.cli rotate-secrets-key; see
+docs/upgrading.md), then start the app with SECRETS_KEY set to the new key.
+Safe to run again: values already under the new key are left as they are. If
+any value opens with neither key, nothing is saved and its setting is named.
 """
 
 import argparse
