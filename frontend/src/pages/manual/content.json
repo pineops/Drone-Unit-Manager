@@ -51,12 +51,14 @@
         "summary": "If you are moving to a new install and have a backup file from the old one, restore it from the setup screen instead of starting empty.",
         "steps": [
           "On the setup screen, choose **Restore from a backup instead?**.",
-          "Choose the backup file (a ZIP file) from the old install.",
+          "Choose the backup file from the old install. It ends in .zip.age; a backup made before version 4 ends in .zip.",
+          "Paste the **Backup secret key**, the secret key from the key pair the backup was made with (it starts with AGE-SECRET-KEY-1). Leave it empty for a .zip from before version 4.",
           "Enter the **Install Token** (see First-time setup for where to find it).",
           "Choose **Restore Backup**. When it finishes, you are sent to the sign-in screen."
         ],
         "notes": [
-          "A backup holds everything, including passwords and keys. Store backup files as carefully as you store passwords.",
+          "The secret key is used for this restore only. It is never saved, and a wrong key changes nothing.",
+          "Before anything is replaced, the app saves a snapshot of the install's own data, keeping the newest three. See **Restoring a backup** under Backup & Restore.",
           "If the restore would remove or change items under legal hold, the screen lists them. You must type RESTORE HELD ITEMS before it continues.",
           "If the backup was made before passwords were included, the setup screen shows **Reactivate Administrator** instead. Enter the username of an administrator from the restored data, a new password and the install token, then choose **Reactivate & Sign In**. After you sign in, reset the other users' passwords and re-enter any saved keys and email passwords."
         ]
@@ -2721,6 +2723,8 @@
         "notes": [
           "The card says **Not configured** until it is set up.",
           "The saved password is never shown again. To change it, type a new one.",
+          "Changing **SMTP Host** or **Username** without typing a new password clears the saved one, because it belonged to the old server or account. The card says so before you save.",
+          "The app always checks the email server's certificate. With **Use TLS** off it will not send the username and password: use port 465, or turn TLS on.",
           "Until email is set up, **Email Digest** cannot send anything.",
           "Sign-in codes and reset links need only **SMTP Host** and **From Address**; **Enable Email Notifications** covers digests and other notices.",
           "If email stops working, people who need a code cannot sign in. See **Sign-in security** for the way in from the server."
@@ -2874,6 +2878,22 @@
     "title": "Backup & Restore",
     "topics": [
       {
+        "id": "backup-key-pair",
+        "title": "The backup key pair",
+        "summary": "Every backup is locked so only a key you keep opens it. You make the key pair once, give the app the public half, and keep the secret half safe away from the server. Admins only.",
+        "steps": [
+          "On a computer other than the server, install the free age tool (age-encryption.org).",
+          "Run **age-keygen -o dum-backup-key.txt**. It prints the public key, which starts with age1.",
+          "In **Settings**, on the **General** tab, find **Backup & Restore**. Paste the public key into **Backup public key** and choose **Save Key**.",
+          "Keep dum-backup-key.txt where you keep other important passwords, not on the server. It holds the secret key, which starts with AGE-SECRET-KEY-1."
+        ],
+        "notes": [
+          "Without the secret key no backup can be restored, and nobody can recover it for you.",
+          "The app holds only the public key. It can lock backups but cannot open them, so a copy of the server does not open them either.",
+          "Until a public key is saved, **Export Backup** stays off and daily backups do not run."
+        ]
+      },
+      {
         "id": "in-app-backup",
         "title": "Making a backup",
         "summary": "Download a copy of everything in the app, so you can recover from a lost server or move to a new one. Admins only.",
@@ -2881,7 +2901,7 @@
           "Open **Settings** and stay on the **General** tab.",
           "Find **Backup & Restore**.",
           "Tick **Include telemetry data** to keep the flight paths too. Leave it unticked for a smaller file.",
-          "Choose **Export Backup**. A ZIP file downloads. While it builds, the button shows how much has arrived."
+          "Choose **Export Backup**. A file ending in .zip.age downloads. While it builds, the button shows how much has arrived."
         ],
         "image": {
           "src": "/manual-pictures/backup-in-app-backup.png",
@@ -2889,7 +2909,8 @@
           "caption": "The Backup & Restore card."
         },
         "notes": [
-          "A backup holds everything, including passwords and keys, and it is not locked with a password. Store backup files as carefully as you store passwords.",
+          "The backup is locked to the backup public key. See **The backup key pair** first.",
+          "A backup holds everything, including passwords and keys. Only the backup secret key opens it, so keep that key safe.",
           "Flight paths can be very large. A backup with them can take minutes.",
           "Making a backup is recorded in the audit log."
         ]
@@ -2908,7 +2929,9 @@
         "notes": [
           "A change to the on and off setting or the time starts after the app is next restarted.",
           "The card shows how many backups are stored, when the last one ran and whether it worked.",
-          "The backups are kept on the same server as the app. Copy them somewhere else too, and store them like passwords."
+          "Daily backups need the backup public key. Without it they do not run, and a critical alert and the health page say so.",
+          "Backups made before version 4 (ending in .zip) are not locked, are no longer counted and are not removed by the app. Once locked backups are running, ask the person who runs the server to delete them.",
+          "The backups are kept on the same server as the app. Copy them somewhere else too."
         ]
       },
       {
@@ -2917,13 +2940,15 @@
         "summary": "Restoring over an install that is already in use is done by the person who runs your server, not from a button in the app. You can point them to this topic. To restore onto a brand new install, see **Restoring a backup on a new install** under Getting Started.",
         "notes": [
           "They will be asked to type the exact text REPLACE ALL DATA before the restore goes ahead. Until they do, nothing changes.",
+          "They send the backup secret key with the file. It is used for that restore only and never saved. A wrong key changes nothing.",
+          "Before anything is replaced, the app saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
           "If the backup would remove or change a photo or document on legal hold, the app lists those items first. They must then type the exact text RESTORE HELD ITEMS as well.",
           "A restore brings back everything: data, files, settings, users with their passwords, API tokens, and the email password and Skydio key.",
           "Restoring over a running install replaces all of its data and signs everyone out. After that, everyone signs in again with their usual password.",
           "Each held item that is removed or changed is written to the audit log.",
           "Entries from the backup are added to the audit log and marked **Imported**.",
           "Backups made before passwords were included leave passwords out. See **Restoring a backup on a new install** for the **Reactivate Administrator** step.",
-          "Restoring is for admins and the people who run the server. Keep the backup file safe, because it holds passwords and keys."
+          "Restoring is for admins and the people who run the server. Keep the backup secret key safe, because it opens every backup."
         ]
       },
       {
@@ -2958,6 +2983,7 @@
         ],
         "notes": [
           "Everything that changes unit data is recorded, including imports, syncs and scheduled jobs.",
+          "Recorded entries cannot be changed or deleted, not even by editing the database directly. A restore adds the backup's entries and records itself.",
           "A row shows the person's display name and their sign-in name.",
           "A bulk change or a background job is one row with counts and record numbers. It names the person who started it.",
           "Email addresses and phone numbers are hidden.",

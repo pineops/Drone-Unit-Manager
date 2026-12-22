@@ -170,6 +170,52 @@ an older image, so a rollback needs the data folder copied before the upgrade
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
 
+## Roll back a release with migration 0022 (append-only audit log)
+
+4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
+Going back to 3.7.2 also needs the 0021, 0020 and 0019 steps below, in that
+order, after these.
+
+Migration 0022 adds the `sealed` column, an index and two triggers to
+`audit_logs`. An older image cannot undo it, so run the downgrade inside the
+new image:
+
+1. Copy the data folder first. A 4.0.0 backup can only be restored by 4.0.0.
+2. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0021_encrypt_secret_settings
+
+3. Check it reported
+   `Running downgrade 0022_audit_append_only -> 0021_encrypt_secret_settings`.
+4. Continue with "Roll back a release with migration 0021".
+
+The downgrade loses nothing but the protection: every audit entry stays.
+
+## Roll back a release with migration 0021 (encrypted secret settings)
+
+Migration 0021 encrypts the SMTP password and the Skydio token with
+`SECRETS_KEY`. Its downgrade puts them back in plain text, so it needs the
+same `SECRETS_KEY` the container is running with. Run it inside the new
+image, after the 0022 steps:
+
+1. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0020_sign_in
+
+2. Check it reported `Running downgrade 0021_encrypt_secret_settings -> 0020_sign_in`.
+   If it stopped naming a setting the key does not open, nothing changed:
+   either set the right `SECRETS_KEY` and run it again, or clear that setting
+   in the app, run it again, and enter the setting again after the rollback.
+3. Continue with "Roll back a release with migration 0020".
+
+Backups: 3.7.2 cannot open the encrypted `.zip.age` backups 4.0.0 writes.
+Before rolling back, decrypt the newest one on the computer that holds the
+backup secret key (`age -d -i dum-backup-key.txt -o backup.zip backup.zip.age`)
+if 3.7.2 will need to restore it, and treat the decrypted `.zip` as carefully
+as the database. Unencrypted `.zip` backups from before the upgrade restore in
+3.7.2 as before. The restore snapshots in
+`/app/data/backups/restore-snapshots` can be left in place.
+
 ## Roll back a release with migration 0020 (sign-in codes and limits)
 
 4.0.0 is the first release with this migration, so its rollback target is 3.7.2.

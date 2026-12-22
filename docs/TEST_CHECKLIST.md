@@ -772,3 +772,50 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] With a screen reader, moving to the code step announces where the code went; a wrong code is announced as an error
 - [ ] A password manager fills the username and password, and the phone offers the emailed code from its keyboard
 - [ ] At 320 px wide every sign-in screen and the Sign-in Security card reflow without sideways scrolling
+
+## 47. Security Redesign Phase 5: Secrets, Mail TLS, Encrypted Backups and the Append-only Audit Log (4.0.0)
+
+Setup: staging upgraded from 3.7.2 with a copy of production data, a working mail server under Email Settings, an admin login, a second computer with `age` installed, and a shell on the staging server. Staging uses its own `SECRETS_KEY`, never production's.
+
+### 47.1 Secrets key
+- [ ] Start the new image without `SECRETS_KEY`; it refuses to start and the log says how to make one
+- [ ] Set `SECRETS_KEY` (base64 of 32 bytes) and start; the log shows migrations 0021 and 0022 ran
+- [ ] On the host, `sqlite3 <data folder>/drone_unit_manager.db "select key, substr(value,1,3) from settings where key in ('smtp_password','skydio_api_token','skydio_token_id')"` shows `v2.` for each stored value
+- [ ] Email Settings sends a test email, and a Skydio sync works, with no setting entered again
+- [ ] Put `SECRETS_KEY` in a file outside the data folder, set `SECRETS_KEY_FILE` to it instead, restart; it starts. A file inside `/app/data` is refused
+- [ ] Start with a different `SECRETS_KEY`; the health page names the SMTP and Skydio settings to enter again, and sending mail fails without showing the stored value. Put the right key back
+- [ ] Rotate: set the old key as `SECRETS_KEY_OLD` and a new one as `SECRETS_KEY`, run `docker exec <container> python -m app.cli rotate-secrets-key`; it reports the settings moved, mail still sends after a restart, and a second run says they are already on the new key
+
+### 47.2 Mail TLS
+- [ ] With Use TLS on and port 587, a test email arrives
+- [ ] Point the host at a server whose certificate does not match its name (or a self-signed one); the test fails and nothing is sent
+- [ ] Turn Use TLS off with a username and password set, on port 587; the test fails and the log says the login was refused because the connection is not encrypted
+- [ ] Change the SMTP host without entering a password; before saving, the Password field says saving clears it; after saving, the saved-password hint is gone and the test fails until the password is entered again
+
+### 47.3 Backup key and downloads
+- [ ] On the second computer run `age-keygen -o dum-backup-key.txt`; note the public key it prints
+- [ ] Settings, General, Backup & Restore: Export Backup is off and says to set the key first
+- [ ] Paste a wrong value in Backup public key and choose Save Key; the error is shown in words under the field and read out by a screen reader
+- [ ] Paste the real public key and save; Export Backup turns on; the download is named `drone_unit_manager_backup_<date>.zip.age`
+- [ ] On the second computer `age -d -i dum-backup-key.txt -o b.zip <file>` opens it and `b.zip` holds manifest.json and database.json; opening the `.zip.age` directly as a ZIP fails
+- [ ] Keyboard only: Tab reaches the key field, Save Key and Export Backup with a visible focus ring; at 320px wide the field and button stack without sideways scrolling
+
+### 47.4 Scheduled backups
+- [ ] Clear the backup public key and run a scheduled backup (or wait for its hour); it does not run, Automated Backups shows the failure in words, one critical alert "Scheduled backups are not running" appears, and the health page warns about the key
+- [ ] A second refused run adds no second alert
+- [ ] Set the key and run again; a `dum-backup-*.zip.age` file appears in `/app/data/backups/app`, the alert is dismissed, and the file opens with the secret key on the second computer
+- [ ] Old `dum-backup-*.zip` files from before the upgrade are still there and are not counted; delete them
+
+### 47.5 Restore
+- [ ] On a fresh staging install, Setup, Restore from a backup: choose the `.zip.age` file and leave Backup secret key empty; the restore is refused with a message asking for the key, and nothing changes
+- [ ] Paste a wrong secret key; refused in words, nothing changes, and no snapshot is written
+- [ ] Paste the right secret key (paste works; the field hides it) with the install token; the restore completes and the data is back
+- [ ] `/app/data/backups/restore-snapshots` holds one `restore-snapshot-*.tar` with `drone_unit_manager.db`, `telemetry.db` and `uploads`; after four more restores only the newest three remain
+- [ ] The container log and the Audit Log never show the secret key; the Audit Log shows the import entry naming the snapshot and an `import_finish` entry with the telemetry and file counts
+- [ ] A plain `.zip` backup made by 3.7.2 restores with no secret key
+- [ ] Make `/app/data/backups/restore-snapshots` unwritable and restore; it fails saying the snapshot could not be written, and the data is unchanged. Put the permissions back
+
+### 47.6 Append-only audit log
+- [ ] On the host, `sqlite3 <data folder>/drone_unit_manager.db "update audit_logs set details='x' where id=(select min(id) from audit_logs)"` fails with "audit_logs is append-only"; the same for `delete from audit_logs where id=...`
+- [ ] A restore still succeeds, and afterwards the same update and delete still fail
+- [ ] Ordinary work (edit a pilot, run a Skydio sync) still adds audit entries as before

@@ -51,12 +51,18 @@ send the digest to real recipients.
       -v /mnt/user/appdata/drone-unit-manager-staging:/app/data \
       --entrypoint python \
       ghcr.io/pineops/drone-unit-manager:main \
-      -c "import sqlite3; c = sqlite3.connect('/app/data/drone_unit_manager.db'); c.execute(\"DELETE FROM settings WHERE key IN ('smtp_host','smtp_username','smtp_password','skydio_api_token','skydio_token_id')\"); c.execute(\"UPDATE settings SET value='false' WHERE key='backup_enabled'\"); c.execute(\"UPDATE settings SET value='0' WHERE key IN ('sync_interval','telemetry_sync_interval')\"); c.commit(); print('cleared', c.total_changes, 'rows')"
+      -c "import sqlite3; c = sqlite3.connect('/app/data/drone_unit_manager.db'); c.execute(\"DELETE FROM settings WHERE key IN ('smtp_host','smtp_username','smtp_password','skydio_api_token','skydio_token_id','backup_public_key')\"); c.execute(\"UPDATE settings SET value='false' WHERE key='backup_enabled'\"); c.execute(\"UPDATE settings SET value='0' WHERE key IN ('sync_interval','telemetry_sync_interval')\"); c.commit(); print('cleared', c.total_changes, 'rows')"
 
-It removes the SMTP and Skydio credentials, disables the nightly backup, and
-sets both sync intervals to zero. Re-run it after any later reseed from
-production, because a reseed brings the settings back.
+It removes the SMTP and Skydio credentials and production's backup public key,
+disables the nightly backup, and sets both sync intervals to zero. Re-run it
+after any later reseed from production, because a reseed brings the settings
+back.
 
+Staging gets its own `SECRETS_KEY` (`openssl rand -base64 32`), never
+production's, so nothing copied from staging opens production's secrets. The
+secret settings the step above removes were encrypted under production's key
+and could not be read with staging's anyway. Make staging its own backup key
+pair too (see `docs/upgrading.md`), if it is to take backups.
 ## Cutting a release
 
 When staging has proved a change, tag the commit and production picks it up on

@@ -101,6 +101,64 @@ without it every visitor shares the proxy's address.
   office's public address and lift a block early under **Sign-in Security**.
   Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
   proxy's address.
+- **Before upgrading: set `SECRETS_KEY`.** The app will not start without it.
+  It encrypts the SMTP password and the Skydio token in the database. Make
+  one with `openssl rand -base64 32` and set it as `SECRETS_KEY` (on Unraid,
+  the new masked **Secrets Key** field), or put it in a file outside the data
+  folder and set `SECRETS_KEY_FILE` to that file's path. Keep a copy where
+  you keep other passwords: without it, those settings cannot be read and
+  must be entered again. Staging and production use different keys.
+- **Migration 0021 runs on start.** It encrypts the stored SMTP password and
+  Skydio token with `SECRETS_KEY`. To go back, see "Roll back a release with
+  migration 0021" in `ROLLBACK.md`; it needs the same key.
+- **Changing the key.** Set the new key as `SECRETS_KEY` and the old one as
+  `SECRETS_KEY_OLD`, then run
+  `docker exec <container> python -m app.cli rotate-secrets-key`. It moves
+  every secret setting to the new key, or changes nothing if one will not
+  open. Remove `SECRETS_KEY_OLD` afterwards. If the key is lost, the health
+  page names the settings to enter again.
+- **Mail certificates are checked, and passwords need TLS.** The SMTP
+  server's certificate must be valid for its host name. With **Use TLS** off,
+  the app will not send the username and password over an unencrypted
+  connection: use port 465, or turn TLS on. A server that offers no STARTTLS
+  is refused, never used in plain text. Changing the SMTP host or username
+  without entering a new password clears the saved one.
+- **Before upgrading: make a backup key pair.** Backups are now always
+  encrypted with [age](https://age-encryption.org). On another computer, run
+  `age-keygen -o dum-backup-key.txt`. The file holds the secret key; the
+  public key (it starts with `age1`) is printed. After the upgrade, paste the
+  public key in Settings, General, Backup & Restore, **Backup public key**.
+  Keep the secret key file off the server, somewhere you can reach if the
+  server is lost: without it no backup can be restored.
+- **Scheduled backups stop until the key is set.** With no backup public key
+  they refuse to run, raise a critical alert and show on the health page.
+  Export Backup stays off until the key is saved. New backups are named
+  `dum-backup-*.zip.age` (scheduled) and `drone_unit_manager_backup_*.zip.age`
+  (downloads).
+- **Existing backups.** Unencrypted `.zip` backups made before the upgrade
+  still restore. Scheduled ones stay in `/app/data/backups/app` and are no
+  longer counted or rotated: once encrypted backups are running, delete the
+  old `.zip` files, since they hold every setting and password hash in the
+  clear. Downloaded `.zip` backups elsewhere should be deleted or kept
+  somewhere as safe as the database.
+- **Restoring takes the secret key.** The restore form (Setup page) and
+  `POST /api/backup/import` take the encrypted file and the secret key
+  (`AGE-SECRET-KEY-1...`, form field `backup_secret_key`) together. The key
+  is used for that request only and is never stored or logged. A wrong key
+  changes nothing.
+- **A restore saves a snapshot first.** Before replacing anything, a restore
+  writes both databases and the upload folder to
+  `/app/data/backups/restore-snapshots/restore-snapshot-*.tar`; the newest 3
+  are kept. If the snapshot cannot be written, nothing is restored. To go back
+  to a snapshot, stop the container, extract the tar, put
+  `drone_unit_manager.db`, `telemetry.db` and `uploads` back in the data
+  folder (removing any `-wal` and `-shm` files beside the databases), and
+  start it.
+- **The audit log is append-only.** Migration 0022 adds database triggers
+  that refuse any change to or deletion of a recorded audit entry. Only a
+  restore lifts them, inside its own transaction, to detach this install's
+  entries from the user ids it replaces; they are back before it commits.
+  To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
 
 ## 3.7.2: what changes on upgrade
 
@@ -236,8 +294,10 @@ items. Each held item the restore removed or changed gets its own audit entry.
 A held item the backup carries unchanged needs no confirmation.
 
 The audit entries in a backup are added to this install's own, marked as
-imported, and one summary entry records the backup date, how many were added,
-and what was restored, including a telemetry or file step that failed. Backups from before the audit log recorded usernames restore the same
+imported. One summary entry records the backup date, how many were added,
+what was restored and the snapshot written first; a second entry
+(`import_finish`) records the telemetry and file steps, including one that
+failed. Backups from before the audit log recorded usernames restore the same
 way.
 
 ## 3.1.10: the container fixes its data folder's ownership
