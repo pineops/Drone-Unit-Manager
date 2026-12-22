@@ -368,8 +368,10 @@ def test_age_reads_the_public_key_from_a_pipe_not_its_command_line(monkeypatch, 
 
     assert decrypt(streamed, secret) == b"streamed"
     assert decrypt((tmp_path / "out.age").read_bytes(), secret) == b"to a file"
-    assert len(commands) == 2
-    for command in commands:
+    # Opening the files runs age too (subprocess.run goes through Popen); only the encrypting runs matter here.
+    encrypting = [command for command in commands if "--encrypt" in command]
+    assert len(encrypting) == 2
+    for command in encrypting:
         assert public not in command
         assert "--recipient" not in command
         assert "--recipients-file" in command
