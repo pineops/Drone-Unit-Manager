@@ -1050,14 +1050,21 @@ def _admin_email_change(target: User, changes: dict, email: str | None) -> str |
 
 def _end_access_after_change(db: Session, target: User, changes: dict, keep_session_id: int | None) -> None:
     """A role, active or email change takes effect now, not when the user's
-    sessions run out; ``keep_session_id`` (an admin editing themselves) stays.
-    Deactivation and a new address also forget trusted devices and end waiting
-    codes, so the next sign-in needs a code at the current address."""
+    sessions run out; ``keep_session_id`` (an admin editing themselves) stays,
+    as an ordinary session when trusted devices are forgotten. Deactivation and
+    a new address also forget trusted devices and end waiting codes, so the next
+    sign-in needs a code at the current address. A new address set here also
+    ends every confirmation link still waiting for the account: an older one
+    would otherwise put back the address it was sent to."""
     if changes.keys() & {"role", "is_active", "email"}:
         sessions_service.end_sessions(db, target.id, keep_id=keep_session_id)
     if "email" in changes or ("is_active" in changes and not target.is_active):
         trusted_devices.forget(db, target.id)
+        sessions_service.end_trust(db, keep_session_id)
         email_codes.end_codes(db, target.id)
+    if "email" in changes:
+        db.query(EmailChange).filter(EmailChange.user_id == target.id, EmailChange.purpose == email_change.ACCOUNT) \
+            .delete(synchronize_session=False)
 
 
 def _revoke_tokens_after_change(db: Session, target: User, changes: dict, admin: User) -> None:

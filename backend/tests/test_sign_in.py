@@ -544,6 +544,44 @@ def test_an_address_another_account_took_meanwhile_is_refused_at_the_link(
     assert user.email == "pilot@example.test"
     assert client.get(ME, headers=cookie_headers(pilot)).status_code == 200
     assert not _actions(db, "confirm_email")
+    # Refused with nothing changed: the link is still there to open later.
+    assert db.query(EmailChange).filter(EmailChange.user_id == pilot_user.id).count() == 1
+
+
+def test_an_old_confirmation_link_stops_working_when_an_admin_replaces_the_address(
+        client, db, ready, admin_headers, pilot_user, mail):
+    """The admin sent a link to the address, then corrected it: the old link
+    must not put the old address back, confirmed, as the reset destination."""
+    resp = client.post(f"/api/auth/users/{pilot_user.id}/confirm-link", headers=admin_headers)
+    assert resp.status_code == 200, resp.text
+    old_link = mail.last_token()
+    resp = client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers,
+                        json={"email": "corrected@example.test"})
+    assert resp.status_code == 200, resp.text
+
+    resp = client.post(CONFIRM, json={"token": old_link})
+    assert resp.status_code == 400
+    db.expire_all()
+    user = db.get(User, pilot_user.id)
+    assert user.email == "corrected@example.test"
+    assert user.email_confirmed_at is None
+
+
+def test_confirming_a_new_address_keeps_this_browser_only_as_an_ordinary_session(client, db, ready, mail):
+    """Trusted devices are forgotten, so the browser that stays signed in loses
+    its trusted lifetime too; the normal limits apply from now."""
+    raw = response_cookie(sign_in(client, "admin", ADMIN_PASSWORD, trust_device=True))
+    client.cookies.clear()
+    resp = client.post("/api/auth/email-change", headers=cookie_headers(raw),
+                       json={"email": "new-admin@example.test", "current_password": ADMIN_PASSWORD})
+    assert resp.status_code == 200, resp.text
+    resp = client.post(CONFIRM, headers=cookie_headers(raw), json={"token": mail.last_token()})
+    assert resp.status_code == 200, resp.text
+    db.expire_all()
+    row = db.query(UserSession).one()
+    assert not row.trusted
+    assert row.expires_at <= _now() + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES + 1)
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 200
 
 
 def test_an_address_cannot_be_blanked(client, ready, pilot_headers):
