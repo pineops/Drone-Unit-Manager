@@ -243,8 +243,11 @@ To put a snapshot back by hand: stop the app (`docker compose stop drone-unit-ma
 
 After the restore everyone signs in again: the restored database comes back with no sessions, trusted devices,
 one-time links (password reset, sign-in, email change) or waiting sign-in codes. Audit entries written since the backup
-are not in the restored database; they stay in the snapshot, so keep it as the record. Items placed under legal hold
-since the backup are likewise only in the snapshot.
+are not in the restored database; they stay in the snapshot, so keep it as the record. If the backup would remove or
+change items under legal hold, the script lists them and stops before replacing anything, and nothing changes; run it
+again with `--allow-held-changes` to restore anyway, and each item is recorded in the restored audit log (`--yes` does
+not skip this check). The image must match the scripts: if it cannot run the restore steps, the script stops before
+the app does and says to pull the matching image first.
 
 A backup the app made itself (`.zip.age`) is restored on the Setup page of a fresh install instead: take a
 `scripts/backup.sh` backup of the current data, remove the data volume, start the app and restore there

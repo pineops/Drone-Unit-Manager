@@ -926,7 +926,7 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 - [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and do not try to sign in as them. Their token's next request returns 401, the account now shows as locked for inactivity (the Audit Log has a System lock entry), and Settings, API Tokens still lists the token as active (not revoked)
 - [ ] An admin resets that admin's password (which unlocks the account); the same token works again
 
-## 50. Security Redesign Audit Fixes: Restore Drill, Held Links, Sign-out on Restore and the Proxy Warning (4.0.0)
+## 50. Security Redesign Audit Fixes: Restore Drill, Held Links, Sign-out on Restore, Script Holds and the Proxy Warning (4.0.0)
 
 Run on staging with made-up data only. Take a staging backup first; every check here replaces data.
 
@@ -975,3 +975,14 @@ a made-up pilot (do not open it); start an email change for that pilot (do not o
 
 ### 50.5 One confirmed address per account
 - [ ] Two made-up users ask to change to the same new address. Open the first link: confirmed. Open the second: "Another account already uses this email address", and the second user keeps their old address and stays signed in
+- [ ] Give a made-up user an unconfirmed address that another account has confirmed, then sign in as that user with an emailed code: sign-in works, and Settings shows the address still unconfirmed
+
+### 50.6 Script restore and legal holds
+On the Compose staging VM, with made-up data only.
+- [ ] Take `sudo scripts/backup.sh`. Then add a made-up flight, upload a made-up photo, link it to the flight and place the photo on legal hold
+- [ ] `sudo scripts/restore.sh --yes <backup>`: it lists the held photo, says nothing was changed and names `--allow-held-changes`; the app is running again, and the flight, photo and link are all still there; no new snapshot was left behind for this attempt
+- [ ] `sudo scripts/revert.sh --yes` after an update made with that held photo in place: it stops the same way, and the image was not changed
+- [ ] `sudo scripts/restore.sh --yes --allow-held-changes <backup>`: the restore finishes; the Audit Log has a `restore_held_item` entry for the photo, by `scripts/restore.sh`
+- [ ] With a held photo whose flight, links and telemetry are all unchanged since the backup: `scripts/restore.sh` restores without asking for the flag
+- [ ] Data folder files (`drone_unit_manager.db*`, `telemetry.db*`) are owned by the data folder's owner after a refused restore
+- [ ] With the scripts from this release but an older image (`docker compose` pointing at a 3.7.x tag), `scripts/restore.sh` stops before the app stops and says "Nothing was changed: pull the matching image first"; the app keeps running

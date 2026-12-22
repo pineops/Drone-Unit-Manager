@@ -2997,7 +2997,8 @@
           "A restore brings back everything: data, files, settings, users with their passwords, API tokens, and the email password and Skydio key.",
           "After any restore everyone is signed out. Signed-in devices, trusted devices, password reset links, sign-in links, email change links and waiting sign-in codes are all cleared, so everyone signs in again, the person who restored included.",
           "If the server's secrets key is not the one in use when the backup was made, the email password and Skydio key cannot be read, so no sign-in code can be emailed. The person who runs the server makes a one-time sign-in link, and an admin then enters the email password and Skydio key again. **Server Warnings** in Settings lists what still cannot be read.",
-          "Anything entered since the backup is only in the set-aside data or the snapshot, including audit log entries and items put on legal hold since then. Keep it as long as those holds apply.",
+          "Anything entered since the backup is only in the set-aside data or the snapshot, including audit log entries. The Setup page has nothing to compare legal holds with, so keep the set-aside data as long as holds on items in it apply.",
+          "A server restore with scripts/restore.sh stops, changing nothing, if the backup would remove or change items under legal hold, unless the person who runs the server allows it; each such item is then recorded in the audit log.",
           "Entries from the backup are added to the audit log and marked **Imported**.",
           "Backups made before passwords were included leave passwords out. See **Restoring a backup on a new install** for the **Reactivate Administrator** step.",
           "Restoring is for admins and the people who run the server. Keep the backup secret key safe, because it opens every backup."

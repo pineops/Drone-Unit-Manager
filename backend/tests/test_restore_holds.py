@@ -560,9 +560,9 @@ def test_held_photo_with_unchanged_links_needs_no_confirmation(
     assert _post(client, admin_headers, archive).status_code == 200
 
 
-def _telemetry_point(telemetry_db, flight_id, timestamp_ms, lat=28.5):
+def _telemetry_point(telemetry_db, flight_id, timestamp_ms, lat=10.0):
     from app.models.telemetry import TelemetryPoint
-    telemetry_db.add(TelemetryPoint(flight_id=flight_id, timestamp_ms=timestamp_ms, lat=lat, lon=-81.4,
+    telemetry_db.add(TelemetryPoint(flight_id=flight_id, timestamp_ms=timestamp_ms, lat=lat, lon=20.0,
                                     altitude_m=30.0, source="test"))
     telemetry_db.commit()
 

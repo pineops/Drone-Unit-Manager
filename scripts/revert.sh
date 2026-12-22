@@ -4,23 +4,28 @@
 # scripts/update.sh made just before it (var/last-update names them). Everything entered in the app since that backup is lost; the data
 # as it is now is kept first, in backups/restore-snapshots/ in the data folder. Run it as root:
 #
-#   sudo scripts/revert.sh [--yes] [--key <secret key file>]
+#   sudo scripts/revert.sh [--yes] [--key <secret key file>] [--allow-held-changes]
 #
 # The data comes back through scripts/restore.sh, which asks for the backup's age secret key unless --key names a
 # file holding it. Since the restored databases were written by the version before the update, no Alembic downgrade
 # is needed: the older image finds the schema it knows. To go back while keeping what was entered since the update,
 # use the downgrade steps in ROLLBACK.md instead. The previous image is taken from this machine, or pulled by its
 # digest when it is no longer here, before anything stops. Caddy's previous image is put back when it is still on this
-# machine; otherwise Caddy keeps the one it runs, which reads the same configuration.
+# machine; otherwise Caddy keeps the one it runs, which reads the same configuration. scripts/restore.sh refuses a
+# restore that would remove or change items under legal hold; --allow-held-changes is passed on to it only when given
+# here.
 set -euo pipefail
 
 SERVICE=drone-unit-manager
 
 usage() {
   cat <<'EOF'
-Usage: sudo scripts/revert.sh [--yes] [--key <secret key file>]
+Usage: sudo scripts/revert.sh [--yes] [--key <secret key file>] [--allow-held-changes]
   --yes  Do not ask before going back.
   --key  A file holding the backup's age secret key. Default: scripts/restore.sh asks for it.
+  --allow-held-changes
+         Go back even if the backup would remove or change items under legal hold (passed to
+         scripts/restore.sh, which records each in the audit log). Without it such a revert changes nothing.
 EOF
 }
 
@@ -44,10 +49,11 @@ app_image() {
 }
 
 main() {
-  local yes=0 key=""
+  local yes=0 key="" allow_held=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --yes | -y) yes=1 ;;
+      --allow-held-changes) allow_held=1 ;;
       --key)
         [[ -n "${2:-}" ]] || die "--key needs a file"
         key=$2
@@ -117,6 +123,7 @@ main() {
 
   local -a restore_args=(--yes --no-start)
   [[ -z "$key" ]] || restore_args+=(--key "$key")
+  [[ $allow_held -eq 0 ]] || restore_args+=(--allow-held-changes)
   bash "$dir/scripts/restore.sh" "${restore_args[@]}" "$backup" ||
     die "the data was not put back (the reason is above), so the image was not changed either. Fix it, then run this again"
 

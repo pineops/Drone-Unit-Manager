@@ -218,7 +218,9 @@ without it every visitor shares the proxy's address.
   so the audit log becomes the backup's copy: every entry written between the
   backup and the restore is gone from the Audit Log page. A copy stays in the
   snapshot the script writes first (`backups/restore-snapshots/` in the data
-  folder); keep that snapshot as the record. The Setup page restore is
+  folder); keep that snapshot as the record. They do not drop or change items
+  under legal hold unless run with `--allow-held-changes` (see "Restoring a
+  backup", Legal holds). The Setup page restore is
   different: it adds the backup's entries to the install's own.
 - **API tokens follow their owner.** Disabling the admin who made a token, or
   changing them to another role, revokes all their tokens in the same save,
@@ -462,8 +464,12 @@ Use `scripts/restore.sh` (`docs/self-hosting.md`, section 7):
    `SECRETS_KEY` must be the one in use when the backup was made.
 2. Run `sudo scripts/restore.sh <backup file>` and paste the backup's age
    secret key when asked.
-3. It writes a snapshot of the current data first, replaces both databases
-   and the upload folder, and starts the app. Sign in again.
+3. It writes a snapshot of the current data first. If the backup would
+   remove or change items under legal hold (see "Legal holds" below), it
+   lists them and stops with nothing changed; run it again with
+   `--allow-held-changes` to restore anyway, and each item is recorded in the
+   audit log. `--yes` does not skip this check. Then it replaces both
+   databases and the upload folder, and starts the app. Sign in again.
 
 **A backup the app made (`.zip.age`, from Export Backup or the nightly
 backup), on any install.** Restore it on the Setup page of a fresh install:
@@ -504,11 +510,16 @@ backup does not carry, or (when the backup carries telemetry) a linked
 flight's telemetry that differs, lists the photo too. To go ahead, the form
 field `confirm_holds` must be the exact text `RESTORE HELD ITEMS`. Each held
 item the restore removed or changed gets its own audit entry. A held item the
-backup carries unchanged needs no confirmation. `scripts/restore.sh` and the
-Setup page do not compare holds: the first replaces whole files, and the
-second starts from an empty install. Before using either on an install with
-items under legal hold, keep the snapshot or the old data folder for as long
-as the holds apply.
+backup carries unchanged needs no confirmation.
+
+`scripts/restore.sh` (and `scripts/revert.sh` through it) makes the same
+comparison between the live database files and the restored ones before it
+replaces anything. It lists the held items and stops with nothing changed,
+unless `--allow-held-changes` is given; then each held item gets a
+`restore_held_item` entry in the restored audit log. The Setup page restore
+starts from an empty install, so it has nothing to compare: when the old
+data folder holds items under legal hold, keep it for as long as the holds
+apply.
 
 The audit entries in a backup are added to this install's own, marked as
 imported. One summary entry records the backup date, how many were added,
