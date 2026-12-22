@@ -173,6 +173,31 @@ def test_token_stops_while_owner_is_dormant_locked(client, db, admin_headers, ad
     assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
 
 
+def test_token_stops_when_owner_has_gone_dormant_without_a_sign_in_attempt(client, db, admin_headers, admin_user):
+    """An owner past the inactivity period is refused by date on the token
+    request itself, even though nobody tried to sign in to set the lock. The
+    request locks the account, as a sign-in attempt would, and does not revoke
+    the token."""
+    from datetime import datetime, timedelta, timezone
+    created = _create_token(client, admin_headers, scopes=["fleet"])
+    token = created["token"]
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+    long_ago = datetime.now(timezone.utc) - timedelta(days=400)
+    admin_user.last_sign_in_at = long_ago
+    admin_user.created_at = long_ago
+    admin_user.password_set_at = long_ago
+    admin_user.locked_at = None
+    db.commit()
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 401
+
+    db.expire_all()
+    owner = db.get(type(admin_user), admin_user.id)
+    assert owner.locked_at is not None
+    assert owner.lock_reason == "inactivity"
+    assert db.get(ApiToken, created["id"]).revoked_at is None
+
+
 def test_evidence_purge_refuses_tokens(client, admin_headers):
     token = _create_token(client, admin_headers, read_only=False)["token"]
 

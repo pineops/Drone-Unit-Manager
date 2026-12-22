@@ -12,7 +12,9 @@ A token acts for its owner only while the owner is an active admin. Deactivating
 or demoting the owner revokes every token they made (``revoke_owner_tokens``),
 and the owner is still checked on every request as a backstop. An owner locked
 for not being used (the inactivity lock) stops their tokens on each request
-without revoking them.
+without revoking them. The token request checks the dates itself, so an owner
+past the inactivity period is locked and refused even when nobody has tried to
+sign in to the account.
 """
 
 import hashlib
@@ -25,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.models.api_token import ApiToken
 from app.models.user import User
+from app.services import sign_in_policy
 from app.services.audit_capture import set_actor
 
 TOKEN_PREFIX = "dum_"
@@ -122,10 +125,12 @@ def authenticate_api_token(db: Session, raw: str, method: str, path: str) -> Use
     # Only admins create tokens. One whose owner was deactivated or is no longer
     # an admin stops here, on this request, without anyone revoking it. So does
     # one whose owner is locked for not being used: that lock is not a
-    # revocation, so the token works again once the account is unlocked.
+    # revocation, so the token works again once the account is unlocked. The
+    # dates are checked here too, so an owner past the inactivity period is
+    # locked on this request, as a sign-in attempt would lock them.
     user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True),
                                  User.role == "admin", User.locked_at.is_(None)).first()
-    if not user:
+    if not user or sign_in_policy.check_dormant(db, user, now):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Token owner is no longer an active admin")
     set_actor(db, user)
