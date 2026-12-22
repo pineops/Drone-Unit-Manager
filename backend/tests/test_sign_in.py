@@ -855,6 +855,54 @@ def test_a_password_reset_clears_the_forced_code(client, db, ready, pilot_user, 
     assert db.get(User, pilot_user.id).code_forced_at is None
 
 
+def test_failures_mark_a_username_sqlite_does_not_fold(db, ready):
+    """The count is keyed by username_key; the mark must find the same account
+    even where SQLite's lower() would not (non-ASCII, surrounding space)."""
+    from app.services import sign_in_policy as policy
+    from app.routers.auth import hash_password
+    user = User(username="Änne", display_name="Test Pilot", role="pilot", is_active=True,
+                password_hash=hash_password(PILOT_PASSWORD))
+    db.add(user)
+    db.commit()
+    for _ in range(policy.THROTTLE_LIMITS["password"]):
+        policy.count_password_failure("ÄNNE")
+    db.expire_all()
+    assert db.get(User, user.id).code_forced_at is not None
+
+
+@pytest.mark.parametrize("stored, days", [("+0", 0), (" 0 ", 0), ("45", 45), ("-5", 90), ("soon", 90)])
+def test_day_settings_are_read_as_the_settings_page_checks_them(db, stored, days):
+    from app.services import sign_in_policy as policy
+    db.add(Setting(key=policy.DORMANT_DAYS_KEY, value=stored))
+    db.commit()
+    assert policy._days(db, policy.DORMANT_DAYS_KEY, 90) == days
+
+
+def test_a_sign_in_that_landed_after_the_load_keeps_the_account_unlocked(db, ready, pilot_user):
+    """check_dormant judges the user as loaded; a sign-in committed since then
+    must not be locked out on stale dates."""
+    from app import database
+    from app.services import sign_in_policy as policy
+    long_ago = _now() - timedelta(days=200)
+    db.add(Setting(key=policy.DORMANT_DAYS_KEY, value="90"))
+    user = db.get(User, pilot_user.id)
+    user.last_sign_in_at = long_ago
+    user.password_set_at = long_ago
+    db.commit()
+    assert user.last_sign_in_at is not None
+    other = database.SessionLocal()
+    try:
+        other.get(User, pilot_user.id).last_sign_in_at = _now()
+        other.commit()
+    finally:
+        other.close()
+
+    assert policy.check_dormant(db, user) is False
+    db.expire_all()
+    assert db.get(User, pilot_user.id).locked_at is None
+    assert not db.query(AuditLog).filter_by(action="lock").count()
+
+
 def test_a_new_address_needs_the_current_password(client, db, ready, pilot_user, mail):
     _confirmed(db, pilot_user)
     headers = session_headers(pilot_user)
