@@ -969,7 +969,7 @@ a made-up pilot (do not open it); start an email change for that pilot (do not o
 
 ### 50.4 Forwarding headers from an untrusted peer
 - [ ] With `TRUSTED_PROXIES` naming only the proxy in front of the app, after a few sign-ins Settings, General shows no **Server Warnings** card (or none about forwarding headers)
-- [ ] Set `TRUSTED_PROXIES` to an unrelated documentation address (for example `192.0.2.250/32`) and restart. Sign in once through the proxy: Settings, General, **Server Warnings** says requests arrive with forwarding headers from the proxy's address, which `TRUSTED_PROXIES` does not name, and points to `docs/self-hosting.md`
+- [ ] Set `TRUSTED_PROXIES` to an unrelated documentation address (for example `192.0.2.250/32`) and restart. Sign in once through the proxy: Settings, General, **Server Warnings** says forwarding headers came from the proxy's address, that it should be added to `TRUSTED_PROXIES` only if it is your own proxy, that without a proxy nothing needs changing, and points to `docs/self-hosting.md`
 - [ ] The card has a heading, reads at 320 px wide without sideways scrolling, and is read out by a screen reader as a region named Server Warnings
 - [ ] Put `TRUSTED_PROXIES` back and restart: the warning is gone
 

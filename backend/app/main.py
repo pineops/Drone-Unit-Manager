@@ -408,9 +408,12 @@ def _health_warnings(db) -> list[str]:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")
     peer = untrusted_forwarding_peer()
     if peer:
-        warnings.append(f"Requests arrive with forwarding headers from {peer}, which TRUSTED_PROXIES does not name, "
-                        "so every visitor behind it shares one address for sign-in limits and the audit log. "
-                        "Name only your reverse proxy in TRUSTED_PROXIES (docs/self-hosting.md, Troubleshooting)")
+        warnings.append(f"Forwarding headers came from {peer}, the address that connected to the app, and "
+                        "TRUSTED_PROXIES does not name it, so they were ignored. If that address is your own "
+                        "reverse proxy, add it to TRUSTED_PROXIES: until then every visitor behind it shares one "
+                        "address for sign-in limits and the audit log. If no proxy is in front of the app, a visitor "
+                        "sent them, they are being ignored, and nothing needs changing "
+                        "(docs/self-hosting.md, Troubleshooting)")
     return warnings
 
 

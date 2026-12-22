@@ -94,6 +94,8 @@ def test_health_warns_about_forwarding_headers_from_an_untrusted_peer(client, ad
     assert len(warnings) == 1
     assert "testclient" in warnings[0]
     assert "docs/self-hosting.md" in warnings[0]
+    assert "your own reverse proxy" in warnings[0]
+    assert "nothing needs changing" in warnings[0]
     assert "198.51.100.7" not in warnings[0]
 
 
