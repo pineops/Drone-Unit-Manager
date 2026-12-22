@@ -252,7 +252,7 @@ def test_initial_setup_is_audited(client, db, tmp_path, monkeypatch):
     with open(_install_token_path(), "w") as f:
         f.write("setup-token")
     resp = client.post("/api/auth/setup", headers={"X-Install-Token": "setup-token"},
-                       json={"username": "founder", "password": "FounderPassw0rd!"})
+                       json={"username": "founder", "password": "FounderPassw0rd!", "email": "founder@example.test"})
     assert resp.status_code == 200
     assert _audit(db, "user", "setup")
 

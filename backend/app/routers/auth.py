@@ -446,6 +446,10 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     if not verify_install_token(request.headers.get("X-Install-Token", "")):
         raise HTTPException(401, "Install token required to create the first administrator. Read it from the container logs or install_token.txt.")
 
+    # The first sign-in code goes to it, so the admin cannot sign in again without it.
+    email = data.email.strip() if data.email else ""
+    if not email:
+        raise HTTPException(400, EMAIL_REQUIRED)
     display_name = data.display_name.strip()
     org_name = data.org_name.strip()
 
@@ -453,8 +457,6 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     from app.models.folder import Folder
     from app.models.flight import FlightPurpose
     from app.models.pilot import Pilot
-
-    email = data.email.strip() if data.email else ""
 
     # Split display name into first/last for pilot record
     name_parts = (display_name or username).split(None, 1)
@@ -467,7 +469,7 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
         password_hash=hash_password(password),
         display_name=display_name or username,
         role="admin",
-        email=email or None,
+        email=email,
         password_set_at=policy.now_utc(),
         last_sign_in_at=policy.now_utc(),
     )
@@ -479,7 +481,7 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     pilot = Pilot(
         first_name=first_name,
         last_name=last_name,
-        email=email or None,
+        email=email,
         status="active",
     )
     db.add(pilot)
@@ -559,6 +561,7 @@ def complete_sign_in(db: Session, request: Request, response: Response, user: Us
     set_actor(db, user)
     start_session(db, response, request, user, trusted_until)
     user.last_sign_in_at = policy.now_utc()
+    user.code_forced_at = None
     log_action(db, user.id, user.display_name, "login", "auth", ip_address=client_ip, details=details)
     db.commit()
     # After the commit: these take the write lock on their own connection.
@@ -634,8 +637,8 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     if policy.check_dormant(db, user):
         _refuse_locked(db, user, client_ip)
     trust = trusted_devices.find(db, request.cookies.get(settings.trust_cookie_name), user.id)
-    under_attack = policy.limit_reached("password", policy.username_key(user.username))
-    if under_attack or (trust is None and policy.role_needs_code(db, user.role)):
+    # Many failed passwords marked the account: the code, whatever the role or device.
+    if user.code_forced_at is not None or (trust is None and policy.role_needs_code(db, user.role)):
         return send_sign_in_code(db, request, response, user)
     return complete_sign_in(db, request, response, user, trust.expires_at if trust else None)
 
@@ -718,6 +721,24 @@ def logout(request: Request, response: Response, db: DBSession):
 EMAIL_REQUIRED = "An email address is required: sign-in codes and reset links go to it."
 EMAIL_TAKEN = "Another account already uses this email address."
 LINK_NOT_SENT = "The confirmation link could not be emailed. Check the address, or try again later."
+LINK_USED = "This link has expired or was already used. Ask for a new one."
+
+
+WRONG_PASSWORD = "Current password is incorrect"
+
+
+def check_own_password(request: Request, user: User, password: str | None) -> str:
+    """Check the signed-in user's own password before a change that needs it,
+    under the sign-in limits, so a stolen session cannot guess it. Returns the
+    per-address key to clear once the change is made."""
+    key = policy.password_ip_key(user.username, _client_ip(request))
+    attempt = policy.take_attempt("password_ip", key)
+    if not attempt.ok:
+        _refuse(attempt.retry_after, "Too many password attempts.")
+    if not verify_password(password or "", user.password_hash):
+        policy.count_password_failure(user.username)
+        raise HTTPException(status_code=400, detail=WRONG_PASSWORD)
+    return key
 
 
 def start_email_change(db: Session, user: User, new_email: str, actor: User | None = None) -> None:
@@ -745,17 +766,22 @@ def get_me(user: Annotated[User, Depends(get_current_user)], db: DBSession):
 
 
 @router.patch("/me", response_model=UserOut, responses=responses(400, 403, 409, 503))
-def update_me(data: ProfileUpdate, user: Annotated[User, Depends(get_current_user)], db: DBSession):
+def update_me(data: ProfileUpdate, request: Request, user: Annotated[User, Depends(get_current_user)],
+              db: DBSession):
     """Update the current user's own profile (theme, email). Only an admin may
     change a display name; sending the current one back is accepted. A new
-    email address is not applied here: a link goes to it, and it takes effect
-    when the link is opened (``pending_email`` shows it meanwhile)."""
+    email address needs the current password, and is not applied here: a link
+    goes to it, and it takes effect when the link is opened (``pending_email``
+    shows it meanwhile)."""
     from app.services.audit import compute_changes, log_action
     if data.display_name is not None and data.display_name != user.display_name and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an administrator can change a display name")
     new_email = (data.email or "").strip() if data.email is not None else None
     if new_email == "" and user.email:
         raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
+    # A blank email and the current one change nothing.
+    changing_email = bool(new_email) and new_email != (user.email or "")
+    password_key = check_own_password(request, user, data.current_password) if changing_email else None
     updates = {k: v for k, v in (("theme", data.theme), ("display_name", data.display_name)) if v is not None}
     # Theme is a display preference, not worth a trail entry.
     changes = compute_changes(user, updates, ["display_name"])
@@ -769,24 +795,28 @@ def update_me(data: ProfileUpdate, user: Annotated[User, Depends(get_current_use
     if changes:
         log_action(db, user.id, user.display_name, "update", "user", user.id, user.display_name, changes=changes)
     db.commit()
-    # A blank email and the current one change nothing.
-    if new_email and new_email != (user.email or ""):
+    if changing_email:
         start_email_change(db, user, new_email)
+        policy.clear_attempts("password_ip", password_key)
     db.refresh(user)
     return _own_user_out(db, user)
 
 
 @router.post("/email-change", response_model=UserOut, responses=responses(400, 409, 503))
-def request_email_change(data: EmailChangeRequest, user: Annotated[User, Depends(get_current_user)],
-                         db: DBSession):
-    """Send a confirmation link for an address: a new one, or the current one
-    while it is not confirmed yet."""
+def request_email_change(data: EmailChangeRequest, request: Request,
+                         user: Annotated[User, Depends(get_current_user)], db: DBSession):
+    """Send a confirmation link for an address: a new one (with the current
+    password), or the current one while it is not confirmed yet."""
     new_email = (data.email or "").strip()
     if not new_email:
         raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
-    if new_email == (user.email or "") and user.email_confirmed_at is not None:
+    current = new_email == (user.email or "")
+    if current and user.email_confirmed_at is not None:
         raise HTTPException(status_code=400, detail="This address is already confirmed.")
+    password_key = None if current else check_own_password(request, user, data.current_password)
     start_email_change(db, user, new_email)
+    if password_key:
+        policy.clear_attempts("password_ip", password_key)
     db.refresh(user)
     return _own_user_out(db, user)
 
@@ -800,18 +830,18 @@ def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     check_sign_in_origin(request)
     row = email_change.find(db, data.token)
     if row is None:
-        raise HTTPException(status_code=400, detail="This link has expired or was already used. Ask for a new one.")
+        raise HTTPException(status_code=400, detail=LINK_USED)
     keep = None
     current = sessions_service.find_session(db, request.cookies.get(settings.session_cookie_name))
     if current is not None and current.user_id == row.user_id:
         keep = current.id
     purpose = row.purpose
-    user = email_change.confirm(db, row, keep)
+    user, ended = email_change.confirm(db, row, keep)
     db.commit()
     if user is None:
-        raise HTTPException(status_code=400, detail="This link has expired or was already used. Ask for a new one.")
+        raise HTTPException(status_code=400, detail=LINK_USED)
     what = "digest address" if purpose == email_change.DIGEST else "email address"
-    return {"ok": True, "message": f"Your {what} is confirmed."}
+    return {"ok": True, "message": f"Your {what} is confirmed.", "sessions_ended": ended}
 
 
 @router.post("/users", response_model=UserOut, responses=responses(409))
@@ -830,21 +860,13 @@ def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)]
     _validate_password(data.password)
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
-    # Auto-populate email from linked pilot if not provided
-    email = data.email
-    if not email and data.pilot_id:
-        from app.models.pilot import Pilot
-        pilot = db.query(Pilot).filter(Pilot.id == data.pilot_id).first()
-        if pilot and pilot.email:
-            email = pilot.email
-
     user = User(
         username=data.username,
         password_hash=hash_password(data.password),
         display_name=data.display_name,
         role=data.role,
         pilot_id=data.pilot_id,
-        email=email,
+        email=data.email,
         password_set_at=policy.now_utc(),
     )
     db.add(user)
@@ -875,13 +897,7 @@ def change_password(req: ChangePasswordRequest, request: Request, response: Resp
     under the sign-in limits, so a stolen session cannot guess the password.
     """
     from app.services.audit import log_action
-    key = policy.password_ip_key(user.username, _client_ip(request))
-    attempt = policy.take_attempt("password_ip", key)
-    if not attempt.ok:
-        _refuse(attempt.retry_after, "Too many password attempts.")
-    if not verify_password(req.current_password, user.password_hash):
-        policy.count_password_failure(user.username)
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    key = check_own_password(request, user, req.current_password)
     _validate_password(req.new_password)
     user.password_hash = hash_password(req.new_password)
     password_reset_service.after_password_set(db, user)
@@ -940,6 +956,36 @@ def _removes_last_admin(db, target: User, data: UserUpdate) -> bool:
     return others == 0
 
 
+def _admin_email_change(target: User, changes: dict, email: str | None) -> str | None:
+    """Apply an admin's new address for a user. A confirmed address stays until
+    the new one opens its link: that new address is returned, for the caller
+    to send the link once the rest is saved. One never confirmed is replaced
+    at once. An address cannot be blanked."""
+    if email is None:
+        return None
+    new_email = email.strip()
+    if not new_email:
+        if target.email:
+            raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
+        return None
+    if target.email_confirmed_at is None:
+        _apply_user_change(target, changes, "email", new_email)
+        return None
+    return new_email if new_email != target.email else None
+
+
+def _end_access_after_change(db: Session, target: User, changes: dict, keep_session_id: int | None) -> None:
+    """A role, active or email change takes effect now, not when the user's
+    sessions run out; ``keep_session_id`` (an admin editing themselves) stays.
+    Deactivation and a new address also forget trusted devices and end waiting
+    codes, so the next sign-in needs a code at the current address."""
+    if changes.keys() & {"role", "is_active", "email"}:
+        sessions_service.end_sessions(db, target.id, keep_id=keep_session_id)
+    if "email" in changes or ("is_active" in changes and not target.is_active):
+        trusted_devices.forget(db, target.id)
+        email_codes.end_codes(db, target.id)
+
+
 @router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404, 409, 503))
 def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotated[User, Depends(require_admin)],
                 db: DBSession):
@@ -971,25 +1017,8 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     _apply_user_change(target, changes, "role", data.role)
     _apply_user_change(target, changes, "is_active", data.is_active)
     _apply_pilot_link(target, changes, data, db)
-    confirmed_change = None
-    if data.email is not None and target.email_confirmed_at is not None:
-        new_email = data.email.strip()
-        if not new_email:
-            raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
-        if new_email != target.email:
-            confirmed_change = new_email
-    else:
-        _apply_user_change(target, changes, "email", data.email)
-    # A role, active or email change must take effect now, not when the user's
-    # sessions run out. An admin changing their own email keeps this session.
-    if changes.keys() & {"role", "is_active", "email"}:
-        keep = current_session_id(request) if target.id == admin.id else None
-        sessions_service.end_sessions(db, target.id, keep_id=keep)
-    # Deactivation and a new address also forget trusted devices and end
-    # waiting codes, so the next sign-in needs a code at the current address.
-    if "email" in changes or data.is_active is False:
-        trusted_devices.forget(db, target.id)
-        email_codes.end_codes(db, target.id)
+    confirmed_change = _admin_email_change(target, changes, data.email)
+    _end_access_after_change(db, target, changes, current_session_id(request) if target.id == admin.id else None)
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
                    target.username, changes=changes)
@@ -1033,6 +1062,23 @@ def admin_end_sessions(user_id: int, admin: Annotated[User, Depends(require_admi
                details=f"Signed out of every device by {admin.username} ({ended} sessions)")
     db.commit()
     return {"ok": True, "sessions_ended": ended}
+
+
+@router.post("/users/{user_id}/confirm-link", response_model=UserOut, responses=responses(400, 404, 503))
+def send_confirm_link(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+    """Email a confirmation link to a user's address that is not confirmed
+    yet. Admin only, audited. Opening it confirms the address; nothing else
+    changes."""
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    if not (target.email or "").strip():
+        raise HTTPException(status_code=400, detail="This user has no email address. Add one first.")
+    if target.email_confirmed_at is not None:
+        raise HTTPException(status_code=400, detail="This address is already confirmed.")
+    start_email_change(db, target, target.email, actor=admin)
+    db.refresh(target)
+    return UserOut.model_validate(target).model_copy(update={"pending_email": email_change.pending_email(db, target.id)})
 
 
 USER_HAS_HISTORY = "This user has history in the system and cannot be deleted. Deactivate the account instead."

@@ -21,7 +21,7 @@ from app.models.sign_in import EmailChange, PasswordReset
 from app.models.user import User
 from app.services import email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
-from app.services.one_time import new_token, token_hash, usable
+from app.services.one_time import new_token, token_hash, usable, use_up
 from app.services.sign_in_policy import _aware, now_utc
 
 CONFIRM_TTL = timedelta(hours=24)
@@ -69,30 +69,40 @@ def find(db: Session, raw: str | None, now: datetime | None = None) -> EmailChan
     return row
 
 
-def confirm(db: Session, row: EmailChange, keep_session_id: int | None, now: datetime | None = None) -> User | None:
-    """Apply a change whose link was opened. None when the account is turned
-    off, or (for the digest) the override has changed since. The caller commits."""
+def confirm(db: Session, row: EmailChange, keep_session_id: int | None,
+            now: datetime | None = None) -> tuple[User | None, int]:
+    """Apply a change whose link was opened. Returns the user and how many of
+    its sessions ended; no user when the link was used in the meantime, the
+    account is turned off, or (for the digest) the override has changed since.
+    The caller commits."""
     now = now or now_utc()
+    if not use_up(db, EmailChange, row):
+        return None, 0
     user = db.get(User, row.user_id)
-    db.delete(row)
     if user is None or not user.is_active:
-        return None
+        return None, 0
     if row.purpose == DIGEST:
         pref = db.query(NotificationPreference).filter(NotificationPreference.user_id == user.id).first()
         if pref is None or (pref.email_override or "") != row.new_email:
-            return None
+            return None, 0
         pref.email_override_confirmed_at = now
         log_action(db, user.id, user.display_name, "confirm_email", "notification_preference",
                    entity_id=pref.id, details="Digest address confirmed")
-        return user
+        return user, 0
+    if row.new_email == user.email:
+        # The current address, confirmed: nothing else changes.
+        user.email_confirmed_at = now
+        log_action(db, user.id, user.display_name, "confirm_email", "user", user.id, user.username,
+                   details="Email address confirmed")
+        return user, 0
     old = user.email
     user.email = row.new_email
     user.email_confirmed_at = now
-    sessions_service.end_sessions(db, user.id, keep_id=keep_session_id)
+    ended = sessions_service.end_sessions(db, user.id, keep_id=keep_session_id)
     trusted_devices.forget(db, user.id)
     email_codes.end_codes(db, user.id)
     # Reset links went to the old address.
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete(synchronize_session=False)
     log_action(db, user.id, user.display_name, "confirm_email", "user", user.id, user.username,
                changes={"email": {"old": old, "new": row.new_email}})
-    return user
+    return user, ended

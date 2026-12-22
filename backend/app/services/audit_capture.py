@@ -60,7 +60,7 @@ EXCLUDED_MODELS = frozenset({
 # thumbnail the server builds on its own.
 EXCLUDED_FIELDS = frozenset({
     "created_at", "updated_at", "last_used_at", "token_version", "modified_by_id", "theme",
-    "thumbnail_path", "last_sign_in_at", "password_set_at",
+    "thumbnail_path", "last_sign_in_at", "password_set_at", "code_forced_at",
 })
 SECRET_FIELDS = frozenset({"password_hash", "token_hash"})
 SECRET_MARKER = "[changed]"

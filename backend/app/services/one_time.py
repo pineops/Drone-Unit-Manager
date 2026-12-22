@@ -24,3 +24,9 @@ def token_hash(raw: str) -> str:
 def usable(raw: str | None) -> bool:
     """Whether ``raw`` could be a value the server issued."""
     return bool(raw) and len(raw) <= MAX_TOKEN_LENGTH
+
+
+def use_up(db, model, row) -> bool:
+    """Delete a one-time row in one statement. False when another request
+    already used it: of two requests at once, only one deletes it."""
+    return db.query(model).filter(model.id == row.id).delete(synchronize_session=False) == 1

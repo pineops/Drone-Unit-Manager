@@ -17,6 +17,14 @@ def _validate_optional_email(value: Optional[str]) -> Optional[str]:
     return value
 
 
+def _validate_required_email(value: str) -> str:
+    """Trimmed and required: sign-in codes and reset links go to it."""
+    value = value.strip()
+    if not value:
+        raise ValueError("an email address is required: sign-in codes go to it")
+    return _validate_optional_email(value)
+
+
 def _validate_display_name(value: Optional[str]) -> Optional[str]:
     """Trimmed; a blank name would show as nothing in lists and the audit log."""
     if value is None:
@@ -45,9 +53,9 @@ class UserCreate(BaseModel):
     display_name: str = Field(max_length=255)
     role: Role = "viewer"
     pilot_id: Optional[int] = None
-    email: Optional[str] = Field(default=None, max_length=255)
+    email: str = Field(max_length=255)
 
-    _validate_email = field_validator("email")(_validate_optional_email)
+    _validate_email = field_validator("email")(_validate_required_email)
     _validate_name = field_validator("display_name")(_validate_display_name)
 
 
@@ -88,6 +96,9 @@ class ProfileUpdate(UserUpdate):
     accepted here, so no one can arrange another user's pages."""
     dashboard_layout: Optional[Layout] = None
     analytics_layout: Optional[Layout] = None
+    # Needed with a new email address: the address receives sign-in codes and
+    # reset links, so changing it is as strong as changing the password.
+    current_password: Optional[str] = Field(default=None, max_length=255)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -167,5 +178,7 @@ class TokenRequest(BaseModel):
 
 class EmailChangeRequest(BaseModel):
     email: str = Field(max_length=255)
+    # Needed for an address other than the current one (see ProfileUpdate).
+    current_password: Optional[str] = Field(default=None, max_length=255)
 
     _validate_email = field_validator("email")(_validate_optional_email)

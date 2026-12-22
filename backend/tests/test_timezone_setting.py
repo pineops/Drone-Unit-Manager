@@ -15,6 +15,7 @@ def test_setup_persists_display_timezone(client, db, tmp_path, monkeypatch):
         "display_name": "Admin",
         "org_name": "Test Org",
         "timezone": "America/New_York",
+        "email": "admin@example.test",
     })
     assert resp.status_code == 200
     row = db.query(Setting).filter(Setting.key == "display_timezone").first()

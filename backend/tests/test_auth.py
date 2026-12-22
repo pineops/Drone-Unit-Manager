@@ -130,6 +130,7 @@ def test_initial_setup_creates_admin_and_seeds_defaults(client, db, tmp_path, mo
     headers = _arm_install_token(monkeypatch, tmp_path)
     resp = client.post(SETUP_URL, headers=headers, json={
         "username": "founder", "password": ADMIN_PASSWORD, "display_name": "Fleet Founder",
+        "email": "founder@example.test",
     })
     assert resp.status_code == 200, resp.text
     assert resp.json()["user"]["role"] == "admin"

@@ -13,8 +13,11 @@ Kinds, with their limits:
   count against each other's accounts.
 * ``password``: failed password checks for one username from every address
   together. Counted after the check and never a refusal, so nobody can lock
-  the owner out: past the limit the right password always needs the emailed
-  code. A completed sign-in clears both password counts.
+  the owner out. Reaching the limit marks the account (users.code_forced_at):
+  from then on the right password needs the emailed code, whatever the role
+  or device, until a sign-in completes or the password is set again. The mark
+  does not fade with the window, so waiting out the count gains nothing. A
+  completed sign-in clears both password counts.
 * ``code_send``: sign-in codes emailed to one account.
 * ``reset_send``: reset links emailed to one account. Kept apart from
   ``code_send``, so a stranger asking for resets cannot stop the owner's codes.
@@ -26,7 +29,7 @@ Kinds, with their limits:
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Connection, delete, func, insert, select
+from sqlalchemy import Connection, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.models.setting import Setting
@@ -113,20 +116,18 @@ def take_attempt(kind: str, key: str, now: datetime | None = None) -> ThrottleRe
         return take_attempt_in(conn, kind, key, now or now_utc())
 
 
-def limit_reached(kind: str, key: str, now: datetime | None = None) -> bool:
-    """Whether the key already has its limit of attempts in the window. Read
-    under the key's lock, so it sees every count committed before it."""
-    with key_lock(kind, key) as conn:
-        n, _ = _count(conn, kind, key, now or now_utc())
-        return n >= THROTTLE_LIMITS[kind]
-
-
 def count_password_failure(username: str, now: datetime | None = None) -> None:
-    """Count a failed password check against the account, after the check. Past
-    the limit the account needs the emailed code (code_required); never refused."""
+    """Count a failed password check against the account, after the check;
+    never refused. The failure that reaches the limit marks the account, so
+    its next sign-in needs the emailed code (see the module notes)."""
     key = username_key(username)
+    now = now or now_utc()
     with key_lock("password", key) as conn:
-        take_attempt_in(conn, "password", key, now or now_utc())
+        take_attempt_in(conn, "password", key, now)
+        n, _ = _count(conn, "password", key, now)
+        if n >= THROTTLE_LIMITS["password"]:
+            conn.execute(update(User).where(func.lower(User.username) == key, User.code_forced_at.is_(None))
+                         .values(code_forced_at=now))
 
 
 def clear_attempts(kind: str, key: str) -> None:
@@ -144,7 +145,10 @@ def clear_password_counts(username: str, password_ip_key: str | None = None) -> 
 
 
 def password_ip_key(username: str, address: str) -> str:
-    return f"{username_key(username)}|{address}"
+    """The username with the address it is tried from; an IPv6 address counts
+    as its /64, so moving inside one connection gains no fresh count."""
+    from app.services.ip_blocks import ip_ban_key  # ip_blocks imports this module
+    return f"{username_key(username)}|{ip_ban_key(address)}"
 
 
 def prune_throttle(db: Session, now: datetime | None = None) -> int:
@@ -188,12 +192,6 @@ def role_needs_code(db: Session, role: str) -> bool:
     if key is None:
         return True
     return _setting(db, key) != "false"
-
-
-def code_required(db: Session, user: User) -> bool:
-    """The role's rule, or many failed passwords for the account: then the code
-    is needed whatever the switch says, until a sign-in completes."""
-    return role_needs_code(db, user.role) or limit_reached("password", username_key(user.username))
 
 
 # Dormant lock -----------------------------------------------------------------

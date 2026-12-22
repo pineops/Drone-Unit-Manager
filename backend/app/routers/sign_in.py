@@ -78,9 +78,11 @@ def reset_password(data: ResetPasswordRequest, request: Request, db: DBSession):
     if row is None:
         raise HTTPException(400, LINK_EXPIRED)
     _validate_password(data.new_password)
-    user = db.get(User, row.user_id)
-    set_actor(db, user)
-    reset_service.complete_reset(db, row, hash_password(data.new_password))
+    set_actor(db, db.get(User, row.user_id))
+    user = reset_service.complete_reset(db, row, hash_password(data.new_password))
+    if user is None:
+        db.rollback()
+        raise HTTPException(400, LINK_EXPIRED)
     db.commit()
     policy.clear_password_counts(user.username)
     return {"ok": True, "message": "Your password is changed. Sign in with it now."}

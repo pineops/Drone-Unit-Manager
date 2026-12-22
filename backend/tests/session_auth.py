@@ -83,7 +83,7 @@ class Mailbox:
 
     def last_token(self) -> str | None:
         for mail in reversed(self.sent):
-            found = re.search(r"\?token=([A-Za-z0-9_-]+)", mail["text"])
+            found = re.search(r"#token=([A-Za-z0-9_-]+)", mail["text"])
             if found:
                 return found.group(1)
         return None

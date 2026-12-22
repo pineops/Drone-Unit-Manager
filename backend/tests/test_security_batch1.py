@@ -384,6 +384,7 @@ def test_pilot_can_update_own_contact_details(client, db, pilot_user, pilot_head
 def test_unknown_role_is_rejected(client, admin_headers):
     resp = client.post("/api/auth/users", headers=admin_headers, json={
         "username": "odd", "password": PILOT_PASSWORD, "display_name": "Odd", "role": "superuser",
+        "email": "odd@example.test",
     })
     assert resp.status_code == 422
 

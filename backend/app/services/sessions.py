@@ -118,6 +118,16 @@ def resolve_session(db: Session, raw: str | None) -> UserSession | None:
     return row
 
 
+def end_trust(db: Session, session_id: int | None, now: datetime | None = None) -> None:
+    """Make a trusted session an ordinary one: no longer marked trusted, and
+    ending within the normal lifetime from now. The caller commits."""
+    row = db.get(UserSession, session_id) if session_id is not None else None
+    if row is None or not row.trusted:
+        return
+    row.trusted = False
+    row.expires_at = min(row.expires_at, (now or _now()) + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES))
+
+
 def end_sessions(db: Session, user_id: int, keep_id: int | None = None) -> int:
     """End every session of the user, except ``keep_id`` when given. Returns
     how many ended. The caller commits."""

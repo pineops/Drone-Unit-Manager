@@ -787,6 +787,8 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
       change permission without its view key are dropped.
     - Audit entries are appended, not substituted: they lose their ids, and any
       entry this install already holds is skipped rather than duplicated.
+    - Every account counts as signed in at the restore, so the dormant lock
+      starts counting then.
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
@@ -804,7 +806,20 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
             # audit page can tell these entries from ones made here.
             r.setdefault("user_username", None)
             r["imported"] = True
+    elif name == "users":
+        # The dormant lock counts from the restore, as it counts from the
+        # upgrade: an old backup, or one from before the column existed,
+        # would otherwise lock every account at its first sign-in.
+        now = datetime.now(timezone.utc)
+        for r in rows:
+            last = r.get("last_sign_in_at")
+            if not isinstance(last, datetime) or _as_utc(last) < now:
+                r["last_sign_in_at"] = now
     return rows
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 CONFIRM_HOLDS_TEXT = "RESTORE HELD ITEMS"

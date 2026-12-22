@@ -22,7 +22,7 @@ from app.origin_check import REFUSED_DETAIL, cross_site_refused
 from app.services import scheduler
 from app.services.sessions import device_label, hash_session_token
 from tests.conftest import PILOT_PASSWORD
-from tests.session_auth import cookie_headers, response_cookie, session_cookie
+from tests.session_auth import Mailbox, cookie_headers, ready_for_codes, response_cookie, session_cookie
 
 ME = "/api/auth/me"
 SESSIONS = "/api/auth/sessions"
@@ -230,13 +230,21 @@ def test_logout_of_a_session_the_server_already_ended_is_fine(client, db, pilot_
 
 # 3. Account changes end sessions -------------------------------------------------
 
-def test_own_email_change_ends_the_other_sessions_only(client, db, pilot_user):
+def test_own_email_change_ends_the_other_sessions_only(client, db, pilot_user, monkeypatch):
+    """The change happens when the link is opened; opened here, this session stays."""
+    mail = Mailbox().install(monkeypatch)
+    ready_for_codes("pilot")
     here = session_cookie(pilot_user)
     elsewhere = session_cookie(pilot_user)
 
-    resp = client.patch(ME, headers=cookie_headers(here), json={"email": "pilot.new@example.com"})
+    resp = client.patch(ME, headers=cookie_headers(here),
+                        json={"email": "pilot.new@example.com", "current_password": PILOT_PASSWORD})
+    assert resp.status_code == 200, resp.text
+    assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 200
+    resp = client.post("/api/auth/email-change/confirm", headers=cookie_headers(here), json={"token": mail.last_token()})
 
     assert resp.status_code == 200, resp.text
+    assert resp.json()["sessions_ended"] == 1
     assert client.get(ME, headers=cookie_headers(here)).status_code == 200
     assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 401
 

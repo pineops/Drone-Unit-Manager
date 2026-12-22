@@ -64,10 +64,12 @@ def end_own_session(session_id: int, request: Request, response: Response, user:
 @router.post("/end-others")
 def end_other_sessions(request: Request, response: Response, user: CurrentUser, db: DBSession):
     """End every sign-in of the user but this one, and forget every trusted
-    device, this one included, so a lost device needs the emailed code again.
-    Audited."""
+    device, this one included, so a lost device needs the emailed code again;
+    this session, if trusted, lasts only the normal time. Audited."""
     ended = sessions_service.end_sessions(db, user.id, keep_id=current_session_id(request))
     trusted_devices.forget(db, user.id)
+    # This browser was trusted too: its session now lasts only the normal time.
+    sessions_service.end_trust(db, current_session_id(request))
     response.delete_cookie(settings.trust_cookie_name, path="/", secure=settings.secure_cookies, httponly=True,
                            samesite="lax")
     log_action(db, user.id, user.display_name, "sign_out_others", "auth",

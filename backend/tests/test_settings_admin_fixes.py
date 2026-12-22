@@ -246,7 +246,8 @@ def test_user_display_name_refuses_blank(client, db, admin_headers, pilot_user, 
     resp = client.patch("/api/auth/me", headers=admin_headers, json={"display_name": name})
     assert resp.status_code == 422, resp.text
     resp = client.post("/api/auth/users", headers=admin_headers, json={
-        "username": "newbie", "password": "NewbiePassw0rd!", "display_name": name, "role": "viewer"})
+        "username": "newbie", "password": "NewbiePassw0rd!", "display_name": name, "role": "viewer",
+        "email": "newbie@example.test"})
     assert resp.status_code == 422, resp.text
     db.refresh(pilot_user)
     assert pilot_user.display_name == "Pilot"

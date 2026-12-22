@@ -182,9 +182,10 @@ def update_preferences(
             raise HTTPException(403, "You do not have permission to send the digest to another address")
         elif _CONTROL_CHARS_RE.search(override) or not EMAIL_RE.match(override):
             raise HTTPException(400, "email_override must be a valid email address")
-        elif override != pref.email_override:
+        elif override != pref.email_override or pref.email_override_confirmed_at is None:
             # A new address is used only once its link is opened, so a typo or
-            # someone else's address never receives the digest.
+            # someone else's address never receives the digest. Saving an
+            # address still waiting for its link sends a fresh one.
             pref.email_override = override
             pref.email_override_confirmed_at = None
             confirm_token = email_change.start(db, user, override, email_change.DIGEST)
@@ -195,7 +196,7 @@ def update_preferences(
     if confirm_token is not None:
         if not auth_mail.send_confirm_link(db, pref.email_override, confirm_token, digest=True):
             return {"ok": True, "message": "Preferences saved, but the confirmation link for the digest address "
-                                           "could not be emailed. Clear the address and save it again to retry."}
+                                           "could not be emailed. Save again to retry."}
         return {"ok": True, "message": "Preferences saved. Open the link sent to the digest address to start "
                                        "using it."}
     return {"ok": True, "message": "Notification preferences updated"}

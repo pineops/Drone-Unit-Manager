@@ -343,14 +343,19 @@ def test_a_reset_link_works_once_and_ends_every_session(client, db, ready, pilot
     assert "expired or was already used" in again.json()["detail"]
 
 
-def test_only_the_newest_reset_link_works(client, db, ready, pilot_user, mail):
+def test_asking_again_keeps_the_first_link_and_its_end(client, db, ready, pilot_user, mail):
+    """Nobody can cancel the owner's link, or stretch one, by asking for more."""
     _confirmed(db, pilot_user)
     client.post(FORGOT, json={"identifier": "pilot"})
     first = mail.last_token()
     client.post(FORGOT, json={"identifier": "pilot"})
     second = mail.last_token()
-    assert client.post(RESET, json={"token": first, "new_password": NEW_PASSWORD}).status_code == 400
-    assert client.post(RESET, json={"token": second, "new_password": NEW_PASSWORD}).status_code == 200
+    assert first != second
+    ends = {row.expires_at for row in db.query(PasswordReset)}
+    assert len(ends) == 1
+    assert client.post(RESET, json={"token": first, "new_password": NEW_PASSWORD}).status_code == 200
+    # The reset ends every link.
+    assert client.post(RESET, json={"token": second, "new_password": "AnotherPassw0rd!"}).status_code == 400
 
 
 def test_an_expired_reset_link_is_refused(client, db, ready, pilot_user, mail):
@@ -382,12 +387,13 @@ def test_a_new_address_waits_for_its_link(client, db, ready, pilot_user, mail):
     _confirmed(db, pilot_user)
     here = session_cookie(pilot_user)
     elsewhere = session_cookie(pilot_user)
-    resp = client.patch(ME, headers=cookie_headers(here), json={"email": "new@example.test"})
+    resp = client.patch(ME, headers=cookie_headers(here),
+                        json={"email": "new@example.test", "current_password": PILOT_PASSWORD})
     assert resp.status_code == 200, resp.text
     assert resp.json()["email"] == "pilot@example.test"
     assert resp.json()["pending_email"] == "new@example.test"
     assert sorted(m["to"] for m in mail.sent) == ["new@example.test", "pilot@example.test"]
-    token = mail.sent[0]["text"].split("?token=")[1].split()[0]
+    token = mail.sent[0]["text"].split("#token=")[1].split()[0]
     resp = client.post(CONFIRM, headers=cookie_headers(here), json={"token": token})
     assert resp.status_code == 200, resp.text
     db.expire_all()
@@ -400,7 +406,8 @@ def test_a_new_address_waits_for_its_link(client, db, ready, pilot_user, mail):
 
 def test_an_address_another_account_confirmed_is_refused(client, db, ready, admin_user, pilot_user, pilot_headers):
     _confirmed(db, admin_user)
-    resp = client.patch(ME, headers=pilot_headers, json={"email": "ADMIN@example.test"})
+    resp = client.patch(ME, headers=pilot_headers,
+                        json={"email": "ADMIN@example.test", "current_password": PILOT_PASSWORD})
     assert resp.status_code == 409
 
 
@@ -459,7 +466,7 @@ def test_an_unconfirmed_account_address_gets_no_digest(db, pilot_user):
 def _cli_link(capsys, username="admin"):
     from app.cli import main
     assert main(["admin-signin", username]) == 0
-    return capsys.readouterr().out.strip().splitlines()[-1].split("?token=")[1]
+    return capsys.readouterr().out.strip().splitlines()[-1].split("#token=")[1]
 
 
 def test_the_server_command_prints_a_link_that_signs_an_admin_in_once(client, db, admin_user, capsys):
@@ -585,3 +592,206 @@ def test_the_migration_starts_the_dormant_count_at_the_upgrade(tmp_path, monkeyp
         value = conn.execute(text("SELECT last_sign_in_at FROM users")).scalar_one()
     engine.dispose()
     assert value.startswith(str(datetime.now(timezone.utc).year))
+
+
+# 9. Review fixes ------------------------------------------------------------------------
+
+def test_the_forced_code_outlasts_the_failure_window(client, db, ready, mail):
+    """Ten failures mark the account. Waiting out the 15-minute count does not
+    let the right password in without the code; a completed sign-in clears it."""
+    from app.services import sign_in_policy as policy
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    long_ago = _now() - timedelta(minutes=16)
+    for _ in range(policy.THROTTLE_LIMITS["password"]):
+        policy.count_password_failure("pilot", long_ago)
+    assert _password(client, "pilot", PILOT_PASSWORD).json()["status"] == "code_sent"
+    assert client.post(CODE_URL, json={"code": mail.last_code()}).json()["status"] == "signed_in"
+    db.expire_all()
+    assert db.query(User).filter_by(username="pilot").one().code_forced_at is None
+    assert _password(client, "pilot", PILOT_PASSWORD).json()["status"] == "signed_in"
+
+
+def test_a_password_reset_clears_the_forced_code(client, db, ready, pilot_user, admin_headers):
+    from app.services import sign_in_policy as policy
+    for _ in range(policy.THROTTLE_LIMITS["password"]):
+        policy.count_password_failure("pilot")
+    db.expire_all()
+    assert db.get(User, pilot_user.id).code_forced_at is not None
+    resp = client.post(f"/api/auth/users/{pilot_user.id}/reset-password", headers=admin_headers,
+                       json={"new_password": NEW_PASSWORD})
+    assert resp.status_code == 200
+    db.expire_all()
+    assert db.get(User, pilot_user.id).code_forced_at is None
+
+
+def test_a_new_address_needs_the_current_password(client, db, ready, pilot_user, mail):
+    _confirmed(db, pilot_user)
+    headers = session_headers(pilot_user)
+    for body in ({"email": "new@example.test"}, {"email": "new@example.test", "current_password": "Wrong1Password"}):
+        resp = client.patch(ME, headers=headers, json=body)
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Current password is incorrect"
+        resp = client.post("/api/auth/email-change", headers=headers, json=body)
+        assert resp.status_code == 400
+    assert mail.sent == []
+    assert db.query(EmailChange).count() == 0
+    # The guesses count under the sign-in limits: four so far, a fifth, then refused.
+    assert client.patch(ME, headers=headers, json={"email": "new@example.test"}).status_code == 400
+    assert client.patch(ME, headers=headers, json={"email": "new@example.test",
+                                                   "current_password": PILOT_PASSWORD}).status_code == 429
+
+
+def test_a_link_for_the_current_address_needs_no_password(client, db, ready, pilot_user, mail):
+    resp = client.post("/api/auth/email-change", headers=session_headers(pilot_user),
+                       json={"email": "pilot@example.test"})
+    assert resp.status_code == 200, resp.text
+    assert mail.sent[-1]["to"] == "pilot@example.test"
+
+
+def test_links_carry_the_token_after_the_hash(client, db, ready, pilot_user, mail):
+    from app.services.auth_mail import link
+    assert link("/reset-password", "abc") == f"{settings.PUBLIC_ORIGIN}/reset-password#token=abc"
+    _confirmed(db, pilot_user)
+    client.post(FORGOT, json={"identifier": "pilot"})
+    assert "#token=" in mail.sent[-1]["text"] and "?token=" not in mail.sent[-1]["text"]
+    assert "?token=" not in mail.sent[-1]["html"]
+
+
+def _two_sessions():
+    from app import database
+    return database.SessionLocal(), database.SessionLocal()
+
+
+def test_a_reset_link_used_twice_at_once_works_once(client, db, ready, pilot_user, mail):
+    from app.services import password_reset
+    _confirmed(db, pilot_user)
+    client.post(FORGOT, json={"identifier": "pilot"})
+    token = mail.last_token()
+    first, second = _two_sessions()
+    try:
+        row_a = password_reset.find_reset(first, token)
+        row_b = password_reset.find_reset(second, token)
+        assert row_a is not None and row_b is not None
+        assert password_reset.complete_reset(first, row_a, "hash-a") is not None
+        first.commit()
+        assert password_reset.complete_reset(second, row_b, "hash-b") is None
+        second.rollback()
+    finally:
+        first.close()
+        second.close()
+    db.expire_all()
+    assert db.get(User, pilot_user.id).password_hash == "hash-a"
+
+
+def test_a_sign_in_link_used_twice_at_once_works_once(db, admin_user, capsys):
+    from app.services import password_reset
+    from app.services.one_time import use_up
+    token = _cli_link(capsys)
+    first, second = _two_sessions()
+    try:
+        # The second request found the link before the first used it up.
+        row = second.query(SignInLink).one()
+        assert password_reset.use_sign_in_link(first, token) is not None
+        first.commit()
+        assert not use_up(second, SignInLink, row)
+    finally:
+        first.close()
+        second.close()
+
+
+def test_a_confirmation_link_used_twice_at_once_works_once(client, db, ready, pilot_user, mail):
+    from app.services import email_change
+    client.post("/api/auth/email-change", headers=session_headers(pilot_user), json={"email": "pilot@example.test"})
+    token = mail.last_token()
+    first, second = _two_sessions()
+    try:
+        row_a = email_change.find(first, token)
+        row_b = email_change.find(second, token)
+        assert email_change.confirm(first, row_a, None)[0] is not None
+        first.commit()
+        assert email_change.confirm(second, row_b, None) == (None, 0)
+    finally:
+        first.close()
+        second.close()
+
+
+def test_a_restored_account_counts_as_used_at_the_restore(client, db):
+    """A backup from before the column existed: the dormant lock counts from the restore."""
+    from app.routers.auth import hash_password
+    from app.routers.backup import _restore_main_tables
+    long_ago = (_now() - timedelta(days=400)).isoformat()
+    _restore_main_tables(db, {"users": [{
+        "id": 7, "username": "restored", "password_hash": hash_password(PILOT_PASSWORD),
+        "display_name": "Restored Pilot", "role": "pilot", "email": "restored@example.test", "is_active": True,
+        "theme": "dark", "token_version": 0, "created_at": long_ago, "updated_at": long_ago,
+    }]})
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    resp = _password(client, "restored", PILOT_PASSWORD)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "signed_in"
+
+
+def test_setup_needs_an_email_address(client, db, tmp_path, monkeypatch):
+    from app.routers.backup import _install_token_path
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    with open(_install_token_path(), "w") as f:
+        f.write("setup-token")
+    resp = client.post("/api/auth/setup", headers={"X-Install-Token": "setup-token"},
+                       json={"username": "founder", "password": NEW_PASSWORD, "display_name": "Founder"})
+    assert resp.status_code == 400
+    assert "email address is required" in resp.json()["detail"]
+    assert db.query(User).count() == 0
+
+
+@pytest.mark.parametrize("email", [None, "", "   "])
+def test_a_new_user_needs_an_email_address(client, db, admin_headers, email):
+    body = {"username": "newbie", "password": NEW_PASSWORD, "display_name": "Newbie", "role": "pilot"}
+    if email is not None:
+        body["email"] = email
+    assert client.post("/api/auth/users", headers=admin_headers, json=body).status_code == 422
+    body["email"] = "newbie@example.test"
+    assert client.post("/api/auth/users", headers=admin_headers, json=body).status_code == 200
+
+
+def test_saving_an_unconfirmed_digest_address_again_sends_a_new_link(client, db, ready, supervisor_user, mail):
+    headers = session_headers(supervisor_user)
+    body = {"email_override": "desk@example.test"}
+    assert client.put("/api/notifications/preferences", headers=headers, json=body).status_code == 200
+    resp = client.put("/api/notifications/preferences", headers=headers, json=body)
+    assert "Open the link" in resp.json()["message"]
+    assert [m["to"] for m in mail.sent] == ["desk@example.test", "desk@example.test"]
+    assert client.post(CONFIRM, json={"token": mail.last_token()}).status_code == 200
+    resp = client.put("/api/notifications/preferences", headers=headers, json=body)
+    assert resp.json()["message"] == "Notification preferences updated"
+    assert len(mail.sent) == 2
+
+
+def test_an_admin_sends_a_confirmation_link_for_an_unconfirmed_address(
+        client, db, ready, admin_headers, pilot_user, pilot_headers, mail):
+    other = session_cookie(pilot_user)
+    url = f"/api/auth/users/{pilot_user.id}/confirm-link"
+    assert client.post(url, headers=pilot_headers).status_code == 403
+    resp = client.post(url, headers=admin_headers)
+    assert resp.status_code == 200, resp.text
+    assert mail.sent[-1]["to"] == "pilot@example.test"
+    resp = client.post(CONFIRM, json={"token": mail.last_token()})
+    assert resp.json()["sessions_ended"] == 0
+    db.expire_all()
+    assert db.get(User, pilot_user.id).email_confirmed_at is not None
+    assert client.get(ME, headers=cookie_headers(other)).status_code == 200
+    assert client.post(url, headers=admin_headers).status_code == 400
+
+
+def test_sign_out_other_devices_makes_this_session_an_ordinary_one(client, db, ready):
+    resp = sign_in(client, "admin", ADMIN_PASSWORD, trust_device=True)
+    raw = response_cookie(resp)
+    row = db.query(UserSession).one()
+    assert row.trusted and row.expires_at > _now() + timedelta(days=29)
+    assert client.post(END_OTHERS, headers=cookie_headers(raw)).status_code == 200
+    db.expire_all()
+    row = db.query(UserSession).one()
+    assert not row.trusted
+    assert row.expires_at <= _now() + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES + 1)
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 200

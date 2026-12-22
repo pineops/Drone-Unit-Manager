@@ -25,8 +25,10 @@ def _page(title: str, paragraphs: list[str]) -> str:
 
 
 def link(path: str, token: str) -> str:
-    """A link into the app for a one-time token."""
-    return f"{settings.PUBLIC_ORIGIN}{path}?token={token}"
+    """A link into the app for a one-time token. The token goes after "#",
+    which a browser never sends, so it reaches no access log; the page reads
+    it from there."""
+    return f"{settings.PUBLIC_ORIGIN}{path}#token={token}"
 
 
 def send_code(db: Session, to: str, code: str) -> bool:

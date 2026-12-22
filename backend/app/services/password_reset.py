@@ -3,8 +3,10 @@
 
 "Forgot password" takes a username or an email address and always answers the
 same way. A link goes only to an active account's confirmed address; it lasts
-1 hour, works once, and only the newest works. A completed reset ends every
-session, forgets trusted devices, ends waiting codes and clears a dormant lock.
+1 hour and works once. Asking again sends another link that ends with the
+first, so nobody can cancel the owner's link by asking for more. A completed
+reset ends every session, forgets trusted devices, ends waiting codes and
+clears a dormant lock.
 
 The break-glass link is made on the server's command line (app.cli) for an
 active administrator: one use, 15 minutes, audited.
@@ -19,7 +21,7 @@ from app.models.sign_in import EmailChange, PasswordReset, SignInLink
 from app.models.user import User
 from app.services import email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
-from app.services.one_time import new_token, token_hash, usable
+from app.services.one_time import new_token, token_hash, usable, use_up
 from app.services.sign_in_policy import _aware, now_utc, unlock
 
 RESET_TTL = timedelta(hours=1)
@@ -39,12 +41,17 @@ def reset_candidates(db: Session, identifier: str) -> list[User]:
 
 
 def issue_reset(db: Session, user: User, now: datetime | None = None) -> str:
-    """A new reset link's token; every earlier link of the account stops
-    working. The caller commits, then sends it."""
+    """A new reset link's token. Links already sent keep working, and the new
+    one ends when the earliest live one does: asking again, whoever asks,
+    neither cancels the owner's link nor makes a link last longer. The caller
+    commits, then sends it."""
     now = now or now_utc()
-    db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete(synchronize_session=False)
+    mine = db.query(PasswordReset).filter(PasswordReset.user_id == user.id)
+    mine.filter(PasswordReset.expires_at <= now).delete(synchronize_session=False)
+    earliest = mine.with_entities(func.min(PasswordReset.expires_at)).scalar()
     raw = new_token()
-    db.add(PasswordReset(user_id=user.id, token_hash=token_hash(raw), created_at=now, expires_at=now + RESET_TTL))
+    db.add(PasswordReset(user_id=user.id, token_hash=token_hash(raw), created_at=now,
+                         expires_at=_aware(earliest) if earliest else now + RESET_TTL))
     return raw
 
 
@@ -64,6 +71,7 @@ def after_password_set(db: Session, user: User, now: datetime | None = None) -> 
     every session ends, no device stays trusted, codes and reset links already
     sent stop working, and a dormant lock is cleared. The caller commits."""
     user.password_set_at = now or now_utc()
+    user.code_forced_at = None
     sessions_service.end_sessions(db, user.id)
     trusted_devices.forget(db, user.id)
     email_codes.end_codes(db, user.id)
@@ -71,8 +79,11 @@ def after_password_set(db: Session, user: User, now: datetime | None = None) -> 
     unlock(db, user, "Unlocked by a password reset")
 
 
-def complete_reset(db: Session, row: PasswordReset, password_hash: str) -> User:
-    """Set the new password from a reset link. The caller commits."""
+def complete_reset(db: Session, row: PasswordReset, password_hash: str) -> User | None:
+    """Set the new password from a reset link; None when the link was used in
+    the meantime. The caller commits."""
+    if not use_up(db, PasswordReset, row):
+        return None
     user = db.get(User, row.user_id)
     user.password_hash = password_hash
     after_password_set(db, user)
@@ -106,9 +117,8 @@ def use_sign_in_link(db: Session, raw: str | None, now: datetime | None = None) 
     if not usable(raw):
         return None
     row = db.query(SignInLink).filter(SignInLink.token_hash == token_hash(raw)).first()
-    if row is None:
+    if row is None or not use_up(db, SignInLink, row):
         return None
-    db.delete(row)
     if _aware(row.expires_at) <= (now or now_utc()):
         return None
     user = db.get(User, row.user_id)

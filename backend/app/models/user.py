@@ -33,6 +33,10 @@ class User(Base):
     # A password reset clears it.
     locked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     lock_reason: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Set when the account reaches its failed-password limit: from then on the
+    # right password needs the emailed code, whatever the role or device, until
+    # a sign-in completes or the password is set again.
+    code_forced_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), onupdate=func.now())
     # The user's own dashboard and analytics arrangement; NULL = use the default.

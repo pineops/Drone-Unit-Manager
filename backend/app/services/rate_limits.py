@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.models.sign_in import RateLimit
 from app.services.auth_lock import key_lock
+from app.services.ip_blocks import ip_ban_key
 from app.services.sign_in_policy import _aware, now_utc, wait_text
 
 
@@ -46,11 +47,11 @@ def stored_key(address: str, group: str) -> str:
 
 
 def consume(address: str, group: str, now: datetime | None = None) -> timedelta | None:
-    """Count one request from the address against the group's ceiling. None
-    when allowed; otherwise the wait until the window ends. A refused request
-    counts nothing."""
+    """Count one request from the address (an IPv6 address as its /64) against
+    the group's ceiling. None when allowed; otherwise the wait until the
+    window ends. A refused request counts nothing."""
     rule = IP_RATE_LIMITS[group]
-    key = stored_key(address, group)
+    key = stored_key(ip_ban_key(address), group)
     with key_lock("rate", key) as conn:
         now = now or now_utc()
         row = conn.execute(select(RateLimit.count, RateLimit.window_start).where(RateLimit.key == key)).first()

@@ -7,10 +7,12 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.models.audit_log import AuditLog
 from app.models.setting import Setting
 from app.models.sign_in import AuthThrottle, IpBlock, RateLimit, TrustedAddress
+from app.models.user import User
 from app.services import ip_blocks, rate_limits
 from app.services import sign_in_policy as policy
 
@@ -57,6 +59,36 @@ def test_parallel_failures_from_one_address_start_one_block(db):
     assert db.query(IpBlock).count() == 1
 
 
+def test_lock_steps_finish_while_requests_hold_every_pooled_connection(db):
+    """Each request holds a pooled connection while it takes a lock step. The
+    steps use connections of their own, so with every pooled connection held
+    (5 plus 10 overflow) they still finish, at once rather than after the
+    pool's 30-second wait."""
+    from app import database
+    db.close()  # the test's own session holds none of them
+    holders = 15
+    ready = threading.Barrier(holders)
+    results = []
+
+    def request(i):
+        session = database.SessionLocal()
+        try:
+            session.execute(select(1))  # holds a pooled connection until closed
+            ready.wait(timeout=30)
+            results.append(policy.take_attempt("code_send", f"user-{i}").ok)
+        except Exception as e:  # pragma: no cover - reported by the assert below
+            results.append(e)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=request, args=(i,)) for i in range(holders)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert results == [True] * holders
+
+
 def test_a_lock_step_rolls_back_when_it_raises(db):
     from app.services.auth_lock import key_lock
     from sqlalchemy import insert
@@ -84,12 +116,29 @@ def test_attempts_older_than_the_window_leave_the_count(db):
     assert policy.take_attempt("password_ip", "k", NOW + policy.THROTTLE_WINDOW + timedelta(seconds=1)).ok
 
 
-def test_password_failures_count_by_username_without_case_or_space(db):
+def _password_failures(db):
+    return db.query(AuthThrottle).filter(AuthThrottle.kind == "password", AuthThrottle.key == "pilot").count()
+
+
+def test_password_failures_count_by_username_without_case_or_space(db, pilot_user):
     for name in ("Pilot", " pilot", "PILOT ", "pilot", "piLot", "pilot", "pilot", "pilot", "pilot", "pilot"):
         policy.count_password_failure(name, NOW)
-    assert policy.limit_reached("password", "pilot", NOW)
+    assert _password_failures(db) == policy.THROTTLE_LIMITS["password"]
+    db.expire_all()
+    assert db.get(User, pilot_user.id).code_forced_at is not None
     policy.clear_password_counts("PILOT")
-    assert not policy.limit_reached("password", "pilot", NOW)
+    assert _password_failures(db) == 0
+
+
+def test_an_ipv6_address_counts_as_its_64(db):
+    one, other = "2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff"
+    assert policy.password_ip_key("pilot", one) == policy.password_ip_key("pilot", other)
+    assert policy.password_ip_key("pilot", "2001:db8:1:3::1") != policy.password_ip_key("pilot", one)
+    rule = rate_limits.IP_RATE_LIMITS["reset-request"]
+    for i in range(rule.max):
+        assert rate_limits.consume(one if i % 2 else other, "reset-request", NOW) is None
+    assert rate_limits.consume(f"2001:db8:1:2::{rule.max + 1:x}", "reset-request", NOW) is not None
+    assert rate_limits.consume("2001:db8:1:3::1", "reset-request", NOW) is None
 
 
 def test_prune_drops_only_attempts_past_the_window(db):
