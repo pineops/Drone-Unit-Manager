@@ -1012,3 +1012,20 @@ Setup: a staging copy of production data on 3.7.2 (Unraid layout, published port
 - [ ] 3.7.2 starts on the same data, everyone signs in with their password, and Settings, General shows "Drone Unit Manager 3.7.2"
 - [ ] A `.zip.age` backup decrypted with the `age -d` command in the 0021 section restores in 3.7.2, the way 3.7.2 restores a plain `.zip`
 - [ ] Switching back to 4.0.0 applies the migrations on start and the app works again
+
+## 52. Security Redesign Review Fixes (4.0.0)
+
+Setup: two plain-http instances on one test host, production on port 3014 and staging on 3015, each with its own `PUBLIC_ORIGIN`.
+
+### 52.1 Cookies per instance
+- [ ] Signed in to both, the browser's developer tools show `dum_session_3014` and `dum_session_3015`; signing in to staging leaves production signed in, and the other way round
+- [ ] `PUBLIC_ORIGIN=http://[0:0:0:0:0:0:0:1]:3014` starts, and signing in at `http://[::1]:3014` works
+
+### 52.2 Sign-out and photos
+- [ ] With the server stopped, **Log out** shows an error message and the page stays signed in; once the server is back, **Log out** signs out
+- [ ] The same from Settings, General, **Signed-in Devices**, **Sign out** on the row marked **This device**
+- [ ] In developer tools, a photo's full image, its thumbnail and a placeholder thumbnail carry `Cache-Control: no-store`
+- [ ] An admin who saves an email address in **My Profile** sees **Email Readiness** update without reloading the page
+
+### 52.3 Rollback
+- [ ] After `alembic downgrade 0018_rolling_requirements`, every `users.token_version` is one higher than before; a 3.7.2 login token saved from before the upgrade is refused, and API tokens still work
