@@ -1141,7 +1141,7 @@ function SettingsTabs() {
               Make a key pair on another computer with <code className="text-foreground">age-keygen</code> and paste the public key (it starts with age1) here. Scheduled backups do not run until a key is set.
             </p>
             {backupKeyError && (
-              <p id="backup-public-key-error" role="alert" className="text-xs text-red-500 mt-1">{backupKeyError}</p>
+              <p id="backup-public-key-error" role="alert" className="text-xs text-destructive mt-1">{backupKeyError}</p>
             )}
           </div>
           <label className="flex items-center gap-2 mb-4 cursor-pointer">

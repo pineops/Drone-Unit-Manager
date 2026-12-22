@@ -2983,7 +2983,7 @@
         ],
         "notes": [
           "Everything that changes unit data is recorded, including imports, syncs and scheduled jobs.",
-          "Recorded entries cannot be changed or deleted, not even by editing the database directly. A restore adds the backup's entries and records itself.",
+          "The app cannot change or delete recorded entries; a direct database edit is refused while the protection is in place. A restore adds the backup's entries and records itself.",
           "A row shows the person's display name and their sign-in name.",
           "A bulk change or a background job is one row with counts and record numbers. It names the person who started it.",
           "Email addresses and phone numbers are hidden.",

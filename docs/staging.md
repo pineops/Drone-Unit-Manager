@@ -63,6 +63,7 @@ production's, so nothing copied from staging opens production's secrets. The
 secret settings the step above removes were encrypted under production's key
 and could not be read with staging's anyway. Make staging its own backup key
 pair too (see `docs/upgrading.md`), if it is to take backups.
+
 ## Cutting a release
 
 When staging has proved a change, tag the commit and production picks it up on

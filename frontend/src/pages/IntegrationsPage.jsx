@@ -11,7 +11,7 @@ import { useConfirm } from '@/hooks/useConfirm'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import {
   Plug, RefreshCw, CheckCircle, XCircle, Upload, Loader2,
-  Mail, ChevronDown, ChevronRight,
+  Mail, ChevronDown, ChevronRight, AlertTriangle,
 } from 'lucide-react'
 import { QuadcopterIcon } from '@/components/icons/QuadcopterIcon'
 
@@ -502,6 +502,8 @@ function SmtpCard({ settings }) {
     }
   }, [settings])
 
+  const serverChanged = form.smtp_host !== savedServer.smtp_host || form.smtp_username !== savedServer.smtp_username
+
   const handleSave = async () => {
     try {
       const items = Object.entries(form)
@@ -530,7 +532,6 @@ function SmtpCard({ settings }) {
     }
   }
 
-  const serverChanged = form.smtp_host !== savedServer.smtp_host || form.smtp_username !== savedServer.smtp_username
   const isConfigured = form.smtp_host && form.smtp_from_address
 
   return (
@@ -583,8 +584,9 @@ function SmtpCard({ settings }) {
               <label htmlFor="password" className="block text-xs font-medium text-muted-foreground mb-1">Password</label>
               <input id="password" type="password" value={form.smtp_password} onChange={e => setForm({ ...form, smtp_password: e.target.value })} placeholder={passwordConfigured ? 'Password saved (enter new to replace)' : ''} aria-describedby={passwordConfigured && serverChanged && !form.smtp_password ? 'smtp-password-cleared' : undefined} className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
               {passwordConfigured && serverChanged && !form.smtp_password && (
-                <p id="smtp-password-cleared" className="text-xs text-warning mt-1">
-                  The host or username changed, so saving clears the saved password. Enter the password for the new server or account.
+                <p id="smtp-password-cleared" className="flex items-start gap-1.5 text-xs text-foreground mt-1">
+                  <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0 text-warning" aria-hidden="true" />
+                  <span>The host or username changed, so saving clears the saved password. Enter the password for the new server or account.</span>
                 </p>
               )}
             </div>
