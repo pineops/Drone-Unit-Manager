@@ -612,7 +612,7 @@ Setup: an admin login and a copy of the unit's Excel workbook (Pilot Info sheet)
 
 ## 44. Security Redesign Phase 2: Input and Resource Limits (4.0.0)
 
-Setup: an admin login, a small photo (JPEG or PNG), and a large image over 50 megapixels (for example a 10000 x 6000 PNG made in an image editor).
+Setup: an admin login, a small photo (JPEG or PNG), a full-size drone photo (48 to 64 megapixels), an image between 50 and 120 megapixels (for example a 10000 x 6000 PNG made in an image editor), and one over 120 megapixels (for example 12000 x 11000).
 
 ### 44.1 Sign-in fields
 - [ ] Sign in with a normal account; it works as before
@@ -620,8 +620,9 @@ Setup: an admin login, a small photo (JPEG or PNG), and a large image over 50 me
 
 ### 44.2 Images
 - [ ] Upload the small photo on the Media page; it appears with a thumbnail
-- [ ] Upload the large image; it is refused with a message naming the 50 megapixel limit, and nothing is added to the gallery
-- [ ] On Settings, upload the large image as the organization logo; it is refused, and the existing logo stays
+- [ ] Upload the full-size drone photo and the 50 to 120 megapixel image; both are accepted (a thumbnail may take a moment to appear on first view)
+- [ ] Upload the image over 120 megapixels; it is refused with a message naming the 120 megapixel limit, and nothing is added to the gallery
+- [ ] On Settings, upload the 50 to 120 megapixel image as the organization logo; it is refused with a message naming the 50 megapixel limit, and the existing logo stays
 - [ ] Generate a PDF report; the existing logo still prints in the masthead
 
 ### 44.3 Error messages
@@ -633,10 +634,12 @@ Setup: an admin login, a small photo (JPEG or PNG), and a large image over 50 me
 - [ ] Look up an address on Settings (organization default location); it resolves as before
 
 ### 44.5 Reports
-- [ ] Generate each report type from the Reports page; each runs, with and without a custom logo chosen (the custom logo control does not change the PDF; the PDF uses the logo saved in Settings)
+- [ ] The Reports page shows the organization logo from Settings and has no logo picker
+- [ ] Generate each report type; each runs, and the PDF masthead shows the logo saved in Settings
 
 ### 44.6 SMTP and Skydio
 - [ ] On Integrations, set the SMTP port to 70000 and save; the save is refused with a message about the port range
 - [ ] Set it back to the real port and save; the test email still sends
+- [ ] Clear the port and save; the save is accepted, and the sender uses port 587 (the test email arrives if the mail server takes 587)
 - [ ] Test the Skydio connection; it succeeds, and the container log shows "Skydio credentials valid" with no account details
 - [ ] Run a sync; flight details and telemetry download as before
