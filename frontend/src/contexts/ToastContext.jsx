@@ -78,12 +78,15 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm">
+      {/* A polite live region, so screen readers announce each toast; an error
+          toast is an alert and interrupts. */}
+      <div aria-live="polite" className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm">
         {toasts.map(t => {
           const Icon = icons[t.type]
           return (
-            <div key={t.id} className={`flex items-start gap-3 px-4 py-3 rounded-lg border ${colors[t.type]} shadow-lg animate-in slide-in-from-right`}>
-              <Icon className="w-5 h-5 shrink-0 mt-0.5" />
+            <div key={t.id} role={t.type === 'error' ? 'alert' : undefined}
+              className={`flex items-start gap-3 px-4 py-3 rounded-lg border ${colors[t.type]} shadow-lg animate-in slide-in-from-right`}>
+              <Icon className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-sm flex-1">{t.message}</p>
               <button onClick={() => removeToast(t.id)} className="shrink-0" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>

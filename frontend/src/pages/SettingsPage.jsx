@@ -1057,7 +1057,7 @@ function SettingsTabs() {
             <MapPin className="w-5 h-5" /> Default Location
           </h3>
           <p className="text-sm text-muted-foreground mb-3">
-            Organization default used by Weather, Airspace, and the dashboard weather tile. Search an address to set it.
+            Organization default used by the Weather and Airspace pages, and for day and night in flight requirements. Search an address to set it.
           </p>
           <div className="mb-3 p-3 bg-muted/30 rounded-lg text-sm">
             {settings.org_default_lat && settings.org_default_lon ? (

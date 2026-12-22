@@ -8,7 +8,7 @@ import { MapTiles } from './MapTiles'
 describe('MapTiles', () => {
   it('shows the map background while the switch is on', async () => {
     render(<MapTiles />)
-    expect(await screen.findByTestId('leaflet-stub')).toBeInTheDocument()
+    expect(await screen.findByTestId('leaflet-tiles')).toBeInTheDocument()
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
   })
 
@@ -17,6 +17,13 @@ describe('MapTiles', () => {
       HttpResponse.json({ key: 'outside_map_tiles', value: 'false' })))
     render(<MapTiles />)
     expect(await screen.findByRole('note')).toHaveTextContent('Map backgrounds are turned off in Settings.')
-    expect(screen.queryByTestId('leaflet-stub')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('leaflet-tiles')).not.toBeInTheDocument()
+  })
+
+  it('fetches no tiles when the switch cannot be read', async () => {
+    server.use(http.get('/api/settings/outside_map_tiles', () => HttpResponse.json({ detail: 'boom' }, { status: 500 })))
+    render(<MapTiles />)
+    expect(await screen.findByRole('note')).toHaveTextContent('the setting could not be read')
+    expect(screen.queryByTestId('leaflet-tiles')).not.toBeInTheDocument()
   })
 })

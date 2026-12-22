@@ -20,9 +20,11 @@ export const OFF_MESSAGES = {
 
 /**
  * Whether one outside service is on. A switch is on unless an admin turned it
- * off, and stays on when the setting cannot be read, as before the switches.
+ * off (an unset switch reads as on). When the setting cannot be read, the
+ * switches the server enforces stay on; map tiles, which the browser fetches
+ * itself, read as 'unreadable' so no tile is requested.
  * @param {string} key - One of the switch keys above.
- * @returns {boolean|null} null until the setting has loaded.
+ * @returns {boolean|'unreadable'|null} null until the setting has loaded.
  */
 export function useOutsideService(key) {
   const [on, setOn] = useState(null)
@@ -30,7 +32,7 @@ export function useOutsideService(key) {
     let live = true
     api.get(`/settings/${key}`)
       .then(row => { if (live) setOn(row?.value !== 'false') })
-      .catch(() => { if (live) setOn(true) })
+      .catch(() => { if (live) setOn(key === MAP_TILES ? 'unreadable' : true) })
     return () => { live = false }
   }, [key])
   return on

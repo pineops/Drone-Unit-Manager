@@ -87,7 +87,7 @@ export function RecentlyDeletedModal({
                 </p>
               </div>
               {item.legal_hold && (
-                <span className="flex items-center gap-1 text-xs text-amber-500">
+                <span className="flex items-center gap-1 text-xs text-warning">
                   <Lock className="h-3 w-3" aria-hidden="true" /> {heldLabel}
                 </span>
               )}

@@ -29,7 +29,7 @@ Element.prototype.scrollTo ||= () => {}
 vi.mock('react-leaflet', () => {
   const Stub = ({ children }) => <div data-testid="leaflet-stub">{children}</div>
   return {
-    MapContainer: Stub, TileLayer: () => null, Marker: Stub, Popup: Stub,
+    MapContainer: Stub, TileLayer: () => <div data-testid="leaflet-tiles" />, Marker: Stub, Popup: Stub,
     Circle: () => null, Polyline: () => null, Polygon: () => null,
     // A test can set globalThis.__leafletMap to a spy map to observe useMap() callers.
     useMap: () => globalThis.__leafletMap ?? ({ fitBounds() {}, setView() {}, getZoom: () => 12, setZoom() {}, on() {}, off() {}, remove() {}, invalidateSize() {}, getContainer: () => document.createElement('div') }),

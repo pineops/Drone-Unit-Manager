@@ -61,7 +61,7 @@ export default function OutsideServicesCard({ onSaved }) {
         These services outside this server receive locations. Turn one off to stop sending to it; the pages that use it
         say so. The user manual lists what each one receives.
       </p>
-      {!values && message.text && <p role="alert" className="text-sm text-destructive">{message.text}</p>}
+      {!values && message.text && <p role="alert" className="text-sm text-danger">{message.text}</p>}
       {values && (
         <form onSubmit={save} className="space-y-4">
           <fieldset className="space-y-2">
@@ -82,7 +82,7 @@ export default function OutsideServicesCard({ onSaved }) {
             {saving ? 'Saving...' : 'Save Outside Services'}
           </button>
           {message.text && (
-            <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-emerald-400' : 'text-destructive'}`}>
+            <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-success' : 'text-danger'}`}>
               {message.text}
             </p>
           )}

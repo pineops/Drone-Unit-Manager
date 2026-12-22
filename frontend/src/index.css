@@ -104,6 +104,11 @@
   --sidebar: #e9ecef;
   --sidebar-fg: #09090b;
   --sidebar-accent: #f4f4f5;
+  /* Status text dark enough for 4.5:1 on white cards and on the tinted
+     status backgrounds; the dark defaults are too pale on white. */
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #b91c1c;
   color-scheme: light;
 }
 
