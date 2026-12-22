@@ -8,9 +8,11 @@ after the upgrade. API tokens are unchanged.
 
 users.token_version stays for one release and is dropped in a later revision.
 
-The downgrade drops the table and every session with it. The older release
-then issues login tokens again, so everyone signs in again after a downgrade
-too.
+The downgrade drops the table and every session with it, and adds one to
+every users.token_version, so no login token issued before the upgrade is
+accepted again (it may still be within its lifetime, and a password changed
+since then did not touch the version). Everyone signs in again after a
+downgrade too. API tokens do not carry the version and are unchanged.
 
 Revision ID: 0019_sessions
 Revises: 0018_rolling_requirements
@@ -50,6 +52,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("UPDATE users SET token_version = COALESCE(token_version, 0) + 1")
     op.drop_index(op.f('ix_sessions_expires_at'), table_name='sessions')
     op.drop_index(op.f('ix_sessions_user_id'), table_name='sessions')
     op.drop_table('sessions')

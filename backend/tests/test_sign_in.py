@@ -715,6 +715,36 @@ def test_the_migration_starts_the_dormant_count_at_the_upgrade(tmp_path, monkeyp
     assert value.startswith(str(datetime.now(timezone.utc).year))
 
 
+def test_the_sessions_downgrade_refuses_login_tokens_from_before_the_upgrade(tmp_path, monkeypatch):
+    """Stepping back past 0019 bumps every token_version, so a login token the
+    older release issued before the upgrade is not accepted again. API tokens
+    do not carry it and are left alone."""
+    from sqlalchemy import text
+    url = f"sqlite:///{tmp_path / 'sessions.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "0019_sessions")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            for name, version in (("old", 0), ("changed", 3)):
+                conn.execute(text(
+                    "INSERT INTO users (username, password_hash, display_name, role, is_active, theme, created_at, "
+                    "token_version) VALUES (:n, 'x', :n, 'pilot', 1, 'dark', '2020-01-01 00:00:00', :v)"),
+                    {"n": name, "v": version})
+            conn.execute(text(
+                "INSERT INTO api_tokens (name, token_hash, token_prefix, user_id, read_only) "
+                "SELECT 'Script', 'h', 'dum_abc', id, 1 FROM users WHERE username = 'old'"))
+        command.downgrade(cfg, "0018_rolling_requirements")
+        with engine.connect() as conn:
+            versions = dict(conn.execute(text("SELECT username, token_version FROM users")).all())
+            token = conn.execute(text("SELECT token_hash, revoked_at FROM api_tokens")).one()
+    finally:
+        engine.dispose()
+    assert versions == {"old": 1, "changed": 4}
+    assert tuple(token) == ("h", None)
+
+
 # 9. Review fixes ------------------------------------------------------------------------
 
 def test_the_forced_code_outlasts_the_failure_window(client, db, ready, mail):

@@ -190,10 +190,12 @@ image before switching back:
    `PUBLIC_ORIGIN` and `SECRETS_KEY` can stay; the older release ignores
    them.
 
-The downgrade drops the `sessions` table, so everyone signs in again on the
-older release. No other data changes: the `users.token_version` column the
-older release uses was kept. API tokens keep working on both, except that a
-token revoked in 4.0.0 stays revoked.
+The downgrade drops the `sessions` table and adds one to every account's
+`users.token_version`, the column the older release checks in its login
+tokens. A login token issued before the upgrade is therefore refused, even if
+it has not run out, so everyone signs in again on the older release. No other
+data changes. API tokens do not use that column and keep working on both,
+except that a token revoked in 4.0.0 stays revoked.
 
 ## Roll production back to 3.7.1 (from 3.7.2)
 
