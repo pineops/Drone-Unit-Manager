@@ -139,7 +139,7 @@ The application runs as a single Docker container with no external dependencies.
 - Server-side sessions in an HttpOnly, SameSite=Lax cookie (`__Host-` prefixed and Secure on https), ended by the server after the idle limit, after 12 hours, on sign-out, and when a password, role, email or active status changes
 - Each user sees their signed-in devices and can sign out of any of them; admins can sign a user out everywhere
 - Changes made with the session cookie must come from `PUBLIC_ORIGIN` (Origin or Sec-Fetch-Site check); API tokens are exempt
-- An API token works only while its owner is an active admin; releasing a legal hold and purging need a signed-in admin
+- Deactivating or demoting an admin revokes their API tokens, and a token works only while its owner is an active admin; releasing a legal hold and purging need a signed-in admin
 - Legal hold release is admin only and needs a reason, kept in the audit log
 - Deleted flights move to a Deleted view to restore; only an admin purges, and never while linked evidence is on legal hold
 - One Settings switch per outside service that receives a location (address lookup, map backgrounds, aviation weather, forecast weather, ADS-B)

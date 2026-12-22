@@ -893,8 +893,7 @@
           "A deleted flight keeps its telemetry and its photo, media and incident links. See **Deleted flights** below.",
           "The number beside **Flights** in the sidebar shows how many flights wait for review.",
           "An admin can change who may review, edit and delete under **Settings**.",
-          "The selection bar stays just under the page header while you scroll a long list, so it is always in reach.",
-          "**Delete** in the selection bar takes at most 100 flights at a time, one full page. With more ticked, the button is greyed out and the bar says so."
+          "The selection bar stays just under the page header while you scroll a long list, so it is always in reach."
         ]
       },
       {
@@ -937,7 +936,7 @@
           "The **Photos** card at the bottom lists photos linked to the flight. **Attach photos** adds photos from the Media page. Supervisors and admins can attach and detach by default.",
           "Pilots can edit only their own flights by default, so **Edit** may be missing on others.",
           "**Distance** and the landing location come from the recorded track. Distance is the length of the track, with bad GPS fixes and impossible jumps left out. **Landing Coordinates** is the last good fix, and the **Landing** address is looked up from it.",
-          "Distance, landing coordinates and landing time are filled in when telemetry arrives. Address lookups run in the background once a day, so a new flight can get its landing address the next day. A value someone typed in is never replaced, and a flight without telemetry stays empty.",
+          "Distance, landing coordinates and landing time are filled in when telemetry arrives. Address lookups run in the background once a day, so a new flight can get a missing takeoff or landing address the next day. A value someone typed in is never replaced, and a flight without telemetry stays empty.",
           "When a flight has a **Takeoff Time** and a duration but no **Landing Time**, the landing time is filled in as takeoff plus duration.",
           "**Operating Cost** shows the cost typed on the flight. Without one it shows an estimate, the flight hours times the aircraft's **Hourly Operating Cost**, marked **(estimated)**. A typed cost always wins, even 0. The estimate is worked out each time it is shown, so a changed hourly rate also changes the estimates of past flights. To go back to the estimate, empty **Operating Cost ($)** and save."
         ],
@@ -2446,7 +2445,8 @@
         ],
         "notes": [
           "Attaching and unlinking is for supervisors and admins by default. It uses the same permission as restoring deleted files and legal hold.",
-          "Everyone who can view files sees the linked photos, but cannot attach or unlink them by default."
+          "Everyone who can view files sees the linked photos, but cannot attach or unlink them by default.",
+          "A photo on legal hold cannot be detached from its flights and incidents until the hold is released."
         ]
       }
     ]
@@ -2643,7 +2643,7 @@
       {
         "id": "default-location",
         "title": "Default location",
-        "summary": "Set the place the maps open on. Weather, Airspace and the dashboard weather tile all start there. Admins only.",
+        "summary": "Set the place the maps open on. Weather and Airspace start there, and flight requirements use it to tell day from night. Admins only.",
         "steps": [
           "In **Settings**, on the **General** tab, find **Default Location**.",
           "Type an address or place name under **Enter an address or place...** and choose **Search**.",
@@ -2664,12 +2664,12 @@
           "Choose **Save Outside Services**."
         ],
         "notes": [
-          "**Address lookup (Nominatim, OpenStreetMap)** receives addresses typed on the Weather page and under **Default Location**, points clicked on the Weather map (rounded to about 11 meters), and the takeoff and landing points of synced, imported and backfilled flights, to fill in their addresses. Off: those addresses stay empty, and the search boxes take coordinates only.",
+          "**Address lookup (Nominatim, OpenStreetMap)** receives addresses typed on the Weather page and under **Default Location**, points clicked on the Weather map (rounded to about 11 meters), and the takeoff and landing points of synced, imported and backfilled flights, to fill in their addresses. Off: those addresses stay empty, and the search boxes take coordinates only. Once it is on again, the daily address lookup fills in the flight addresses it skipped.",
           "**Map backgrounds (OpenStreetMap tiles)** receive the area and zoom of each map, asked for by each person's browser, which also sends that person's internet address. Off: maps show markers and paths on a blank background, with a note saying why.",
           "**Aviation weather (aviationweather.gov)** receives the Weather page location, to find the nearest METAR station, and asks for its METAR and TAF. Off: the briefing leaves out METAR, TAF, visibility and ceiling, and says so.",
           "**Forecast weather (Open-Meteo)** receives the Weather page location, for current conditions and the hourly forecast. Off: the briefing leaves those out, and says so.",
           "**ADS-B traffic (adsb.lol)** receives the Airspace search point and the radius. Off: the Airspace page shows no aircraft, and says so.",
-          "The server checks each switch before it sends anything, so turning one off also stops the background address lookups for flights."
+          "The server checks each switch before every request, so turning one off also stops the background address lookups for flights, even one already running."
         ]
       },
       {
@@ -2823,7 +2823,7 @@
           "The areas are Fleet, Flights, Pilots, Certifications & Requirements, Maintenance, Operations, Documents & Media, Reports & Dashboard and Audit Log. **Audit Log** is not part of **All areas**. Tick it yourself if the program needs it.",
           "The list shows each token's start, access, areas, when it was last used and its status. Choose **Revoke** to switch one off.",
           "Settings, users, backups and syncing can never be reached with a token.",
-          "A token works only while the admin who made it is an active admin. If that account is disabled or is no longer an admin, the token stops working at once.",
+          "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens.",
           "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
           "Importing flights from a CSV or Excel file needs the **Flights** area (or **All areas**). **Reports & Dashboard** covers exports only."
         ]

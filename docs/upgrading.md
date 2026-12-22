@@ -177,18 +177,24 @@ without it every visitor shares the proxy's address.
   restore lifts them, inside its own transaction, to detach this install's
   entries from the user ids it replaces; they are back before it commits.
   To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
-- **API tokens follow their owner.** A token stops working (401) as soon as
-  the admin who made it is disabled or is no longer an admin, and works again
-  if that changes back. Releasing a legal hold and purging deleted flights,
+- **API tokens follow their owner.** Disabling the admin who made a token, or
+  changing them to another role, revokes all their tokens in the same save,
+  with an audit entry for each; restoring the account does not bring them
+  back. Every request also checks that the owner is still an active admin
+  (401 otherwise), which covers tokens of accounts changed before the
+  upgrade. Releasing a legal hold and purging deleted flights,
   documents or photos need a signed-in admin; tokens get 403. Flight imports
   (`/api/export/flights/import`, `/api/export/excel/import`) need the Flights
   area; a token with only Reports & Dashboard now gets 403 there.
 - **Releasing a legal hold needs an admin and a reason.** Supervisors still
-  place holds. The reason goes on the audit entry.
+  place holds. The reason goes on the audit entry. A photo on hold can no longer
+  be detached from its flights and incidents (409).
 - **Outside services have switches.** Settings, General, **Outside Services**
   has one switch each for address lookup, map backgrounds, aviation weather,
   forecast weather and ADS-B. All start on, so nothing changes until an admin
-  turns one off. The user manual lists what each receives.
+  turns one off. The user manual lists what each receives. The daily address
+  backfill now also fills takeoff addresses a sync or import left empty, so
+  the first run after the upgrade may look up older flights too, one a second.
 - **Deleting a flight moves it to Deleted.** Migration 0023 adds
   `flights.deleted_at` and `flights.deleted_by_id`. A deleted flight leaves
   every list, total, report and export but keeps its telemetry and links, and

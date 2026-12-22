@@ -827,8 +827,9 @@ Setup: staging upgraded from the phase 5 build with a copy of production data, a
 
 ### 48.1 API tokens
 - [ ] `curl -H "Authorization: Bearer <token>" https://<staging>/api/flights` works
-- [ ] Disable the admin who made the token; the same call returns 401 "Token owner is no longer an active admin". Enable the account again and it works
-- [ ] Change that admin to supervisor; the call returns 401. Change back to admin and it works
+- [ ] Make a second admin with a token of their own. In Settings, Users, disable that admin; their token returns 401 at once, Settings, API Tokens shows it revoked, and the Audit Log has a revoke entry for it. Enable the account again; the token still returns 401
+- [ ] Make another token for that admin, change them to supervisor; the token is revoked the same way, and changing them back to admin does not restore it
+- [ ] Renaming that admin leaves their tokens working
 - [ ] With the token, `DELETE /api/documents/<id>/purge`, `DELETE /api/photos/<id>/purge` and `DELETE /api/flights/<id>/purge` each return 403 "This action needs a signed-in session"
 - [ ] With the token, `PUT /api/photos/<id>/hold` with `{"legal_hold": false, "reason": "test"}` on a held photo returns 403, and the photo stays held
 - [ ] Make a token with only Reports & Dashboard; `POST /api/export/flights/import` returns 403, and `GET /api/export/flights/csv` still works. A token with Flights reaches the import
@@ -838,13 +839,18 @@ Setup: staging upgraded from the phase 5 build with a copy of production data, a
 - [ ] As the admin, choose Release legal hold on the photo; a window asks for a reason. Release hold with the reason empty shows "Enter a reason for releasing the hold." under the field, read out by a screen reader, and nothing changes
 - [ ] Type a reason and release; the padlock goes, and the Audit Log shows the release with "Reason: <your text>"
 - [ ] Repeat for the document on Documents
+- [ ] Link a held photo to a flight and an incident; on the flight page and the incident, detaching it is refused with a message about the hold, and the API (`DELETE /api/photos/<id>/flight/<flight id>`, `.../incident/<incident id>`) returns 409
+- [ ] With a screen reader on, a failed save announces its error toast at once, and a success toast is read when the reader is idle
+- [ ] In the Light theme, the release window error, the Outside Services saved message and the Held evidence badge are dark enough to read easily (4.5:1)
 - [ ] Keyboard only: Tab reaches the reason field, Cancel and Release hold with a visible focus ring; Escape closes the window and focus returns to the padlock
 
 ### 48.3 Outside services
 - [ ] Settings, General, Outside Services lists five switches, all ticked after the upgrade, each saying what it receives
 - [ ] Untick Address lookup and save. Weather: the box is labeled Coordinates and says lookup is off; typing an address and Check Weather says so and sends nothing; clicking the map fills no address. Settings, Default Location: Search is greyed out and says why
-- [ ] With Address lookup off, run a Skydio sync; new flights get no addresses and the log shows no Nominatim calls. Turn it on again; the next daily backfill fills them
+- [ ] With Address lookup off, run a Skydio sync; new flights get no takeoff or landing addresses and the log shows no Nominatim calls. Turn it on again; the next daily track fill fills both, one lookup a second
+- [ ] Start a track fill with many flights missing addresses, then turn Address lookup off; the lookups stop within a second or two, and no further addresses fill in until it is on again
 - [ ] Untick Map backgrounds and save. Flights, a flight page, Weather, Airspace and a dock page show markers on a blank map with "Map backgrounds are turned off in Settings." The browser network tab shows no tile.openstreetmap.org requests
+- [ ] With Map backgrounds off, the note sits at the bottom left; the zoom buttons at the top left still work, and dragging the map over the note still pans it
 - [ ] Untick Aviation weather; the Weather briefing shows a note that METAR, TAF, visibility and ceiling are not shown, and the advisory reason names it. Do the same for Forecast weather
 - [ ] Untick ADS-B; Airspace says no location is sent, Refresh is greyed out, and clicking the map fetches nothing
 - [ ] Tick all five again and save; every page works as before
@@ -854,7 +860,7 @@ Setup: staging upgraded from the phase 5 build with a copy of production data, a
 - [ ] The log shows migration 0023 ran
 - [ ] As the supervisor, delete one made-up flight from its row. The confirm says it moves to Deleted. It leaves the Flights list, the Needs Review count, the dashboard, Analytics, Reports, the calendar, the pilot page, the equipment pages, search and the CSV export
 - [ ] Choose Deleted on Flights; the flight is listed with date, pilot and who deleted it. Restore brings it back everywhere, with its telemetry, photos and incident links
-- [ ] Tick 101 flights across two pages (or use the API with 101 ids); Delete is greyed out with "Delete takes at most 100 flights at a time." and the API returns 422
+- [ ] Signed in as the supervisor, send `POST /api/flights/bulk-delete` with 101 flight ids from the browser console or with an admin token; it returns 422 and no flight is deleted. With 100 ids it succeeds (use made-up flights). The Flights page cannot select more than one page of 100, so the cap is checked through the API
 - [ ] Bulk delete 3 made-up flights; the Audit Log shows one bulk_delete entry naming the ids
 - [ ] Open a deleted flight's address `/flights/<id>`; it says the flight was not found. GPX and KML downloads for it return 404
 - [ ] As the supervisor, Deleted shows no Purge. As the admin, Purge on a deleted flight removes it for good, and the Audit Log shows a purge entry
