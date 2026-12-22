@@ -21,6 +21,13 @@ MAX_KEPT = 20
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
+# Shown to pollers for a failure that is not a JobFailed; the detail is logged.
+JOB_FAILED = "The job failed. Details are in the server log."
+
+
+class JobFailed(Exception):
+    """A failure whose message is fixed text, safe to show the person polling."""
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -57,9 +64,9 @@ def start(kind: str, work: Callable[..., dict], on_finish: Callable[[], None] | 
         try:
             job["result"] = work(report) if with_progress else work()
             status = "done"
-        except Exception:
+        except Exception as exc:
             logger.exception("Job %s (%s) failed", job_id, kind)
-            job["error"] = "The job failed. Details are in the server log."
+            job["error"] = str(exc) if isinstance(exc, JobFailed) else JOB_FAILED
         finally:
             # finished_at before status: a poller that sees the job finished
             # also sees when, and pruning never sorts a finished job without one.

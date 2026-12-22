@@ -219,12 +219,12 @@ describe('IntegrationsPage', () => {
     mockMount()
     server.use(
       http.post('/api/sync/now/start', () => HttpResponse.json({ job_id: 'job-2' })),
-      http.get('/api/sync/jobs/job-2', () => HttpResponse.json({ id: 'job-2', status: 'failed', error: 'Skydio said 503' })),
+      http.get('/api/sync/jobs/job-2', () => HttpResponse.json({ id: 'job-2', status: 'failed', error: 'Skydio could not be reached' })),
     )
     const { user } = renderWithProviders(<IntegrationsPage />, { role: 'admin' })
     await user.click(await screen.findByText('Skydio'))
     await user.click(await screen.findByRole('button', { name: /Sync Now/ }))
-    expect(await screen.findByText('Skydio said 503')).toBeInTheDocument()
+    expect(await screen.findByText('Skydio could not be reached')).toBeInTheDocument()
   })
 
   // What an import chose NOT to do is the part that goes wrong quietly. A BRINC

@@ -31,6 +31,7 @@ import app.routers.backup as backup
 import app.routers.export as export
 import app.routers.geocode as geocode
 import app.routers.photos as photos_router
+import app.routers.sync as sync_router
 from app.config import settings
 from app.constants import ROW_NOT_IMPORTED
 from app.integrations.base import ProviderCredentials
@@ -43,6 +44,8 @@ from app.models.setting import Setting
 from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
 from app.services import email_digest, excel_import, jobs
+from app.services import sync_lock
+from app.services.audit_capture import actor_fields
 from app.services.file_validation import (
     LOGO_MAX_PIXELS, PHOTO_MAX_PIXELS, enable_decompression_bomb_errors, exceeds_pixel_limit,
 )
@@ -617,3 +620,34 @@ def test_skydio_flight_id_is_quoted_in_the_telemetry_url(mock_httpx):
     SkydioProvider().get_flight_telemetry(SKYDIO_CREDS, "a/b")
 
     assert paths == [b"/api/v1/flight/a%2Fb/telemetry"]
+
+
+def _wait_for_job(job_id):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and jobs.get(job_id)["status"] == "running":
+        time.sleep(0.01)
+    return jobs.get(job_id)
+
+
+def _skydio_error(status):
+    request = httpx.Request("GET", "https://api.skydio.com/api/v0/flights")
+    return httpx.HTTPStatusError(SECRET, request=request, response=httpx.Response(status, request=request))
+
+
+@pytest.mark.parametrize("error, shown", [
+    (_skydio_error(401), sync_router.TOKEN_REJECTED),
+    (_skydio_error(403), sync_router.TOKEN_REJECTED),
+    (_skydio_error(503), sync_router.SKYDIO_UNREACHABLE),
+    (httpx.ConnectError(SECRET), sync_router.SKYDIO_UNREACHABLE),
+    (ValueError(SECRET), jobs.JOB_FAILED),
+])
+def test_failed_sync_job_shows_a_fixed_reason(admin_user, error, shown):
+    def work(db):
+        raise error
+
+    job = _wait_for_job(sync_router._start_job("sync", work, actor_fields(admin_user))["job_id"])
+    assert sync_lock._lock.acquire(timeout=5)  # the job hands the sync lock back
+    sync_lock._lock.release()
+
+    assert job["status"] == "failed"
+    assert job["error"] == shown
