@@ -24,16 +24,23 @@ export const OFF_MESSAGES = {
  * switches the server enforces stay on; map tiles, which the browser fetches
  * itself, read as 'unreadable' so no tile is requested.
  * @param {string} key - One of the switch keys above.
+ * @param {number} [recheckMs] - Read the switch again this often, so a page
+ *   left open follows an admin who turns it off elsewhere. 0 reads it once.
  * @returns {boolean|'unreadable'|null} null until the setting has loaded.
  */
-export function useOutsideService(key) {
+export function useOutsideService(key, recheckMs = 0) {
   const [on, setOn] = useState(null)
   useEffect(() => {
     let live = true
-    api.get(`/settings/${key}`)
+    const read = () => api.get(`/settings/${key}`)
       .then(row => { if (live) setOn(row?.value !== 'false') })
       .catch(() => { if (live) setOn(key === MAP_TILES ? 'unreadable' : true) })
-    return () => { live = false }
-  }, [key])
+    read()
+    const timer = recheckMs > 0 ? setInterval(read, recheckMs) : null
+    return () => {
+      live = false
+      if (timer) clearInterval(timer)
+    }
+  }, [key, recheckMs])
   return on
 }

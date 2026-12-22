@@ -2668,7 +2668,7 @@
         ],
         "notes": [
           "**Address lookup (Nominatim, OpenStreetMap)** receives addresses typed on the Weather page and under **Default Location**, points clicked on the Weather map (rounded to about 11 meters), and the takeoff and landing points of synced, imported and backfilled flights, to fill in their addresses. Off: those addresses stay empty, and the search boxes take coordinates only. Once it is on again, the daily address lookup fills in the flight addresses it skipped.",
-          "**Map backgrounds (OpenStreetMap tiles)** receive the area and zoom of each map, asked for by each person's browser, which also sends that person's internet address. Off: maps show markers and paths on a blank background, with a note saying why.",
+          "**Map backgrounds (OpenStreetMap tiles)** receive the area and zoom of each map, asked for by each person's browser, which also sends that person's internet address. Off: maps show markers and paths on a blank background, with a note saying why. A map someone already has open drops its background within a minute.",
           "**Aviation weather (aviationweather.gov)** receives the Weather page location, to find the nearest METAR station, and asks for its METAR and TAF. Off: the briefing leaves out METAR, TAF, visibility and ceiling, and says so.",
           "**Forecast weather (Open-Meteo)** receives the Weather page location, for current conditions and the hourly forecast. Off: the briefing leaves those out, and says so.",
           "**ADS-B traffic (adsb.lol)** receives the Airspace search point and the radius. Off: the Airspace page shows no aircraft, and says so.",

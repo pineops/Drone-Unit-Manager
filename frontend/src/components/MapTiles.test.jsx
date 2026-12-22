@@ -26,4 +26,17 @@ describe('MapTiles', () => {
     expect(await screen.findByRole('note')).toHaveTextContent('the setting could not be read')
     expect(screen.queryByTestId('leaflet-tiles')).not.toBeInTheDocument()
   })
+
+  it('takes the background away from an open map once the switch is turned off', async () => {
+    let value = 'true'
+    server.use(http.get('/api/settings/outside_map_tiles', () =>
+      HttpResponse.json({ key: 'outside_map_tiles', value })))
+    render(<MapTiles recheckMs={30} />)
+    expect(await screen.findByTestId('leaflet-tiles')).toBeInTheDocument()
+
+    value = 'false'
+
+    expect(await screen.findByRole('note')).toHaveTextContent('Map backgrounds are turned off in Settings.')
+    expect(screen.queryByTestId('leaflet-tiles')).not.toBeInTheDocument()
+  })
 })
