@@ -948,6 +948,18 @@ def _telemetry_key(row: dict, columns: list[str]) -> tuple:
     return tuple(_comparable(row.get(c)) for c in columns)
 
 
+def _point_flight_id(record) -> int:
+    """A telemetry record's flight id. Anything but an object with a whole
+    number there raises ValueError: SQLite would store "7" as 7, so a point
+    the check passed over could still land on a held flight."""
+    if not isinstance(record, dict):
+        raise ValueError("telemetry record is not an object")
+    flight_id = record.get("flight_id")
+    if not isinstance(flight_id, int) or isinstance(flight_id, bool):
+        raise ValueError("telemetry record has no whole-number flight_id")
+    return flight_id
+
+
 def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int]) -> set[int]:
     """Of flight_ids, those whose telemetry points in the backup differ from the
     live ones (ids aside). Reads the backup's telemetry through once, keeping
@@ -968,8 +980,9 @@ def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int])
     try:
         with zf.open(TELEMETRY_FILE) as stream:
             for record in _stream_json_array(stream):
-                if record.get("flight_id") in backup:
-                    backup[record["flight_id"]][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
+                flight_id = _point_flight_id(record)
+                if flight_id in backup:
+                    backup[flight_id][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
     except ValueError:
         # Checked before anything changes, so a damaged dump changes nothing.
         raise HTTPException(400, f"Invalid backup: {TELEMETRY_FILE} could not be read") from None

@@ -630,3 +630,35 @@ def test_unreadable_telemetry_with_a_held_linked_flight_changes_nothing(
     assert resp.status_code == 400
     db.expire_all()
     assert db.query(Pilot).filter_by(first_name="After").count() == 1
+
+
+@pytest.mark.parametrize("telemetry", [
+    b'[1]',                                                     # not an object
+    b'[{"flight_id": "FLIGHT", "timestamp_ms": 0}]',            # not an id at all
+])
+def test_telemetry_records_that_are_not_points_are_refused(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch, telemetry):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    _link_flight(db, photo, _flight(db))
+    archive = _with_telemetry(_archive(db), telemetry)
+
+    assert _post(client, admin_headers, archive).status_code == 400
+
+
+def test_a_held_flights_points_written_with_a_string_id_are_not_skipped(
+        client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
+    """SQLite would store "7" as 7, so the check must not pass over it."""
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    flight = _flight(db)
+    _link_flight(db, photo, flight)
+    point = {"id": 1, "flight_id": str(flight.id), "timestamp_ms": 0, "lat": 1.0, "lon": 2.0}
+    archive = _with_telemetry(_archive(db), json.dumps([point]).encode())
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code in (400, 409)
+    from app.models.telemetry import TelemetryPoint
+    telemetry_db.expire_all()
+    assert telemetry_db.query(TelemetryPoint).count() == 0
