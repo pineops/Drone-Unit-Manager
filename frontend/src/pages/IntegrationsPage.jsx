@@ -485,6 +485,9 @@ function SmtpCard({ settings }) {
   })
   const [testing, setTesting] = useState(false)
   const [passwordConfigured, setPasswordConfigured] = useState(false)
+  // The server and account the saved password belongs to. The server clears the
+  // password when either changes without a new one, so the page must too.
+  const [savedServer, setSavedServer] = useState({ smtp_host: '', smtp_username: '' })
   const toast = useToast()
 
   useEffect(() => {
@@ -495,6 +498,7 @@ function SmtpCard({ settings }) {
         if (s.key.startsWith('smtp_')) vals[s.key] = s.value || ''
       }
       setForm(prev => ({ ...prev, ...vals }))
+      setSavedServer({ smtp_host: vals.smtp_host || '', smtp_username: vals.smtp_username || '' })
     }
   }, [settings])
 
@@ -505,6 +509,8 @@ function SmtpCard({ settings }) {
         .map(([key, value]) => ({ key, value }))
       await api.put('/settings/bulk', items)
       if (form.smtp_password) setPasswordConfigured(true)
+      else if (serverChanged) setPasswordConfigured(false)
+      setSavedServer({ smtp_host: form.smtp_host, smtp_username: form.smtp_username })
       toast.success('SMTP settings saved')
     } catch (err) {
       toast.error(err.message)
@@ -524,6 +530,7 @@ function SmtpCard({ settings }) {
     }
   }
 
+  const serverChanged = form.smtp_host !== savedServer.smtp_host || form.smtp_username !== savedServer.smtp_username
   const isConfigured = form.smtp_host && form.smtp_from_address
 
   return (
@@ -574,7 +581,12 @@ function SmtpCard({ settings }) {
             </div>
             <div>
               <label htmlFor="password" className="block text-xs font-medium text-muted-foreground mb-1">Password</label>
-              <input id="password" type="password" value={form.smtp_password} onChange={e => setForm({ ...form, smtp_password: e.target.value })} placeholder={passwordConfigured ? 'Password saved (enter new to replace)' : ''} className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
+              <input id="password" type="password" value={form.smtp_password} onChange={e => setForm({ ...form, smtp_password: e.target.value })} placeholder={passwordConfigured ? 'Password saved (enter new to replace)' : ''} aria-describedby={passwordConfigured && serverChanged && !form.smtp_password ? 'smtp-password-cleared' : undefined} className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
+              {passwordConfigured && serverChanged && !form.smtp_password && (
+                <p id="smtp-password-cleared" className="text-xs text-warning mt-1">
+                  The host or username changed, so saving clears the saved password. Enter the password for the new server or account.
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="from-address" className="block text-xs font-medium text-muted-foreground mb-1">From Address</label>
@@ -589,6 +601,9 @@ function SmtpCard({ settings }) {
             <input type="checkbox" checked={form.smtp_tls === 'true'} onChange={e => setForm({ ...form, smtp_tls: e.target.checked ? 'true' : 'false' })} id="smtp_tls" className="rounded" />
             <label htmlFor="smtp_tls" className="text-sm text-foreground">Use TLS (recommended)</label>
           </div>
+          <p className="text-xs text-muted-foreground">
+            The server's certificate is always checked. With TLS off, the app will not sign in with the username and password: use port 465, or turn TLS on, for a server that needs a login.
+          </p>
           <div className="flex gap-2">
             <button onClick={handleSave} className="px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90">Save</button>
             <button onClick={handleTest} disabled={testing} className="px-3 py-1.5 bg-secondary text-secondary-foreground rounded-lg text-sm hover:opacity-90 flex items-center gap-1.5 disabled:opacity-50">

@@ -74,6 +74,7 @@ export default function SetupPage({ recovery = false }) {
   const [heldItems, setHeldItems] = useState(null)
   const [confirmHolds, setConfirmHolds] = useState('')
   const [installToken, setInstallToken] = useState('')
+  const [backupSecretKey, setBackupSecretKey] = useState('')
   const fileRef = useRef(null)
 
   // Step 3 (optional setup) state
@@ -504,7 +505,7 @@ export default function SetupPage({ recovery = false }) {
             <div className="bg-card border border-border rounded-xl p-6 mt-3 space-y-4">
               <h3 className="text-base font-semibold text-foreground">Restore from Backup</h3>
               <p className="text-sm text-muted-foreground">
-                Upload a backup ZIP file exported from another Drone Unit Manager instance. This will restore all data, settings, and uploaded files.
+                Upload a backup file exported from another Drone Unit Manager instance. This will restore all data, settings, and uploaded files. Before anything is replaced, a snapshot of this install's data is saved under /app/data/backups/restore-snapshots.
               </p>
               <button
                 type="button"
@@ -513,10 +514,10 @@ export default function SetupPage({ recovery = false }) {
               >
                 <Upload className="w-8 h-8 mx-auto text-muted-foreground/50 mb-2" />
                 <p className="text-sm text-muted-foreground">
-                  {restoreFile ? restoreFile.name : 'Click to select backup ZIP file'}
+                  {restoreFile ? restoreFile.name : 'Click to select a backup file (.zip.age, or .zip from before version 4)'}
                 </p>
               </button>
-              <input ref={fileRef} type="file" accept=".zip" className="hidden" onChange={e => { setRestoreFile(e.target.files[0]); setHeldItems(null); setConfirmHolds('') }} />
+              <input ref={fileRef} type="file" accept=".age,.zip" className="hidden" onChange={e => { setRestoreFile(e.target.files[0]); setHeldItems(null); setConfirmHolds('') }} />
               {restoreFile && !restoreResult && (
                 <>
                   <div>
@@ -533,6 +534,23 @@ export default function SetupPage({ recovery = false }) {
                     />
                     <p className="text-xs text-muted-foreground mt-1">
                       Required for a fresh-install restore. Read <code className="text-foreground">install_token.txt</code> from the container's data directory (<code className="text-foreground">/app/data</code>), or run <code className="text-foreground">docker logs &lt;container&gt;</code> and look for "install token" (printed at first startup).
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="backup-secret-key" className="block text-sm font-medium mb-1">Backup secret key</label>
+                    <input
+                      id="backup-secret-key"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck="false"
+                      value={backupSecretKey}
+                      onChange={e => setBackupSecretKey(e.target.value.trim())}
+                      placeholder="AGE-SECRET-KEY-1..."
+                      aria-describedby="backup-secret-key-help"
+                      className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                    <p id="backup-secret-key-help" className="text-xs text-muted-foreground mt-1">
+                      Needed for an encrypted backup (.zip.age): the secret key made with the backup public key. It is used for this restore only and never stored. Leave it empty for a .zip from before version 4.
                     </p>
                   </div>
                   {heldItems && (
@@ -565,9 +583,11 @@ export default function SetupPage({ recovery = false }) {
                       try {
                         const fd = new FormData()
                         fd.append('file', restoreFile)
+                        if (backupSecretKey) fd.append('backup_secret_key', backupSecretKey)
                         if (heldItems) fd.append('confirm_holds', confirmHolds)
                         const result = await api.upload('/backup/import', fd, { 'X-Install-Token': installToken }, { timeout: 0 })
                         setRestoreResult(result)
+                        setBackupSecretKey('')
                         setTimeout(() => { globalThis.location.href = '/login' }, 3000)
                       } catch (err) {
                         if (err.status === 409 && err.data?.held_items) {

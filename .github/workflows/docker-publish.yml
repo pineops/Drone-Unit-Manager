@@ -101,6 +101,8 @@ jobs:
             grep -q '"status":"ok"' /tmp/health.json
             # The app (PID 1 once the entrypoint has exec'd) must never be root.
             test "$(docker exec dum-smoke stat -c %u /proc/1)" != '0'
+            # Backups are encrypted with age, so the image must carry it.
+            docker exec dum-smoke age --version
             docker rm -f dum-smoke
           }
           # A root-owned folder, as Docker leaves a recreated bind mount: started

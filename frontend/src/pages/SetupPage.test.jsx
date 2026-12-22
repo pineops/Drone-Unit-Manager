@@ -186,7 +186,7 @@ describe('SetupPage', () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
     const file = new File(['PK'], 'backup.zip', { type: 'application/zip' })
-    await user.upload(document.querySelector('input[type="file"][accept=".zip"]'), file)
+    await user.upload(document.querySelector('input[type="file"][accept=".age,.zip"]'), file)
     await user.type(screen.getByLabelText('Install Token'), 'tok')
     await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
 
@@ -207,7 +207,7 @@ describe('SetupPage', () => {
     }, { status: 409 })))
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
-    const input = document.querySelector('input[type="file"][accept=".zip"]')
+    const input = document.querySelector('input[type="file"][accept=".age,.zip"]')
     await user.upload(input, new File(['PK'], 'one.zip', { type: 'application/zip' }))
     await user.type(screen.getByLabelText('Install Token'), 'tok')
     await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
@@ -217,5 +217,31 @@ describe('SetupPage', () => {
 
     expect(screen.queryByText(/Scene photo/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Type/)).not.toBeInTheDocument()
+  })
+  it('sends the backup secret key with an encrypted backup, and only in the form', async () => {
+    let body = ''
+    let url = ''
+    server.use(http.post('/api/backup/import', async ({ request }) => {
+      url = request.url
+      body = await request.text()
+      return HttpResponse.json({ ok: true, rows_imported: 3, tables_imported: 1, files_restored: 0 })
+    }))
+    const secret = 'AGE-SECRET-KEY-1' + 'Q'.repeat(58)
+    const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
+    await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
+    const file = new File(['age-encryption.org/v1'], 'backup.zip.age', { type: 'application/octet-stream' })
+    await user.upload(document.querySelector('input[type="file"][accept=".age,.zip"]'), file)
+    const keyInput = screen.getByLabelText('Backup secret key')
+    expect(keyInput).toHaveAttribute('type', 'password')
+    expect(keyInput).toHaveAccessibleDescription(/never stored/)
+    await user.click(keyInput)
+    await user.paste(secret)
+    await user.type(screen.getByLabelText('Install Token'), 'tok')
+    await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
+
+    expect(await screen.findByText('Restore complete!')).toBeInTheDocument()
+    expect(body).toContain('name="backup_secret_key"')
+    expect(body).toContain(secret)
+    expect(url).not.toContain(secret)
   })
 })

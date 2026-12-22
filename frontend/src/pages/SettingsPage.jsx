@@ -161,6 +161,9 @@ function SettingsTabs() {
   const [backupStatus, setBackupStatus] = useState(null)
   const [backupForm, setBackupForm] = useState({ enabled: true, retention: 7, hour: 3 })
   const [savingBackup, setSavingBackup] = useState(false)
+  const [backupKey, setBackupKey] = useState('')
+  const [backupKeyError, setBackupKeyError] = useState('')
+  const [savingBackupKey, setSavingBackupKey] = useState(false)
   const { isAdmin, can, user: currentUser, updateUser } = useAuth()
   const toast = useToast()
   const [confirmProps, requestConfirm] = useConfirm()
@@ -398,6 +401,7 @@ function SettingsTabs() {
     if (!isAdmin) return
     api.get('/backup/status').then(status => {
       setBackupStatus(status)
+      setBackupKey(status.public_key || '')
       setBackupForm({
         enabled: status.enabled !== false,
         retention: status.retention ?? 7,
@@ -407,6 +411,20 @@ function SettingsTabs() {
   }
 
   useEffect(() => { loadBackupStatus() }, [isAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSaveBackupKey = async () => {
+    setSavingBackupKey(true)
+    setBackupKeyError('')
+    try {
+      await api.put('/settings', { key: 'backup_public_key', value: backupKey.trim() })
+      toast.success('Backup public key saved')
+      loadBackupStatus()
+    } catch (err) {
+      setBackupKeyError(err.message)
+    } finally {
+      setSavingBackupKey(false)
+    }
+  }
 
   const handleSaveBackupSettings = async () => {
     setSavingBackup(true)
@@ -1092,8 +1110,40 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Backup & Restore</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Download a complete backup of your database, settings, and uploaded files as a ZIP archive. The backup includes password hashes, API tokens, and the SMTP password and Skydio token, unencrypted, so store it securely. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for a typed confirmation).
+            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for the secret key and a typed confirmation).
           </p>
+          <div className="mb-4">
+            <label htmlFor="backup-public-key" className="block text-sm font-medium text-foreground mb-1">Backup public key</label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="backup-public-key"
+                type="text"
+                autoComplete="off"
+                spellCheck="false"
+                value={backupKey}
+                onChange={e => { setBackupKey(e.target.value); setBackupKeyError('') }}
+                placeholder="age1..."
+                aria-describedby={backupKeyError ? 'backup-public-key-help backup-public-key-error' : 'backup-public-key-help'}
+                aria-invalid={backupKeyError ? 'true' : undefined}
+                className="flex-1 min-w-0 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              <button
+                type="button"
+                onClick={handleSaveBackupKey}
+                disabled={savingBackupKey}
+                className="flex items-center justify-center gap-2 min-h-[24px] px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
+              >
+                {savingBackupKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                Save Key
+              </button>
+            </div>
+            <p id="backup-public-key-help" className="text-xs text-muted-foreground mt-1">
+              Make a key pair on another computer with <code className="text-foreground">age-keygen</code> and paste the public key (it starts with age1) here. Scheduled backups do not run until a key is set.
+            </p>
+            {backupKeyError && (
+              <p id="backup-public-key-error" role="alert" className="text-xs text-red-500 mt-1">{backupKeyError}</p>
+            )}
+          </div>
           <label className="flex items-center gap-2 mb-4 cursor-pointer">
             <input type="checkbox" checked={includeTelemetry} onChange={e => setIncludeTelemetry(e.target.checked)} className="rounded border-border" />
             <span className="text-sm text-foreground">Include telemetry data</span>
@@ -1114,12 +1164,16 @@ function SettingsTabs() {
               } catch (err) { toast.error(err.message) }
               finally { setExporting(false) }
             }}
-            disabled={exporting}
+            disabled={exporting || !backupStatus?.public_key}
+            aria-describedby={backupStatus?.public_key ? undefined : 'backup-export-needs-key'}
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
             {exporting ? `Exporting... ${(exportedBytes / (1024 * 1024)).toFixed(1)} MB` : 'Export Backup'}
           </button>
+          {backupStatus && !backupStatus.public_key && (
+            <p id="backup-export-needs-key" className="text-xs text-muted-foreground mt-2">Set and save the backup public key first.</p>
+          )}
         </div>
     )
   }
@@ -1130,7 +1184,7 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Automated Backups</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Keeps the last N full backups (DB + uploads) under /app/data/backups.
+            Keeps the last N full backups (DB + uploads), encrypted to the backup public key, under /app/data/backups.
             Schedule changes (enable/time) take effect after the next app restart.
           </p>
 

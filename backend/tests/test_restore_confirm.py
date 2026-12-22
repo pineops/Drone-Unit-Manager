@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.config import settings as app_settings
 from app.models.pilot import Pilot
 from app.routers.backup import CONFIRM_RESTORE_TEXT, EXPORT_ORDER, _install_token_path, build_backup_archive
+from tests.audit_helpers import clear_audit_log
 
 IMPORT_URL = "/api/backup/import"
 
@@ -56,9 +57,11 @@ def test_restore_on_a_live_install_needs_the_typed_confirmation(
 def test_restore_on_a_fresh_install_needs_no_confirmation(client, db, admin_user, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
     archive = build_backup_archive(db, include_telemetry=False)[0].read()
+    clear_audit_log(db)  # sealed entries need the triggers lifted
     db.execute(text("PRAGMA foreign_keys=OFF"))
-    for _name, model in EXPORT_ORDER:
-        db.execute(model.__table__.delete())
+    for name, model in EXPORT_ORDER:
+        if name != "audit_logs":
+            db.execute(model.__table__.delete())
     db.commit()
     with open(_install_token_path(), "w") as f:
         f.write("fresh-token")

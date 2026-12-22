@@ -1,10 +1,12 @@
 """Full backup export and import for Drone Unit Manager.
 
-Export creates a ZIP with manifest, JSON database dump, and uploaded files.
-A backup holds everything, with no encryption: password hashes, API tokens and
-secret settings included, so a restored install signs in as before. Import onto
-a fresh install takes the install token; onto a live install it takes an admin
-and a typed confirmation.
+Export creates a ZIP with manifest, JSON database dump, and uploaded files,
+encrypted with age to the backup public key set in Settings. A backup holds
+everything: password hashes, API tokens and secret settings (still encrypted
+under SECRETS_KEY) included, so a restored install signs in as before. Import
+takes the encrypted file and the age secret key in the same request, writes a
+snapshot of the current data first, then replaces it. Onto a fresh install it
+takes the install token; onto a live install, an admin and a typed confirmation.
 """
 
 import io
@@ -13,9 +15,11 @@ import logging
 import os
 import queue
 import secrets
+import sqlite3
 import tempfile
 import threading
 import zipfile
+from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 
 from fastapi import APIRouter, HTTPException, Request
@@ -41,6 +45,8 @@ def _telemetry_session():
     return database.TelemetrySessionLocal()
 from app.deps import DBSession, AdminUser
 from app.services import permissions
+from app.services import age_crypto
+from app.services import restore_snapshot
 from app.services import secrets as secrets_service
 from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
@@ -103,6 +109,14 @@ router = APIRouter(prefix="/api/backup", tags=["backup"])
 MANIFEST_FILE = "manifest.json"
 DATABASE_FILE = "database.json"
 TELEMETRY_FILE = "telemetry.json"
+
+# Caps on what an imported archive may declare (zip-bomb and resource guards).
+# Far above a real backup: a unit's database dump runs to megabytes, and the
+# largest telemetry seen in a real backup was 2.5 GB.
+MAX_BACKUP_ENTRIES = 500_000
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_DATABASE_BYTES = 1024 * 1024 * 1024
+MAX_TELEMETRY_BYTES = 32 * 1024 * 1024 * 1024
 
 # Per-entry decompressed size cap for extracted uploads. Guards against a
 # zip-bomb entry whose declared (and actual) uncompressed size is huge.
@@ -203,9 +217,9 @@ def _serialize_database(db: Session) -> tuple[dict, dict]:
 
 
 def build_backup_archive(db: Session, include_telemetry: bool = False) -> tuple[tempfile.SpooledTemporaryFile, dict]:
-    """Build a full backup ZIP into a SpooledTemporaryFile and return it
-    seeked to position 0, along with the manifest. Used by the scheduled
-    backup job; the download streams instead (stream_backup_archive).
+    """Build a full, unencrypted backup ZIP into a SpooledTemporaryFile and
+    return it seeked to position 0, along with the manifest. For tests and
+    tools: every backup the app writes goes through age.
     """
     spooled = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024)
     manifest = write_backup_archive(db, spooled, include_telemetry)
@@ -703,26 +717,32 @@ def _remove_uploads_not_in(upload_dir: str, keep: set[str]) -> None:
         logger.info("Removed %d uploads not in the backup", removed)
 
 
-@router.get("/export")
+@router.get("/export", responses=responses(409))
 def export_backup(
     db: DBSession,
     admin: AdminUser,
     include_telemetry: bool = False,
 ):
-    """Export a full backup as a ZIP file."""
+    """Export a full backup, encrypted with age to the backup public key (409
+    when none is set)."""
     from app.services.audit import log_action
+    from app.services.backup_jobs import get_backup_public_key
+    recipient = get_backup_public_key(db)
+    if not recipient:
+        raise HTTPException(409, "Set the backup public key in Settings, General, Backup & Restore first. "
+                                 "Backups are always encrypted.")
     logger.info("Backup export started by user %s (include_telemetry=%s)", admin.display_name, include_telemetry)
     log_action(db, admin.id, admin.display_name, "export", "backup",
                details=f"include_telemetry={include_telemetry}")
     db.commit()
 
     today = date.today().isoformat()
-    filename = f"drone_unit_manager_backup_{today}.zip"
+    filename = f"drone_unit_manager_backup_{today}.zip.age"
 
-    # Streamed as it is built: headers and the first bytes go out at once.
+    # Streamed as it is built and encrypted: headers and the first bytes go out at once.
     return StreamingResponse(
-        stream_backup_archive(include_telemetry=include_telemetry),
-        media_type="application/zip",
+        age_crypto.encrypt_stream(stream_backup_archive(include_telemetry=include_telemetry), recipient),
+        media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -731,7 +751,7 @@ def export_backup(
 def backup_status(db: DBSession, admin: AdminUser):
     """Return automated-backup configuration and the last run's outcome."""
     from app.services.backup_jobs import (
-        backup_dir, get_backup_enabled, get_backup_hour, get_backup_retention,
+        backup_dir, get_backup_enabled, get_backup_hour, get_backup_public_key, get_backup_retention,
         BACKUP_FILE_GLOB,
     )
     from app.models.setting import Setting
@@ -758,6 +778,7 @@ def backup_status(db: DBSession, admin: AdminUser):
         "last_backup_at": last_at.value if last_at else None,
         "last_backup_result": last_result,
         "count": count,
+        "public_key": get_backup_public_key(db),
     }
 
 
@@ -899,7 +920,7 @@ def _create_audit_triggers(db: Session) -> None:
 
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
                          principal: str = "system",
-                         backup_date: str = "unknown") -> tuple[int, int, int, AuditLog]:
+                         backup_date: str = "unknown", snapshot: str = "") -> tuple[int, int, int, AuditLog]:
     """Replace the main-DB tables from the backup, in one atomic transaction.
 
     A restore makes the database match the backup, so each table is wiped and
@@ -963,7 +984,7 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
         summary = AuditLog(
             user_name=principal, user_username=username, action="import", entity_type="backup",
             details=(f"backup_date={backup_date}, audit_rows={audit_imported}, tables={tables_imported}, "
-                     f"rows={rows_imported}"))
+                     f"rows={rows_imported}, snapshot={snapshot or 'none'}"))
         db.add(summary)
         db.flush()
         _create_audit_triggers(db)
@@ -1055,17 +1076,19 @@ def _restore_telemetry(zf: zipfile.ZipFile) -> tuple[bool, int]:
     return count > 0, count
 
 
-async def _read_backup_upload(request: Request) -> tuple[bytes, str, str]:
-    """The uploaded ZIP from the multipart body. Read by hand, after the caller
-    is authorized: as a declared File() parameter FastAPI would spool the whole
-    body (up to the archive cap) before this route could refuse the caller."""
+async def _read_backup_upload(request: Request) -> tuple[bytes, str, str, str]:
+    """The uploaded backup and the form fields from the multipart body: the
+    file, confirm_holds, confirm_restore and backup_secret_key. Read by hand,
+    after the caller is authorized: as a declared File() parameter FastAPI
+    would spool the whole body (up to the archive cap) before this route could
+    refuse the caller."""
     form = await request.form(max_files=1, max_fields=5)
     try:
         file = form.get("file")
         if not isinstance(file, StarletteUploadFile):
             raise HTTPException(400, "No backup file in the request")
         return (await file.read(), str(form.get("confirm_holds") or ""),
-                str(form.get("confirm_restore") or ""))
+                str(form.get("confirm_restore") or ""), str(form.get("backup_secret_key") or "").strip())
     finally:
         await form.close()
 
@@ -1078,16 +1101,61 @@ def _note_restore_steps(db, summary: AuditLog, outcome: str) -> None:
     db.commit()
 
 
+RESTORE_KEY_NEEDED = ("This backup is encrypted. Give its backup secret key (AGE-SECRET-KEY-1...) with it; "
+                      "it is used for this restore only and never stored.")
+
+
+@contextmanager
+def _opened_backup(content: bytes, secret_key: str):
+    """The backup as a readable ZIP file. An age file is decrypted with
+    secret_key into a temporary file that is gone when this ends; a plain ZIP
+    (a backup from before 4.0.0) is read as it is."""
+    if not age_crypto.is_age_file(content[:len(age_crypto.AGE_HEADER)]):
+        yield io.BytesIO(content)
+        return
+    if not secret_key:
+        raise HTTPException(400, RESTORE_KEY_NEEDED)
+    with tempfile.TemporaryFile() as plain:
+        try:
+            age_crypto.decrypt_to(content, secret_key, plain)
+        except age_crypto.AgeError as e:
+            raise HTTPException(400, str(e)) from None
+        plain.seek(0)
+        yield plain
+
+
+def _check_archive_limits(zf: zipfile.ZipFile) -> None:
+    """Refuse an archive with too many entries, or a manifest, database dump or
+    telemetry dump larger than a real backup could be (400). Upload entries
+    have their own cap and are skipped one by one (_restore_uploads)."""
+    infos = zf.infolist()
+    if len(infos) > MAX_BACKUP_ENTRIES:
+        raise HTTPException(400, f"Invalid backup: more than {MAX_BACKUP_ENTRIES} entries")
+    sizes = {info.filename: info.file_size for info in infos}
+    for name, cap in ((MANIFEST_FILE, MAX_MANIFEST_BYTES), (DATABASE_FILE, MAX_DATABASE_BYTES),
+                      (TELEMETRY_FILE, MAX_TELEMETRY_BYTES)):
+        if sizes.get(name, 0) > cap:
+            raise HTTPException(400, f"Invalid backup: {name} is larger than {cap // (1024 * 1024)} MB")
+
+
 def _restore_archive(db, content: bytes, principal: str, confirm_holds: str = "",
-                     confirm_restore: str = "") -> dict | JSONResponse:
-    """Restore a backup ZIP: main tables, telemetry, then uploaded files.
+                     confirm_restore: str = "", secret_key: str = "") -> dict | JSONResponse:
+    """Restore a backup: main tables, telemetry, then uploaded files.
     Synchronous and slow (minutes for a large install); the route runs it
     off the event loop so the rest of the app keeps answering meanwhile."""
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(content))
-    except zipfile.BadZipFile:
-        raise HTTPException(400, "Invalid ZIP file")
+    with _opened_backup(content, secret_key) as archive:
+        try:
+            zf = zipfile.ZipFile(archive)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "Invalid backup file")
+        with zf:
+            return _restore_zip(db, zf, principal, confirm_holds, confirm_restore)
 
+
+def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
+                 confirm_restore: str) -> dict | JSONResponse:
+    """Check, confirm, snapshot, then replace: main tables, telemetry, uploads."""
+    _check_archive_limits(zf)
     if MANIFEST_FILE not in zf.namelist():
         raise HTTPException(400, f"Invalid backup: missing {MANIFEST_FILE}")
     if DATABASE_FILE not in zf.namelist():
@@ -1118,9 +1186,17 @@ def _restore_archive(db, content: bytes, principal: str, confirm_holds: str = ""
         return JSONResponse(status_code=409, content={
             "held_items": held_items, "confirm_text": CONFIRM_HOLDS_TEXT})
 
+    # Nothing is replaced without a snapshot of what is there now.
+    try:
+        snapshot = restore_snapshot.write_snapshot()
+    except (OSError, sqlite3.Error):
+        logger.exception("Restore refused: the snapshot of the current data could not be written")
+        raise HTTPException(500, "The snapshot of the current data could not be written, so nothing was "
+                                 "restored. Details are in the server log.")
+
     backup_date = str(manifest.get("export_date") or "unknown")[:10]
     tables_imported, rows_imported, _, summary = _restore_main_tables(
-        db, db_tables, held_items, principal, backup_date)
+        db, db_tables, held_items, principal, backup_date, snapshot)
 
     # The restored password hashes normally leave a usable login, and then the
     # install token has done its job and is retired. A backup made before hashes
@@ -1187,13 +1263,13 @@ async def import_backup(request: Request):
     try:
         principal = _verify_admin_or_install_token(request, db)
 
-        content, confirm_holds, confirm_restore = await _read_backup_upload(request)
+        content, confirm_holds, confirm_restore, secret_key = await _read_backup_upload(request)
         if len(content) > 500 * 1024 * 1024:
             raise HTTPException(413, "Backup file too large (max 500MB)")
 
         # No sync or scheduled backup may run while tables are being replaced.
         with sync_guard_http(), restoring():
             return await run_in_threadpool(_restore_archive, db, content, principal, confirm_holds,
-                                           confirm_restore)
+                                           confirm_restore, secret_key)
     finally:
         db.close()

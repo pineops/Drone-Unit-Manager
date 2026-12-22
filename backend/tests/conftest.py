@@ -21,6 +21,8 @@ without entering it as a context manager, and the schema is built here with
 
 import base64
 import os
+import re
+import subprocess
 
 # Before any app import: the settings object reads it once. An https origin,
 # as in production, so the session cookie is the Secure __Host- one and the
@@ -43,7 +45,7 @@ from app.models.user import User
 from app.main import app
 from app.routers.auth import hash_password
 from tests.session_auth import session_headers
-from app.services import audit_capture
+from app.services import audit_capture, restore_snapshot
 
 
 def _make_engine(path):
@@ -320,3 +322,27 @@ def patch_httpx_get(monkeypatch):
         monkeypatch.setattr(httpx, "get", fake_get)
 
     return install
+
+
+@pytest.fixture(autouse=True)
+def _restore_snapshots_in_tmp(tmp_path, monkeypatch):
+    """Snapshots a restore writes go to the test's own folder."""
+    monkeypatch.setattr(restore_snapshot, "snapshot_dir", lambda: str(tmp_path / "restore-snapshots"))
+
+
+@pytest.fixture(scope="session")
+def age_keys():
+    """A fresh age key pair, (public, secret), made with age-keygen."""
+    out = subprocess.run(["age-keygen"], capture_output=True, text=True, check=True).stdout
+    public = re.search(r"^# public key: (age1\S+)$", out, re.M).group(1)
+    secret = re.search(r"^(AGE-SECRET-KEY-1\S+)$", out, re.M).group(1)
+    return public, secret
+
+
+@pytest.fixture
+def backup_key(db, age_keys):
+    """Set the backup public key; returns the (public, secret) pair."""
+    from app.models.setting import Setting
+    db.add(Setting(key="backup_public_key", value=age_keys[0]))
+    db.commit()
+    return age_keys

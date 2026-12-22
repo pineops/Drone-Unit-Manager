@@ -342,7 +342,7 @@ def _unwritable_upload_folders() -> int:
 def _health_warnings(db) -> list[str]:
     """Things an operator should look at that do not make the app unusable."""
     from app.models.setting import Setting
-    from app.services.backup_jobs import get_backup_enabled
+    from app.services.backup_jobs import get_backup_enabled, get_backup_public_key
     from app.services.scheduler import scheduler_running
     from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
@@ -352,6 +352,9 @@ def _health_warnings(db) -> list[str]:
         warnings.append("The background scheduler is not running")
     if get_backup_enabled(db) and _older_than(values.get("last_backup_at"), STALE_AFTER):
         warnings.append("No backup in the last 26 hours")
+    if get_backup_enabled(db) and not get_backup_public_key(db):
+        warnings.append("Scheduled backups refuse to run until a backup public key is set "
+                        "(Settings, General, Backup & Restore)")
     if values.get("skydio_api_token") and _older_than(values.get("last_sync_timestamp"), STALE_AFTER):
         warnings.append("No successful Skydio sync in the last 26 hours")
     unreadable = unreadable_secrets(db)

@@ -63,6 +63,9 @@ jobs:
       # above. Hash-pinned the same way, so no unpinned install happens here.
       - name: Install test-only tools
         run: "uv pip install --system --only-binary :all: --require-hashes -r backend/requirements-dev.lock.txt"
+      # Backups are encrypted with the age command, as in the image.
+      - name: Install age
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
 
       - name: Run backend test suite
         working-directory: backend

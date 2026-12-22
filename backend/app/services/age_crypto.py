@@ -1,0 +1,130 @@
+"""Backup encryption with age (https://age-encryption.org), through the age
+command, which the image installs.
+
+Backups are encrypted to an age public key set in Settings. The server never
+holds the matching secret key: a restore is given it with the file, and it is
+handed to age through a pipe, so it never touches the disk or a log. The
+archive streams through age, so memory stays flat however large it is.
+"""
+
+import os
+import re
+import subprocess
+import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+
+AGE = "age"
+# The first line of every age file (the binary form, which age writes by default).
+AGE_HEADER = b"age-encryption.org/v1\n"
+_BECH32 = "[02-9ac-hj-np-z]"
+_RECIPIENT = re.compile(rf"age1{_BECH32}{{58}}\Z")
+_IDENTITY = re.compile(rf"AGE-SECRET-KEY-1{_BECH32.upper()}{{58}}\Z")
+CHUNK = 1024 * 1024
+
+
+class AgeError(Exception):
+    """age refused or failed. The message is safe to show; age's own output is not kept."""
+
+
+def valid_recipient(value: str) -> bool:
+    """Whether value is an age public key (age1 and 58 characters)."""
+    return bool(_RECIPIENT.match(value or ""))
+
+
+def valid_identity(value: str) -> bool:
+    """Whether value is an age secret key (AGE-SECRET-KEY-1 and 58 characters)."""
+    return bool(_IDENTITY.match(value or ""))
+
+
+def is_age_file(head: bytes) -> bool:
+    return head.startswith(AGE_HEADER)
+
+
+def _encrypt_command(recipient: str) -> list[str]:
+    if not valid_recipient(recipient):
+        raise AgeError("The backup public key is not an age public key.")
+    return [AGE, "--encrypt", "--recipient", recipient]
+
+
+@contextmanager
+def encrypting_to(recipient: str, out):
+    """Yield a writable stream; what is written lands in ``out`` (a real file)
+    encrypted to recipient. Raises AgeError if age fails."""
+    proc = subprocess.Popen(_encrypt_command(recipient), stdin=subprocess.PIPE, stdout=out,
+                            stderr=subprocess.DEVNULL)
+    try:
+        yield proc.stdin
+        proc.stdin.close()
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    if proc.wait() != 0:
+        raise AgeError("age could not encrypt the backup.")
+
+
+def encrypt_stream(chunks: Iterable[bytes], recipient: str) -> Iterator[bytes]:
+    """Yield ``chunks`` encrypted to recipient, as they are produced.
+
+    A thread feeds age while this generator reads what age writes, so neither
+    side waits on the other. If the consumer stops early, age is stopped and
+    the source is closed; if the source fails, the stream ends with an error
+    rather than as if it were complete.
+    """
+    command = _encrypt_command(recipient)
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    failure: list[BaseException] = []
+
+    def feed():
+        try:
+            for chunk in chunks:
+                proc.stdin.write(chunk)
+            proc.stdin.close()
+        except BaseException as exc:  # a build error, or a broken pipe after a stop
+            failure.append(exc)
+            proc.kill()
+        finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
+
+    feeder = threading.Thread(target=feed, name="backup-encrypt", daemon=True)
+    feeder.start()
+    try:
+        while data := proc.stdout.read1(CHUNK):
+            yield data
+        feeder.join()
+        if failure:
+            raise AgeError("The backup could not be built.") from failure[0]
+        if proc.wait() != 0:
+            raise AgeError("age could not encrypt the backup.")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        feeder.join(timeout=10)
+        proc.stdout.close()
+
+
+def decrypt_to(content: bytes, identity: str, out) -> None:
+    """Decrypt an age file into ``out`` (a real file) with the secret key
+    ``identity``. The key goes to age through a pipe and is never written to
+    disk. Raises AgeError when the key is malformed or does not open the file."""
+    if not valid_identity(identity):
+        raise AgeError("The backup secret key is not an age secret key (AGE-SECRET-KEY-1...).")
+    read_end, write_end = os.pipe()
+    try:
+        # A key is under 100 bytes, far below a pipe's buffer, so this cannot block.
+        os.write(write_end, identity.encode("ascii") + b"\n")
+        os.close(write_end)
+        write_end = None
+        result = subprocess.run([AGE, "--decrypt", "--identity", f"/dev/fd/{read_end}"], input=content,
+                                stdout=out, stderr=subprocess.DEVNULL, pass_fds=(read_end,), check=False)
+    finally:
+        os.close(read_end)
+        if write_end is not None:
+            os.close(write_end)
+    if result.returncode != 0:
+        raise AgeError("The backup secret key does not open this backup, or the file is damaged.")

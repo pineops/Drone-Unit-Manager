@@ -1144,10 +1144,10 @@ def test_maintenance_import_writes_one_summary(client, db, admin_headers):
 
 # Other jobs -----------------------------------------------------------------------
 
-def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
+def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch, backup_key):
     monkeypatch.setattr(backup_jobs, SESSION_LOCAL, _engines[0])
     monkeypatch.setattr(backup_jobs, "backup_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", lambda db, include_telemetry: (io.BytesIO(b"zip"), {}))
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", lambda db, out, include_telemetry: out.write(b"zip"))
 
     backup_jobs.run_scheduled_backup()
 
@@ -1156,13 +1156,13 @@ def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
     assert "dum-backup-" in entry.details
 
 
-def test_failed_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
-    def broken(db, include_telemetry):
+def test_failed_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch, backup_key):
+    def broken(db, out, include_telemetry):
         raise OSError("disk full")
 
     monkeypatch.setattr(backup_jobs, SESSION_LOCAL, _engines[0])
     monkeypatch.setattr(backup_jobs, "backup_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", broken)
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", broken)
 
     backup_jobs.run_scheduled_backup()
 

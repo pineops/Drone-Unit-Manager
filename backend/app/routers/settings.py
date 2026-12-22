@@ -20,6 +20,7 @@ from app.deps import AdminForm, DBSession, CurrentUser, AdminUser
 from app.models.setting import Setting
 from app.responses import responses
 from app.schemas.user import Layout
+from app.services.age_crypto import valid_recipient
 from app.services.secrets import SecretUnreadable, decrypt, is_encrypted, stored_value
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -38,7 +39,7 @@ ALLOWED_SETTING_KEYS = {
     "weather_thresholds",
     "drone_location_places",
     "org_default_lat", "org_default_lon", "org_location_name",
-    "backup_enabled", "backup_retention", "backup_hour",
+    "backup_enabled", "backup_retention", "backup_hour", "backup_public_key",
     "idle_lock_minutes",
     "sidebar_show_groups",
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
@@ -87,9 +88,10 @@ PUBLIC_KEYS = {
 }
 
 
-# Skydio credentials pasted from a browser often carry a trailing space or
-# newline. Mail credentials are kept as typed.
-TRIMMED_KEYS = {"skydio_api_token", "skydio_token_id"}
+# Skydio credentials and the backup public key, pasted from a browser or a
+# terminal, often carry a trailing space or newline. Mail credentials are kept
+# as typed.
+TRIMMED_KEYS = {"skydio_api_token", "skydio_token_id", "backup_public_key"}
 
 
 def _trimmed(key: str, value: str) -> str:
@@ -197,6 +199,9 @@ def _check_value(key: str, value: str) -> None:
         _check_weather_thresholds(value)
     if key == "org_name" and not value.strip():
         raise HTTPException(422, "Organization name is required")
+    if key == "backup_public_key" and value.strip() and not valid_recipient(value.strip()):
+        raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
+                                 "and digits")
 
 
 def _plain_value(setting: Setting) -> str | None:

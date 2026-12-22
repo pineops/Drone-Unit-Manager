@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { renderWithProviders } from '@/test/render'
@@ -381,5 +381,24 @@ describe('IntegrationsPage', () => {
     } finally {
       api.upload = realUpload
     }
+  })
+  // The server clears the saved SMTP password when the host or username
+  // changes without a new one: it was entered for the old server.
+  it('says a host change clears the saved SMTP password, and shows it cleared after saving', async () => {
+    mockMount()
+    server.use(http.put('/api/settings/bulk', () => HttpResponse.json({ ok: true })))
+    const { user } = renderWithProviders(<IntegrationsPage />, { role: 'admin' })
+    await user.click(await screen.findByText('Email (SMTP)'))
+    const password = await screen.findByLabelText('Password')
+    expect(password).toHaveAttribute('placeholder', 'Password saved (enter new to replace)')
+
+    const host = screen.getByLabelText('SMTP Host')
+    await user.clear(host)
+    await user.type(host, 'mail.example.test')
+    expect(password).toHaveAccessibleDescription(/saving clears the saved password/)
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(password).toHaveAttribute('placeholder', ''))
+    expect(screen.queryByText(/saving clears the saved password/)).toBeNull()
   })
 })

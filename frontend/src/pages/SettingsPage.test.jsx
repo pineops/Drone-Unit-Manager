@@ -18,7 +18,7 @@ function RequirementsTabProbe() {
 //   admin-only:
 //   GET /auth/users         (array)
 //   GET /pilots             (array)
-//   GET /backup/status      ({ enabled, retention, hour, count, last_backup_at })
+//   GET /backup/status      ({ enabled, retention, hour, count, last_backup_at, public_key })
 // Save: PUT /settings/bulk with [{key, value}, ...] (handleSave gathers refs).
 // Secret keys (skydio_api_token / smtp_password) come back redacted as
 // "********"; the General-tab fields() never seed a password value into an
@@ -46,6 +46,16 @@ const PILOTS = [
   { id: 10, full_name: 'Jamie Pilot', badge_number: 'B-10', is_active: true },
 ]
 
+// A made-up age public key (age1 and 58 bech32 characters).
+const PUBLIC_KEY = 'age1' + 'q'.repeat(58)
+
+// The export button, once the backup status has loaded and enabled it.
+async function exportButton() {
+  const button = await screen.findByRole('button', { name: /Export Backup/i })
+  await waitFor(() => expect(button).toBeEnabled())
+  return button
+}
+
 const PURPOSE_ROWS = [
   { id: 1, name: 'Patrol', flight_count: 12 },
   { id: 2, name: 'Search Warrant', flight_count: 3 },
@@ -56,7 +66,8 @@ function mockMount(overrides = {}) {
     settings: () => HttpResponse.json(SETTINGS),
     users: () => HttpResponse.json(USERS),
     pilots: () => HttpResponse.json(PILOTS),
-    backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 4, last_backup_at: null }),
+    backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 4, last_backup_at: null,
+      public_key: PUBLIC_KEY }),
     purposes: () => HttpResponse.json(PURPOSE_ROWS),
     ...overrides,
   }
@@ -417,7 +428,7 @@ describe('SettingsPage', () => {
       const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
       await screen.findByText('Settings')
 
-      await user.click(await screen.findByRole('button', { name: /Download Backup|Export Backup/i }))
+      await user.click(await exportButton())
 
       expect(spy).toHaveBeenCalledTimes(1)
       const [path, options] = spy.mock.calls[0]
@@ -442,7 +453,7 @@ describe('SettingsPage', () => {
       mockMount()
       const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
       await screen.findByText('Settings')
-      await user.click(await screen.findByRole('button', { name: /Download Backup|Export Backup/i }))
+      await user.click(await exportButton())
 
       act(() => report(5 * 1024 * 1024))
       expect(await screen.findByText(/5\.0 MB/)).toBeInTheDocument()
@@ -450,6 +461,46 @@ describe('SettingsPage', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  // Every backup is encrypted to the backup public key, so there is nothing
+  // to export until one is set, and the page says why rather than failing.
+  it('keeps the export off until a backup public key is set', async () => {
+    mockMount({ backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 0,
+      last_backup_at: null, public_key: '' }) })
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+
+    expect(await screen.findByText('Set and save the backup public key first.')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: /Export Backup/i })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('Set and save the backup public key first.')
+  })
+
+  it('saves a pasted backup public key and shows a refusal in words', async () => {
+    const puts = []
+    mockMount({ backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 0,
+      last_backup_at: null, public_key: '' }) })
+    server.use(http.put('/api/settings', async ({ request }) => {
+      const body = await request.json()
+      puts.push(body)
+      return body.value === PUBLIC_KEY
+        ? HttpResponse.json({ ok: true })
+        : HttpResponse.json({ detail: 'The backup public key must be an age public key' }, { status: 422 })
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const input = await screen.findByLabelText('Backup public key')
+
+    await user.click(input)
+    await user.paste('age1notakey')
+    await user.click(screen.getByRole('button', { name: 'Save Key' }))
+    expect(await screen.findByText(/must be an age public key/)).toHaveAttribute('role', 'alert')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+
+    await user.clear(input)
+    await user.paste(`${PUBLIC_KEY}\n`)
+    await user.click(screen.getByRole('button', { name: 'Save Key' }))
+    await waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1]).toEqual({ key: 'backup_public_key', value: PUBLIC_KEY })
   })
 
   // The rows are text inputs edited in place and removed from the middle. Keyed
