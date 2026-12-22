@@ -519,10 +519,15 @@ start the app on an empty data folder, then restore there.
    folder (for example `/mnt/user/appdata/drone-unit-manager` to
    `drone-unit-manager-old`), then create an empty folder with the old name.
    With Compose, run `sudo scripts/backup.sh` first, then
-   `docker compose stop drone-unit-manager`,
-   `docker compose rm -f drone-unit-manager`, and
-   `docker volume rm <name>`, where `docker volume ls` shows the name (it
-   ends in `_dum-data`).
+   `docker compose stop drone-unit-manager` and
+   `docker compose rm -f drone-unit-manager`. Then, for the shipped
+   `dum-data` volume, `docker volume rm <name>`, where `docker volume ls`
+   shows the name (it ends in `_dum-data`). For a folder mounted at
+   `/app/data` instead (a `docker-compose.override.yml` such as
+   `./data:/app/data`), removing the container leaves the folder full:
+   rename it (`sudo mv data data-old`) and create an empty one with the old
+   name, owned like the old one
+   (`sudo mkdir data && sudo chown --reference=data-old data`).
 2. Keep `SECRETS_KEY` the one in use when the backup was made.
 3. Start the app (`docker compose up -d`, or start the container). With no
    users it prints an install token in the log and writes it to
