@@ -17,8 +17,15 @@ import sys
 
 # Sessions, trusted devices, reset links, sign-in links, email-change links and
 # emailed codes. The in-app restore clears these too (routers/backup.py).
-SIGN_IN_TABLES = ("sessions", "trusted_devices", "password_resets", "sign_in_links", "email_changes",
-                  "email_codes")
+_DELETES = {
+    "sessions": "DELETE FROM sessions",
+    "trusted_devices": "DELETE FROM trusted_devices",
+    "password_resets": "DELETE FROM password_resets",
+    "sign_in_links": "DELETE FROM sign_in_links",
+    "email_changes": "DELETE FROM email_changes",
+    "email_codes": "DELETE FROM email_codes",
+}
+SIGN_IN_TABLES = tuple(_DELETES)
 
 
 def end_sign_ins(db_path: str) -> int:
@@ -30,7 +37,7 @@ def end_sign_ins(db_path: str) -> int:
         with conn:
             for table in SIGN_IN_TABLES:
                 if table in present:
-                    removed += conn.execute(f'DELETE FROM "{table}"').rowcount  # names from SIGN_IN_TABLES only
+                    removed += conn.execute(_DELETES[table]).rowcount
         return removed
     finally:
         conn.close()
