@@ -601,6 +601,42 @@ def test_held_photo_whose_flight_telemetry_matches_the_backup_needs_no_confirmat
     assert _post(client, admin_headers, archive).status_code == 200
 
 
+def test_held_flight_telemetry_is_compared_as_a_multiset(
+        client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
+    """Same number of points, one of them doubled instead of another: the
+    per-flight tally counts each point as often as it appears."""
+    from app.models.telemetry import TelemetryPoint
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    flight = _flight(db)
+    _link_flight(db, photo, flight)
+    for ms in (0, 0, 1000):
+        _telemetry_point(telemetry_db, flight.id, ms)
+    archive = _telemetry_archive(db)
+    first = telemetry_db.query(TelemetryPoint).filter_by(timestamp_ms=0).first()
+    first.timestamp_ms = 1000
+    telemetry_db.commit()
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code == 409
+    assert [h["id"] for h in resp.json()["held_items"]] == [photo.id]
+
+
+def test_the_point_tally_ignores_order_and_number_form():
+    from app.routers.backup import _PointTally
+    key = b"k" * 32
+    one, other, third = _PointTally(key), _PointTally(key), _PointTally(key)
+    for point in [(1, 10.0, "a"), (2, 20.5, "b")]:
+        one.add(point)
+    for point in [(2, 20.5, "b"), (1, 10, "a")]:
+        other.add(point)
+    for point in [(1, 10.0, "a"), (1, 10.0, "a")]:
+        third.add(point)
+    assert one == other
+    assert not one == third
+
+
 def test_backup_without_telemetry_leaves_the_held_flights_telemetry_alone(
         client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
     from app.models.telemetry import TelemetryPoint

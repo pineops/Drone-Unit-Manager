@@ -9,6 +9,8 @@ snapshot of the current data first, then replaces it. Onto a fresh install it
 takes the install token; onto a live install, an admin and a typed confirmation.
 """
 
+import hashlib
+import hmac
 import io
 import json
 import logging
@@ -19,7 +21,6 @@ import sqlite3
 import tempfile
 import threading
 import zipfile
-from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 
@@ -973,21 +974,50 @@ def _point_flight_id(record) -> int:
     return flight_id
 
 
+_MULTISET_MODULUS = 1 << 256
+
+
+class _PointTally:
+    """A flight's telemetry points as a count and a keyed multiset hash: the sum
+    of each point's HMAC, so the order of points does not matter, a point that
+    appears twice counts twice, and memory stays the same however many points
+    there are. The key is new for each restore, so no backup can be built to
+    match a different set of points."""
+
+    def __init__(self, key: bytes):
+        self.key, self.count, self.total = key, 0, 0
+
+    def add(self, point: tuple) -> None:
+        # Whole numbers as int, as == compares them (10.0 == 10, True == 1).
+        canon = tuple(int(v) if isinstance(v, bool) or (isinstance(v, float) and v.is_integer()) else v
+                      for v in point)
+        digest = hmac.new(self.key, repr(canon).encode(), hashlib.sha256).digest()
+        self.count += 1
+        self.total = (self.total + int.from_bytes(digest, "big")) % _MULTISET_MODULUS
+
+    def __eq__(self, other) -> bool:
+        return (self.count, self.total) == (other.count, other.total)
+
+    __hash__ = None
+
+
 def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int]) -> set[int]:
     """Of flight_ids, those whose telemetry points in the backup differ from the
-    live ones (ids aside). Reads the backup's telemetry through once, keeping
-    only these flights' points."""
+    live ones (ids aside). Reads the live points in batches and the backup's
+    telemetry through once, keeping only a tally per flight, not the points."""
     if not flight_ids:
         return set()
     columns = [c for c in _get_columns(TelemetryPoint) if c != "id"]
-    live = {f: Counter() for f in flight_ids}
+    key = secrets.token_bytes(32)
+    live = {f: _PointTally(key) for f in flight_ids}
     tel_db = _telemetry_session()
     try:
-        for point in tel_db.query(TelemetryPoint).filter(TelemetryPoint.flight_id.in_(flight_ids)):
-            live[point.flight_id][_telemetry_key(vars(point), columns)] += 1
+        points = tel_db.query(TelemetryPoint).filter(TelemetryPoint.flight_id.in_(flight_ids)).yield_per(2000)
+        for point in points:
+            live[point.flight_id].add(_telemetry_key(vars(point), columns))
     finally:
         tel_db.close()
-    backup = {f: Counter() for f in flight_ids}
+    backup = {f: _PointTally(key) for f in flight_ids}
     col_types = _get_column_types(TelemetryPoint)
     renames = LEGACY_COLUMN_RENAMES.get(TelemetryPoint.__tablename__, {})
     try:
@@ -995,7 +1025,7 @@ def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int])
             for record in _stream_json_array(stream):
                 flight_id = _point_flight_id(record)
                 if flight_id in backup:
-                    backup[flight_id][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
+                    backup[flight_id].add(_telemetry_key(_parse_row(record, col_types, renames), columns))
     except ValueError:
         # Checked before anything changes, so a damaged dump changes nothing.
         raise HTTPException(400, f"Invalid backup: {TELEMETRY_FILE} could not be read") from None
