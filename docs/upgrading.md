@@ -51,10 +51,10 @@ without it every visitor shares the proxy's address.
   every role by default. Before upgrading, check on the Users tab that every
   active user has an address, and that **Email Settings** sends a test email.
   After the upgrade, Settings, General, **Email Readiness** lists anyone still
-  missing one. A user without an address cannot sign in after the upgrade until an
-  admin adds one. Pilots and viewers can be let in with the password alone
-  (Settings, General, **Sign-in Security**); admins and supervisors always
-  need the code.
+  missing one. A user without an address cannot sign in after the upgrade until
+  an admin adds one. From now on, setup and **Add User** require an address.
+  Pilots and viewers can be let in with the password alone (Settings,
+  General, **Sign-in Security**); admins and supervisors always need the code.
 - **If email is not working, use a one-time sign-in link.** On the server,
   run `docker exec -it <container> python -m app.cli admin-signin <username>`
   for an active administrator. It prints a link that works once, within 15
@@ -62,29 +62,40 @@ without it every visitor shares the proxy's address.
   Settings once signed in.
 - **Migration 0020 runs on start.** It adds the sign-in tables and columns.
   To go back, see "Roll back a release with migration 0020" in `ROLLBACK.md`.
-- **Addresses start unconfirmed.** The first sign-in code an address receives
-  confirms it. A changed address takes effect only when the new address opens
-  the confirmation link sent to it; the old address is told. Digests and
-  flight requirement emails go only to confirmed addresses, so they pause for
-  anyone who has not signed in since the upgrade. A digest address set under
-  Email Digest also needs its link opened.
+- **Addresses start unconfirmed.** The first sign-in code entered confirms the
+  address, and so does a confirmation link (an admin can send one from
+  **Edit user**). A changed address takes effect only when the new address
+  opens the confirmation link sent to it; the old address is told. Changing
+  your own address needs your current password. Digests and flight
+  requirement emails go only to confirmed addresses, so they pause for anyone
+  who has not signed in since the upgrade.
+- **Supervisors and admins: save the digest address again.** An address set
+  under Email Digest, **Send to another address**, starts unconfirmed and gets
+  no digest until it opens its link. Open Settings, General, Email Digest and
+  choose **Save Preferences**: a link goes to that address. The card shows
+  **Waiting for confirmation** until it is opened.
 - **Pilots without a login get no requirement emails.** Requirement emails go
   to the confirmed address of the pilot's linked, active user account. The
   email on a pilot record is no longer used for them.
 - **Trusted devices.** After entering a code, a person can tick "Trust this
   device" to skip the code there for 30 days (Settings can change it, 0 turns
   it off). Sign out other devices, an admin's Sign out of all devices, and a
-  password change or reset all forget every trusted device.
+  password change or reset all forget every trusted device. Sign out other
+  devices also limits the browser it is chosen on to the normal 12 hours.
 - **Accounts not used for 90 days lock.** The count starts at the upgrade, so
   nobody is locked by it on the first day. A locked account is unlocked by a
   password reset (Forgot your password, or an admin's reset). The days are in
   Settings, General, **Sign-in Security**; 0 turns the lock off.
 - **Forgot your password.** The sign-in page links to it. A reset link goes
-  only to a confirmed address and works once, within 1 hour.
-- **Sign-in limits are kept in the database.** Five wrong passwords for one
-  account from one address refuse that address for 15 minutes. Ten wrong
-  passwords for an account from anywhere make its next sign-in need the code,
-  whatever its role; they never lock the owner out. An address with 15 wrong
+  only to a confirmed address and works once, within 1 hour. Asking again sends
+  another link that ends when the first does, so nobody can cancel a link by
+  asking for more. Links carry their code after "#", so it never reaches a
+  server or proxy log.
+- **Sign-in limits are kept in the database.** Five password attempts for one
+  account from one address, right or wrong, refuse that address for 15
+  minutes. Ten wrong passwords for an account from anywhere mark it: its next
+  sign-in needs the code, whatever its role or device, until a sign-in with a
+  code or a password reset; they never lock the owner out. An address with 15 wrong
   passwords in 15 minutes is blocked for 15 minutes, then 1 hour, then 24
   hours. Private and local addresses are never blocked; an admin can trust an
   office's public address and lift a block early under **Sign-in Security**.

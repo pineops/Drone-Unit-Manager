@@ -177,9 +177,9 @@ Going back to 3.7.2 also needs the 0019 steps below, after these.
 
 Migration 0020 adds the sign-in tables (`auth_throttle`, `ip_blocks`,
 `trusted_addresses`, `email_codes`, `trusted_devices`, `email_changes`,
-`password_resets`, `sign_in_links`, `rate_limits`), five columns on `users`
+`password_resets`, `sign_in_links`, `rate_limits`), six columns on `users`
 (`email_confirmed_at`, `last_sign_in_at`, `password_set_at`, `locked_at`,
-`lock_reason`) and `notification_preferences.email_override_confirmed_at`.
+`code_forced_at`, `lock_reason`) and `notification_preferences.email_override_confirmed_at`.
 An older image cannot undo it, so run the downgrade inside the new image:
 
 1. In the app, take a backup first (Settings, General, Backup & Restore,
@@ -193,7 +193,8 @@ An older image cannot undo it, so run the downgrade inside the new image:
 
 The downgrade loses: waiting codes, reset links and address confirmations,
 trusted devices, address blocks, trusted addresses, every "confirmed" mark on
-an email address, the last sign-in times and any dormant lock. Email
+an email address, the last sign-in times, any dormant lock and any account
+marked to need the code after many wrong passwords. Email
 addresses themselves stay. Address changes waiting for their link are lost;
 the account keeps its current address.
 

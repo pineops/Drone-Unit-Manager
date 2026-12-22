@@ -722,12 +722,14 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] Tick Trust this device for 30 days and verify; sign out and in again on that browser with no code
 - [ ] Close the browser fully and reopen; the trusted browser is still signed in
 - [ ] In another browser choose Sign out other devices; the trusted browser needs a code at its next sign-in
+- [ ] Trust a browser again and choose Sign out other devices in that same browser; it stays signed in now, but closing it fully and reopening asks for a sign-in, and it is signed out within 12 hours
 - [ ] Trust again, then as the admin choose Sign out of all devices for that user; the next sign-in needs a code
 - [ ] Set Trust a device for (days) to 0; the box no longer appears on the code step
 
 ### 46.4 Wrong passwords and address blocks
-- [ ] From the phone network, five wrong passwords for the pilot; the sixth try, even with the right password, says how long to wait. From the office network the pilot signs in at once
+- [ ] From the phone network, five password attempts for the pilot (wrong ones); the sixth try, even with the right password, says how long to wait. From the office network the pilot signs in at once
 - [ ] Ten wrong passwords for the viewer spread over two networks, then the right one on a trusted device; it still asks for a code
+- [ ] Repeat the ten wrong passwords, wait 16 minutes, then the right one on a trusted device; it still asks for a code. After entering it, the next sign-in on that device needs none
 - [ ] Fifteen wrong passwords from the phone network within 15 minutes (any usernames); further sign-ins from it are refused for 15 minutes, and the Audit Log shows the block by System
 - [ ] Sign-in Security lists the block; choose Lift and sign in from the phone network at once; the Audit Log shows the lift
 - [ ] Trust the phone network's address under Trusted addresses; fifteen more wrong passwords from it start no block. Remove it again
@@ -737,15 +739,20 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] On the sign-in page choose Forgot your password?, enter the pilot's username; the answer is the same as for a made-up username
 - [ ] The reset email arrives with a link that works once, within 1 hour; the address bar no longer shows the token after it opens
 - [ ] Setting the new password signs the pilot out in every browser and forgets trusted devices; the new password works
-- [ ] Ask twice; only the newest link works
+- [ ] Ask twice; both links arrive, either works once, and both end 1 hour after the first was sent. After one is used, the other is refused
+- [ ] The link opens with the token after "#"; the server's log (`docker logs`) shows the page request without the token
 - [ ] A user whose address is not confirmed gets no email
 
 ### 46.6 Email address changes
-- [ ] The pilot changes their email under My Profile; the new address gets a confirmation link, the old one a notice, and the profile shows the address it is waiting for
+- [ ] The pilot types a new email under My Profile; a Current password box appears. Saving with a wrong password is refused in words and sends nothing
+- [ ] With the right password, the new address gets a confirmation link, the old one a notice, and the profile shows the address it is waiting for
 - [ ] Until the link is opened, codes still go to the old address; opening it (Confirm This Address) switches it and signs out the pilot's other browsers
 - [ ] As the admin, change the email of a user with a confirmed address; the Users list shows "Waiting for" and nothing changes until the link is opened
 - [ ] As the admin, fix the email of a user whose address was never confirmed; it changes at once
-- [ ] As the supervisor, set Send to another address under Email Digest; that address gets a confirmation link, and the digest goes there only after it is opened
+- [ ] As the admin, open Edit user for a user whose address is not confirmed and choose Send a confirmation link; opening it confirms the address and signs no device out
+- [ ] Add User refuses to create a user without an email address; the setup wizard's Continue stays greyed out until Email Address is filled
+- [ ] As the supervisor, set Send to another address under Email Digest; that address gets a confirmation link, the card shows the server's message and "Waiting for confirmation", and the digest goes there only after it is opened
+- [ ] Choose Save Preferences again before opening it; a new link goes out. After it is opened, the card says Confirmed and saving sends nothing
 - [ ] A pilot whose account address is not confirmed gets no requirement emails and no digest until it is
 
 ### 46.7 Dormant lock
