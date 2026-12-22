@@ -1,5 +1,6 @@
-import { existsSync, rmSync, mkdirSync } from 'node:fs'
+import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
@@ -12,6 +13,43 @@ const dataDir = path.join(here, '.e2e-data')
 // Fresh empty DB every run.
 if (existsSync(dataDir)) rmSync(dataDir, { recursive: true, force: true })
 mkdirSync(dataDir, { recursive: true })
+
+// A mail sink: a minimal SMTP server on localhost that writes each message to
+// .e2e-data/mail, where the specs read sign-in codes and links
+// (helpers/mail.js). global-setup points the app's mail settings at it.
+const SMTP_PORT = 2525
+const mailDir = path.join(dataDir, 'mail')
+mkdirSync(mailDir, { recursive: true })
+let mailCount = 0
+const sink = net.createServer((socket) => {
+  let buffer = ''
+  let inData = false
+  socket.write('220 localhost e2e mail sink\r\n')
+  socket.on('data', (chunk) => {
+    buffer += chunk.toString('utf8')
+    for (;;) {
+      if (inData) {
+        const end = buffer.indexOf('\r\n.\r\n')
+        if (end < 0) return
+        mailCount += 1
+        writeFileSync(path.join(mailDir, `${String(mailCount).padStart(5, '0')}.eml`), buffer.slice(0, end))
+        buffer = buffer.slice(end + 5)
+        inData = false
+        socket.write('250 OK\r\n')
+        continue
+      }
+      const line = buffer.indexOf('\r\n')
+      if (line < 0) return
+      const command = buffer.slice(0, line).toUpperCase()
+      buffer = buffer.slice(line + 2)
+      if (command.startsWith('DATA')) { inData = true; socket.write('354 End with <CRLF>.<CRLF>\r\n') }
+      else if (command.startsWith('QUIT')) { socket.end('221 Bye\r\n'); return }
+      else socket.write('250 OK\r\n')
+    }
+  })
+  socket.on('error', () => {})
+})
+sink.listen(SMTP_PORT, '127.0.0.1')
 
 // Resolve a Python that has the backend deps (uvicorn, fastapi, ...).
 const candidates = [
@@ -36,6 +74,6 @@ const proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], 
   },
   stdio: 'inherit',
 })
-proc.on('exit', (code) => process.exit(code ?? 0))
+proc.on('exit', (code) => { sink.close(); process.exit(code ?? 0) })
 process.on('SIGTERM', () => proc.kill('SIGTERM'))
 process.on('SIGINT', () => proc.kill('SIGINT'))

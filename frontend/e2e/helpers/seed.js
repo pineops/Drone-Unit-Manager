@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { mailCount, waitForCode } from './mail.js'
 
 const API = 'http://localhost:8000/api'
 // What start-backend.mjs sets PUBLIC_ORIGIN to. A change made with the session
@@ -7,6 +8,8 @@ const API = 'http://localhost:8000/api'
 const APP_ORIGIN = 'http://localhost:5173'
 // The session cookie's name on a plain-http origin.
 const SESSION_COOKIE = 'dum_session'
+// The cookie that ties an emailed code to the browser that entered the password.
+const SIGN_IN_COOKIE = 'dum_signin'
 
 // Prefer getAdminToken() over apiLogin() in specs: the suite shares a per-IP
 // 5-logins/60s rate limit; only global-setup and auth.spec should spend real logins.
@@ -37,10 +40,31 @@ export function getPilotToken() {
   return tokenFromState('pilot')
 }
 
+/** Every e2e account's address: the mail sink takes any. */
+export function e2eEmail(username) {
+  return `${username}@example.com`
+}
+
+/** The cookie a response set, by name. */
+function cookieFromResponse(res, name) {
+  const header = res.headersArray().find(h => h.name.toLowerCase() === 'set-cookie' && h.value.startsWith(`${name}=`))
+  return header ? header.value.split(';')[0].slice(name.length + 1) : null
+}
+
+/** Sign in over the API as the sign-in page does: the password, then the
+ *  emailed code read from the mail sink. Returns the session cookie value. */
 export async function apiLogin(request, username, password) {
+  const before = mailCount(e2eEmail(username))
   const res = await request.post(`${API}/auth/login`, { data: { username, password } })
   if (!res.ok()) throw new Error(`login failed: ${res.status()} ${await res.text()}`)
-  return sessionFromResponse(res)
+  if ((await res.json()).status !== 'code_sent') return sessionFromResponse(res)
+  const code = await waitForCode(e2eEmail(username), before)
+  const challenge = cookieFromResponse(res, SIGN_IN_COOKIE)
+  const done = await request.post(`${API}/auth/login/code`, {
+    headers: { Cookie: `${SIGN_IN_COOKIE}=${challenge}` }, data: { code },
+  })
+  if (!done.ok()) throw new Error(`sign-in code failed: ${done.status()} ${await done.text()}`)
+  return sessionFromResponse(done)
 }
 
 /** Calls the API as the session `token` names, from the app's own origin. */
@@ -64,7 +88,9 @@ async function created(res, label) {
 
 // POST /api/auth/users (admin only). role one of viewer|pilot|supervisor|admin.
 export async function createUser(request, token, fields) {
-  return created(await api(request, token).post('/auth/users', fields), 'createUser')
+  // Every login needs an address for its sign-in code.
+  const data = { email: e2eEmail(fields.username), ...fields }
+  return created(await api(request, token).post('/auth/users', data), 'createUser')
 }
 
 // POST /api/vehicles (supervisor+). Required: serial_number, manufacturer, model.
