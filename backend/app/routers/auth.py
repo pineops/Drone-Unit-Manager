@@ -243,7 +243,7 @@ _warned_untrusted_proxy = False
 
 
 @lru_cache(maxsize=4)
-def _trusted_networks(spec: str) -> tuple:
+def trusted_networks(spec: str) -> tuple:
     """Parse the comma-separated TRUSTED_PROXIES CIDR list (cached per value).
 
     A malformed entry is skipped with a warning rather than raised, so a typo in
@@ -266,7 +266,7 @@ def _is_trusted_proxy(host: str) -> bool:
         addr = ip_address(host)
     except ValueError:
         return False
-    return any(addr in net for net in _trusted_networks(settings.TRUSTED_PROXIES))
+    return any(addr in net for net in trusted_networks(settings.TRUSTED_PROXIES))
 
 
 def _client_ip(request) -> str:

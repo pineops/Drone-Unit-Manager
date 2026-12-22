@@ -163,7 +163,7 @@ def test_trusted_proxy_reads_x_forwarded_for_from_the_right(monkeypatch):
 def test_malformed_trusted_proxy_entry_is_skipped_not_fatal():
     """A typo in TRUSTED_PROXIES must not break every login; the bad entry is
     ignored and the valid ones still apply."""
-    nets = auth_router._trusted_networks("10.0.0.0/8, not-a-network ,192.168.0.0/16")
+    nets = auth_router.trusted_networks("10.0.0.0/8, not-a-network ,192.168.0.0/16")
     assert [str(n) for n in nets] == ["10.0.0.0/8", "192.168.0.0/16"]
 
 

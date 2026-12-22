@@ -136,7 +136,7 @@ def check_trusted_proxies() -> None:
     """Warn when TRUSTED_PROXIES lets more than Caddy vouch for the client
     address: a range holding Docker's default bridge gateway, or a wide private
     range. Sign-in limits and the audit log key on that address."""
-    for net in auth._trusted_networks(settings.TRUSTED_PROXIES):
+    for net in auth.trusted_networks(settings.TRUSTED_PROXIES):
         if DOCKER_BRIDGE_GATEWAY in net:
             logger.warning(
                 "TRUSTED_PROXIES includes %s, which holds Docker's default bridge gateway %s: other "
