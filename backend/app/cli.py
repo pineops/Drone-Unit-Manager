@@ -17,12 +17,21 @@ throwaway container on the same data folder (docker run --rm --env-file ...
 docs/upgrading.md), then start the app with SECRETS_KEY set to the new key.
 Safe to run again: values already under the new key are left as they are. If
 any value opens with neither key, nothing is saved and its setting is named.
+
+    python -m app.cli backup [--recipient <age public key>] > backup.tar.age
+
+writes to standard output an age-encrypted tar of both databases (copied
+online, so the app keeps running) and the upload folder, the layout of a
+restore snapshot. It is encrypted to the backup public key set in Settings,
+or to the one given; with neither it writes nothing and fails.
+scripts/backup.sh runs it with docker compose exec.
 """
 
 import argparse
 import base64
 import binascii
 import os
+import sqlite3
 import sys
 
 from app import database
@@ -81,17 +90,56 @@ def rotate_secrets_key() -> int:
     return 0
 
 
+def write_backup(out, recipient: str) -> None:
+    """Write the encrypted backup to ``out``, a real file or pipe."""
+    from app.services import age_crypto, restore_snapshot
+    with age_crypto.encrypting_to(recipient, out) as encrypted:
+        restore_snapshot.write_data_tar(encrypted, str(settings.DATA_DIR))
+
+
+def backup(recipient: str) -> int:
+    from app.services import age_crypto, backup_jobs
+    if not recipient:
+        db = database.SessionLocal()
+        try:
+            recipient = backup_jobs.get_backup_public_key(db)
+        finally:
+            db.close()
+    if not recipient:
+        print("backup: no backup public key is set, so nothing was written. Set one in Settings, General, "
+              "Backup & Restore, or give one with --recipient.", file=sys.stderr)
+        return 1
+    if not age_crypto.valid_recipient(recipient):
+        print("backup: the backup public key is not an age public key (age1...), so nothing was written.",
+              file=sys.stderr)
+        return 1
+    if sys.stdout.isatty():
+        print("backup: the backup is binary; send it to a file (> backup.tar.age).", file=sys.stderr)
+        return 1
+    sys.stdout.flush()
+    try:
+        write_backup(sys.stdout.buffer, recipient)
+    except (age_crypto.AgeError, OSError, sqlite3.Error) as e:
+        print(f"backup: the backup failed: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     signin = commands.add_parser("admin-signin", help="Print a one-time sign-in link for an administrator.")
     signin.add_argument("username")
     commands.add_parser("rotate-secrets-key", help="Move secret settings from SECRETS_KEY_OLD to SECRETS_KEY.")
+    take = commands.add_parser("backup", help="Write an encrypted backup of the databases and uploads to stdout.")
+    take.add_argument("--recipient", default="", help="The age public key to encrypt to (default: the one in Settings).")
     args = parser.parse_args(argv)
     if args.command == "admin-signin":
         return admin_signin(args.username)
     if args.command == "rotate-secrets-key":
         return rotate_secrets_key()
+    if args.command == "backup":
+        return backup(args.recipient)
     return 2  # pragma: no cover - argparse refuses unknown commands first
 
 
