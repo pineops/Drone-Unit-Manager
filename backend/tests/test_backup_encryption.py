@@ -345,3 +345,31 @@ def test_restore_without_age_changes_nothing(client, db, admin_headers, age_keys
     assert resp.status_code == 500
     assert "cannot be opened on this server" in resp.json()["detail"]
     assert _pilots(db) == ["Later"]
+
+
+def test_age_reads_the_public_key_from_a_pipe_not_its_command_line(monkeypatch, age_keys, tmp_path):
+    """The public key reaches age as data (a recipients file on a pipe), so no
+    value from Settings or the command line is ever an argument of age. Both
+    ways of encrypting still produce a file the secret key opens."""
+    public, secret = age_keys
+    real_popen = age_crypto.subprocess.Popen
+    commands = []
+
+    def recording_popen(args, **kwargs):
+        commands.append(list(args))
+        return real_popen(args, **kwargs)
+
+    monkeypatch.setattr(age_crypto.subprocess, "Popen", recording_popen)
+
+    streamed = b"".join(age_crypto.encrypt_stream(iter([b"streamed"]), public))
+    with open(tmp_path / "out.age", "wb") as out:
+        with age_crypto.encrypting_to(public, out) as encrypted:
+            encrypted.write(b"to a file")
+
+    assert decrypt(streamed, secret) == b"streamed"
+    assert decrypt((tmp_path / "out.age").read_bytes(), secret) == b"to a file"
+    assert len(commands) == 2
+    for command in commands:
+        assert public not in command
+        assert "--recipient" not in command
+        assert "--recipients-file" in command

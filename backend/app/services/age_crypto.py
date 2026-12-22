@@ -3,8 +3,10 @@ command, which the image installs.
 
 Backups are encrypted to an age public key set in Settings. The server never
 holds the matching secret key: a restore is given it with the file, and it is
-handed to age through a pipe, so it never touches the disk or a log. The
-archive streams through age, so memory stays flat however large it is.
+handed to age through a pipe, so it never touches the disk or a log. The public
+key goes to age through a pipe too, as a recipients file, so no value from
+Settings or a command line is ever one of age's arguments. The archive streams
+through age, so memory stays flat however large it is.
 """
 
 import os
@@ -58,18 +60,36 @@ def is_age_file(head: bytes) -> bool:
     return head.startswith(AGE_HEADER)
 
 
-def _encrypt_command(recipient: str) -> list[str]:
+@contextmanager
+def _encrypt_command(recipient: str) -> Iterator[tuple[list[str], int]]:
+    """The age command that encrypts to recipient, and the pipe it reads
+    recipient from (its recipients file). Start age inside the block, passing
+    the pipe (pass_fds); the parent's end is closed on leaving it."""
     if not valid_recipient(recipient):
         raise AgeError("The backup public key is not an age public key.")
-    return [age_command(), "--encrypt", "--recipient", recipient]
+    age = age_command()
+    read_end, write_end = os.pipe()
+    try:
+        # A key is under 100 bytes, far below a pipe's buffer, so this cannot block.
+        os.write(write_end, recipient.encode("ascii") + b"\n")
+    except BaseException:
+        os.close(read_end)
+        raise
+    finally:
+        os.close(write_end)
+    try:
+        yield [age, "--encrypt", "--recipients-file", f"/dev/fd/{read_end}"], read_end
+    finally:
+        os.close(read_end)
 
 
 @contextmanager
 def encrypting_to(recipient: str, out):
     """Yield a writable stream; what is written lands in ``out`` (a real file)
     encrypted to recipient. Raises AgeError if age fails."""
-    proc = subprocess.Popen(_encrypt_command(recipient), stdin=subprocess.PIPE, stdout=out,
-                            stderr=subprocess.DEVNULL)
+    with _encrypt_command(recipient) as (command, recipients_fd):
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out,
+                                stderr=subprocess.DEVNULL, pass_fds=(recipients_fd,))
     try:
         yield proc.stdin
         proc.stdin.close()
@@ -89,9 +109,9 @@ def encrypt_stream(chunks: Iterable[bytes], recipient: str) -> Iterator[bytes]:
     the source is closed; if the source fails, the stream ends with an error
     rather than as if it were complete.
     """
-    command = _encrypt_command(recipient)
-    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
+    with _encrypt_command(recipient) as (command, recipients_fd):
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, pass_fds=(recipients_fd,))
     failure: list[Exception] = []
 
     def feed():
