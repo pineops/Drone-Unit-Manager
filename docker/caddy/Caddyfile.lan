@@ -2,14 +2,16 @@
 # Proxies in front of Caddy (a tunnel or a cloud load balancer) whose word on the visitor's address is believed:
 # CADDY_TRUSTED_PROXIES in .env, ranges separated by spaces, or private_ranges (docs/self-hosting.md). Unset: no one,
 # and the address that connected to Caddy is the visitor's. From a trusted proxy the visitor's address is
-# CF-Connecting-IP, else X-Forwarded-For read from the right past the trusted proxies.
+# X-Forwarded-For read from the right past the trusted proxies. CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For
+# (Cloudflare mode) reads CF-Connecting-IP first: set it only when CADDY_TRUSTED_PROXIES lists nothing but a cloudflared
+# connector or Cloudflare's published ranges, since any other proxy passes on a CF-Connecting-IP the visitor made up.
 {
 	# Nothing uses Caddy's admin API (a changed file is read on restart), so it is not served at all.
 	admin off
 	servers {
 		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
 		trusted_proxies_strict
-		client_ip_headers CF-Connecting-IP X-Forwarded-For
+		client_ip_headers {$CADDY_CLIENT_IP_HEADERS:X-Forwarded-For}
 	}
 }
 
@@ -52,8 +54,8 @@
 			keepalive 4s
 		}
 		# The one client address the app believes (it trusts forwarding headers only from Caddy's edge network): the
-		# visitor's, as settled above. A CF-Connecting-IP or X-Real-IP the visitor sent is removed, since the app would
-		# otherwise read it first.
+		# visitor's, as settled above. CF-Connecting-IP and X-Real-IP are always removed, in Cloudflare mode too (the
+		# address it held is already in X-Forwarded-For), since the app would otherwise read CF-Connecting-IP first.
 		header_up X-Forwarded-For {client_ip}
 		header_up -CF-Connecting-IP
 		header_up -X-Real-IP

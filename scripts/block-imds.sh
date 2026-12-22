@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Copied and adapted from scripts/block-imds.sh in pineops/signal90 at commit a4c206d.
-# Keeps the containers on the edge network (Caddy, the one facing the internet, and the app) away from a cloud
-# instance's metadata address (169.254.169.254), where the server's cloud role and its credentials live. Drone Unit
-# Manager uses no cloud role, so nothing it needs is blocked. Adds one firewall rule in Docker's DOCKER-USER chain that
-# drops traffic from the edge subnet to that address. Run it as root on a cloud machine, once after install, and again
-# after a reboot if your firewall tool clears Docker's rules. Running it twice adds one rule.
+# Keeps Caddy (the container facing the internet) and the app away from a cloud instance's metadata address
+# (169.254.169.254), where the server's cloud role and its credentials live. Both are on the edge network and on no
+# other, so all their traffic leaves from the edge subnet. A container added to another network would not be covered.
+# Drone Unit Manager uses no cloud role, so nothing it needs is blocked. Adds one firewall rule in Docker's
+# DOCKER-USER chain that drops traffic from the edge subnet to that address. Run it as root on a cloud machine, once
+# after install, and again after a reboot if your firewall tool clears Docker's rules. Running it twice adds one rule.
 #
 #   scripts/block-imds.sh [--install <folder>]
 #

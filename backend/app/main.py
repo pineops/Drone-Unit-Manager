@@ -132,20 +132,31 @@ DOCKER_BRIDGE_GATEWAY = ip_address((172 << 24) | (17 << 16) | 1)  # 172.17.0.1
 _NARROWEST_WIDE_PREFIX = {4: 24, 6: 64}
 
 
+# An IPv4 network this size or smaller has no gateway address to warn about.
+_NO_GATEWAY_PREFIX = 31
+
+
 def check_trusted_proxies() -> None:
     """Warn when TRUSTED_PROXIES lets more than Caddy vouch for the client
-    address: a range holding Docker's default bridge gateway, or a wide private
-    range. Sign-in limits and the audit log key on that address."""
+    address: a range holding Docker's default bridge gateway, a wide private
+    range, or a private IPv4 range holding its own gateway (its first address,
+    which the host and published ports connect from on a Docker network).
+    Sign-in limits and the audit log key on that address."""
     for net in auth.trusted_networks(settings.TRUSTED_PROXIES):
         if DOCKER_BRIDGE_GATEWAY in net:
             logger.warning(
                 "TRUSTED_PROXIES includes %s, which holds Docker's default bridge gateway %s: other "
                 "containers and the host can set the client address. Set TRUSTED_PROXIES to Caddy's "
-                "edge network (EDGE_SUBNET).", net, DOCKER_BRIDGE_GATEWAY)
+                "address alone (CADDY_IP).", net, DOCKER_BRIDGE_GATEWAY)
         elif net.is_private and net.prefixlen < _NARROWEST_WIDE_PREFIX[net.version]:
             logger.warning(
                 "TRUSTED_PROXIES includes %s, a wide private range: any machine or container in it can "
-                "set the client address. Set TRUSTED_PROXIES to Caddy's edge network (EDGE_SUBNET).", net)
+                "set the client address. Set TRUSTED_PROXIES to Caddy's address alone (CADDY_IP).", net)
+        elif net.version == 4 and net.is_private and net.prefixlen < _NO_GATEWAY_PREFIX:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, which holds its gateway %s: on a Docker network the host "
+                "and anything reaching a published port connect from it and can set the client address. "
+                "Set TRUSTED_PROXIES to Caddy's address alone (CADDY_IP).", net, net.network_address + 1)
 
 
 @asynccontextmanager
