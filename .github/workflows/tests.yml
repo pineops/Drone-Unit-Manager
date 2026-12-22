@@ -185,7 +185,8 @@ jobs:
             awk '/^diff --/ { h = 0; next } /^@@+ / { match($0, /^@+/); n = RLENGTH - 1; h = 1; next } h && index(substr($0, 1, n), "+") { print substr($0, n + 1) }'
           }
           # Each commit's own additions, every merge the branch brings against its first parent, and the net change
-          # against the base. On a new branch with no base, the root commit's own files count too.
+          # against the base. On a push with no previous commit, the base is the root commit, whose own files are not
+          # rescanned.
           added=$({
             git log -p -U0 --cc --format= "$base..HEAD"
             git rev-list --merges "$base..HEAD" | while IFS= read -r merge; do git diff -U0 "$merge^1" "$merge"; done
