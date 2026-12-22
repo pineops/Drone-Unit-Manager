@@ -791,6 +791,35 @@ describe('SettingsPage settings fixes', () => {
       expect(bodies[1].email).toBe('new@example.test')
     })
 
+    it('signs another user out of all devices after a confirmation', async () => {
+      let ended = null
+      mockMount()
+      server.use(
+        http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+        http.post('/api/auth/users/:id/end-sessions', ({ params }) => {
+          ended = params.id
+          return HttpResponse.json({ ok: true, sessions_ended: 2 })
+        }),
+      )
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Jamie Pilot')
+      await user.click(within(dialog).getByRole('button', { name: 'Sign out of all devices' }))
+      const confirm = await screen.findByRole('dialog', { name: 'Sign out of all devices' })
+      expect(ended).toBeNull()
+      await user.click(within(confirm).getByRole('button', { name: 'Sign out of all devices' }))
+
+      await waitFor(() => expect(ended).toBe('2'))
+      expect(await screen.findByText('Jamie Pilot was signed out of 2 devices')).toBeInTheDocument()
+    })
+
+    it('does not offer an admin to sign themselves out from the user list', async () => {
+      mockMount()
+      server.use(http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })))
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Admin User')
+      expect(within(dialog).queryByRole('button', { name: 'Sign out of all devices' })).toBeNull()
+    })
+
     // F-12: a blank display name was saved and showed as nothing.
     it('refuses a blank display name without saving', async () => {
       let patched = false
@@ -852,7 +881,7 @@ describe('SettingsPage settings fixes', () => {
           http.get('/api/auth/me', () => HttpResponse.json(withPermissions({ id: 9, username: 'u', role }))),
           http.post('/api/auth/change-password', async ({ request }) => {
             body = await request.json()
-            return HttpResponse.json({ message: 'Password changed', token: 'fresh-token' })
+            return HttpResponse.json({ ok: true, message: 'Password changed' })
           }),
         )
         const { user } = renderWithProviders(<SettingsPage />, { role })
@@ -863,7 +892,9 @@ describe('SettingsPage settings fixes', () => {
         await user.click(screen.getByRole('button', { name: 'Change Password' }))
 
         await waitFor(() => expect(body).toEqual({ current_password: 'OldPassword123', new_password: 'NewPassword1234' }))
-        expect(localStorage.getItem('token')).toBe('fresh-token')
+        // The server sets a new session cookie; nothing is stored in the page.
+        expect(await screen.findByText('Password changed. Other signed-in devices were signed out.')).toBeInTheDocument()
+        expect(localStorage.getItem('token')).toBeNull()
       })
     }
 
@@ -876,6 +907,39 @@ describe('SettingsPage settings fixes', () => {
       await screen.findByText('Jamie Pilot')
       expect(screen.queryByRole('heading', { name: 'Change Password' })).toBeNull()
     })
+  })
+})
+
+describe('Email Readiness', () => {
+  it('lists active users with no email address to an admin', async () => {
+    mockMount({
+      users: () => HttpResponse.json([
+        { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true, email: 'admin@example.test' },
+        { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true, email: null },
+        { id: 3, username: 'gone', display_name: 'Former Pilot', role: 'pilot', is_active: false, email: null },
+      ]),
+    })
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const card = (await screen.findByRole('heading', { name: 'Email Readiness' })).closest('section')
+    expect(await within(card).findByText('1 active user has no email address.', { exact: false })).toBeInTheDocument()
+    expect(within(card).getByText('Jamie Pilot (jpilot)')).toBeInTheDocument()
+    expect(within(card).queryByText(/Former Pilot/)).toBeNull()
+    expect(within(card).queryByText(/Admin User/)).toBeNull()
+  })
+
+  it('says when every active user has an email address', async () => {
+    mockMount({ users: () => HttpResponse.json([
+      { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true, email: 'admin@example.test' },
+    ]) })
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    expect(await screen.findByText('Every active user has an email address.')).toBeInTheDocument()
+  })
+
+  it('is not shown to a supervisor', async () => {
+    mockMount()
+    renderWithProviders(<SettingsPage />, { role: 'supervisor' })
+    await screen.findByRole('heading', { name: 'Email Digest' })
+    expect(screen.queryByRole('heading', { name: 'Email Readiness' })).toBeNull()
   })
 })
 
