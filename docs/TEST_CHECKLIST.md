@@ -361,6 +361,15 @@ Setup: create one login each for Supervisor, Pilot and Viewer (for example `<sup
 | 40. Interface Changes in 3.7.0 | | |
 | 41. Staging Fixes in 3.7.1 | | |
 | 42. Health Check in 3.7.2 | | |
+| 43. Security Redesign Phase 1: Housekeeping and Privacy | | |
+| 44. Security Redesign Phase 2: Input and Resource Limits | | |
+| 45. Security Redesign Phase 3: Sessions, Cross-Site Protection and File Serving | | |
+| 46. Security Redesign Phase 4: Sign-in Codes, Limits, Password Reset and the Dormant Lock | | |
+| 47. Security Redesign Phase 5: Secrets, Mail TLS, Encrypted Backups and the Append-only Audit Log | | |
+| 48. Security Redesign Phase 6: API Tokens, Legal Hold Release, Outside Services and Flight Soft Delete | | |
+| 49. Security Redesign Phase 7: Caddy, Deployment and Update Scripts | | |
+| 50. Security Redesign Audit Fixes | | |
+| 51. Release 4.0.0: Upgrade and Rollback | | |
 
 ---
 
@@ -986,3 +995,20 @@ On the Compose staging VM, with made-up data only.
 - [ ] With a held photo whose flight, links and telemetry are all unchanged since the backup: `scripts/restore.sh` restores without asking for the flag
 - [ ] Data folder files (`drone_unit_manager.db*`, `telemetry.db*`) are owned by the data folder's owner after a refused restore
 - [ ] With the scripts from this release but an older image (`docker compose` pointing at a 3.7.x tag), `scripts/restore.sh` stops before the app stops and says "Nothing was changed: pull the matching image first"; the app keeps running
+
+---
+
+## 51. Release 4.0.0: Upgrade and Rollback
+
+Setup: a staging copy of production data on 3.7.2 (Unraid layout, published port), the 4.0.0 image, and a computer with `age` installed. Staging uses its own `SECRETS_KEY`, never production's.
+
+### 51.1 Upgrade in the documented order
+- [ ] Follow `docs/upgrading.md`, "4.0.0: what changes on upgrade", "Before you upgrade", steps 1 to 6 in order, then "4.0.0: moving behind Caddy" for Unraid. Each step can be done as written, with nothing missing or out of order
+- [ ] With auto-update on and the two variables not yet set, the container stops at 4.0.0 and starts once `PUBLIC_ORIGIN` and `SECRETS_KEY` are added, with the data unchanged
+- [ ] Settings, General shows the admin "Drone Unit Manager 4.0.0" at the bottom; the supervisor sees no version line
+
+### 51.2 Roll back to 3.7.2
+- [ ] Follow `ROLLBACK.md`, "Roll production back to 3.7.2 (from 4.0.0)", step by step, including the single-container layout. Each downgrade reports the revision named in its section
+- [ ] 3.7.2 starts on the same data, everyone signs in with their password, and Settings, General shows "Drone Unit Manager 3.7.2"
+- [ ] A `.zip.age` backup decrypted with the `age -d` command in the 0021 section restores in 3.7.2, the way 3.7.2 restores a plain `.zip`
+- [ ] Switching back to 4.0.0 applies the migrations on start and the app works again

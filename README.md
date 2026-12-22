@@ -203,7 +203,7 @@ On first launch with an empty database, the application displays a setup wizard.
 
 No default credentials exist. The first account created becomes the admin.
 
-Alternatively, restore from a backup ZIP on the setup screen using the install token printed to the container logs at first boot.
+Alternatively, restore an encrypted backup (`.zip.age`) on the setup screen, with its age secret key and the install token printed to the container logs at first boot (see "Backup and Restore" below).
 
 ### Recommended Getting Started Workflow
 
