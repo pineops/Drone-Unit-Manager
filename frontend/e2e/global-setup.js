@@ -33,7 +33,7 @@ export default async function globalSetup() {
   const page = await (await browser.newContext()).newPage()
   await page.goto(APP)
 
-  // Step 1: Organization. "Continue" enables only once "Your Name" is filled.
+  // Step 1: Organization. "Continue" enables once "Your Name" and "Email Address" are filled.
   await page.getByLabel('Your Name').fill(ADMIN.display)
   await page.getByLabel('Organization Name').fill(ADMIN.org)
   await page.getByLabel('Email Address').fill(e2eEmail(ADMIN.username))

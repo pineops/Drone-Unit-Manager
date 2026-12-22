@@ -50,6 +50,14 @@ const sink = net.createServer((socket) => {
   socket.on('error', () => {})
 })
 sink.listen(SMTP_PORT, '127.0.0.1')
+// Without the sink no sign-in code arrives, so a port already in use ends the
+// run here, with the reason, rather than as timeouts in every spec.
+let proc = null
+sink.on('error', (err) => {
+  console.error(`e2e mail sink: ${err.message}`)
+  proc?.kill('SIGTERM')
+  process.exit(1)
+})
 
 // Resolve a Python that has the backend deps (uvicorn, fastapi, ...).
 const candidates = [
@@ -60,7 +68,7 @@ const candidates = [
 ]
 const python = candidates.find(existsSync) || 'python' // CI: uv pip install --system
 
-const proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], {
+proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], {
   cwd: backendDir,
   env: {
     ...process.env,
@@ -77,3 +85,5 @@ const proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], 
 proc.on('exit', (code) => { sink.close(); process.exit(code ?? 0) })
 process.on('SIGTERM', () => proc.kill('SIGTERM'))
 process.on('SIGINT', () => proc.kill('SIGINT'))
+// Never leave the backend running after this script ends.
+process.on('exit', () => { if (proc.exitCode === null) proc.kill('SIGTERM') })
