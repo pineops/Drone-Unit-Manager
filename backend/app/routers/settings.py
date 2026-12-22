@@ -21,6 +21,7 @@ from app.models.setting import Setting
 from app.responses import responses
 from app.schemas.user import Layout
 from app.services.age_crypto import valid_recipient
+from app.services import outside_services
 from app.services.secrets import SecretUnreadable, decrypt, is_encrypted, stored_value
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -45,6 +46,7 @@ ALLOWED_SETTING_KEYS = {
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
     "sign_in_code_pilot", "sign_in_code_viewer", "trusted_device_days", "dormant_lock_days",
+    *outside_services.SWITCH_KEYS,
 }
 
 # Minutes of no input before a browser locks. One value for every role.
@@ -85,6 +87,8 @@ PUBLIC_KEYS = {
     "idle_lock_minutes",
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
+    # Every page that would reach an outside service reads its switch.
+    *outside_services.SWITCH_KEYS,
 }
 
 
@@ -108,6 +112,7 @@ def _check_idle_lock(key: str, value: str) -> None:
 # Settings stored as the text "true" or "false".
 BOOLEAN_KEYS = {
     "sidebar_show_groups", "requirements_emails_enabled", "sign_in_code_pilot", "sign_in_code_viewer",
+    *outside_services.SWITCH_KEYS,
 }
 
 

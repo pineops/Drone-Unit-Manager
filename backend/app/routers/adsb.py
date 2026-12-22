@@ -15,7 +15,8 @@ from typing import Annotated, Optional
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from app.deps import CurrentUser
+from app.deps import CurrentUser, DBSession
+from app.services import outside_services
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ def get_nearby_aircraft(
 
     _user: CurrentUser,
 
+    db: DBSession,
+
     lat: Annotated[float, Query(ge=-90, le=90, description="Latitude")],
 
     lon: Annotated[float, Query(ge=-180, le=180, description="Longitude")],
@@ -63,9 +66,14 @@ def get_nearby_aircraft(
         radius_nm: Search radius in nautical miles (5-250).
 
     Returns:
-        Dict with aircraft list and metadata (count, cache_age).
+        Dict with aircraft list and metadata (count, cache_age). With ADS-B off in
+        Settings, an empty list with ``off`` set, and nothing is sent.
     """
     global _cache
+
+    if not outside_services.enabled(db, outside_services.ADSB):
+        return {"aircraft": [], "count": 0, "cached": False, "off": True,
+                "error": outside_services.OFF_MESSAGES[outside_services.ADSB]}
 
     cache_key = f"{lat:.2f},{lon:.2f},{radius_nm}"
     now = time.time()

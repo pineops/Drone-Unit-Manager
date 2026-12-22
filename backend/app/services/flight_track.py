@@ -22,6 +22,7 @@ from app.models.flight import Flight
 from app.models.setting import Setting
 from app.models.telemetry import TelemetryPoint
 from app.services.audit_capture import machine_run
+from app.services import outside_services
 from app.services.sync_lock import restore_active
 
 logger = logging.getLogger(__name__)
@@ -305,7 +306,8 @@ def _candidates(db: Session):
 
 def _fill_all(db: Session, batch_size: int) -> dict:
     total = _candidates(db).count()
-    stats = {"checked": 0, "filled": 0, "geocoded": 0, "failures_in_row": 0, "interrupted": False}
+    stats = {"checked": 0, "filled": 0, "geocoded": 0, "failures_in_row": 0, "interrupted": False,
+             "lookups_off": not outside_services.enabled(db, outside_services.ADDRESS_LOOKUP)}
     cursor = None
     while True:
         if restore_active.is_set():
@@ -322,7 +324,8 @@ def _fill_all(db: Session, batch_size: int) -> dict:
         with database.TelemetrySessionLocal() as tdb:
             stats["filled"] += sum(fill_track_fields(f, tdb) for f in batch)
         db.commit()
-        _geocode_landings(batch, stats)
+        if not stats["lookups_off"]:
+            _geocode_landings(batch, stats)
         db.commit()
         stats["checked"] += len(batch)
         logger.info("Track fill: %d of %d flights checked, %d filled, %d addresses found",
@@ -346,7 +349,10 @@ def fill_missing(batch_size: int = BATCH_SIZE) -> dict | None:
         with database.SessionLocal() as db:
             with machine_run(db, "track_fill", "flight"):
                 stats = _fill_all(db, batch_size)
-                finished = stats["failures_in_row"] < GEOCODE_FAILURE_LIMIT and not stats["interrupted"]
+                # With address lookup off the pass skipped every address, so it
+                # does not count as finished.
+                finished = (stats["failures_in_row"] < GEOCODE_FAILURE_LIMIT and not stats["interrupted"]
+                            and not stats["lookups_off"])
                 if finished and not backfill_done(db):
                     db.add(Setting(key=BACKFILL_DONE_KEY, value=datetime.now(timezone.utc).isoformat()))
             db.commit()
