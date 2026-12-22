@@ -177,4 +177,32 @@ describe('WeatherPage', () => {
     expect(geocoded).toBe(false)
     expect(requested.at(-1)).toBe('38.473400,-99.186600')
   })
+
+  it('says which weather sources are off instead of showing an error', async () => {
+    mockMount({ briefing: () => HttpResponse.json({
+      ...BRIEFING, metar: null, off: { aviation: true, forecast: false },
+      advisory: { status: 'go', reasons: ['Aviation weather is off in Settings: ceiling and visibility not checked'] },
+    }) })
+    renderWithProviders(<WeatherPage />, { role: 'admin' })
+    expect(await screen.findByRole('note')).toHaveTextContent('Aviation weather is turned off in Settings.')
+    expect(screen.getByRole('note')).not.toHaveTextContent('Forecast weather')
+  })
+
+  it('takes coordinates only, and sends no address, while address lookup is off', async () => {
+    let geocoded = false
+    mockBriefingRecorder([
+      http.get('/api/settings/outside_address_lookup', () =>
+        HttpResponse.json({ key: 'outside_address_lookup', value: 'false' })),
+      http.get('/api/geocode', () => { geocoded = true; return HttpResponse.json({}) }),
+      http.get('/api/geocode/reverse', () => { geocoded = true; return HttpResponse.json({}) }),
+    ])
+    const { user } = renderWithProviders(<WeatherPage />, { role: 'admin' })
+    const input = await screen.findByLabelText('Coordinates')
+    expect(input).toHaveAccessibleDescription(/Address lookup is turned off in Settings/)
+
+    await user.type(input, 'Anytown USA 00000')
+    await user.click(screen.getByRole('button', { name: /Check Weather/ }))
+    await user.click(screen.getByRole('button', { name: 'Pick map point' }))
+    expect(geocoded).toBe(false)
+  })
 })

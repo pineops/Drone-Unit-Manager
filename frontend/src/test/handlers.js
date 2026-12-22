@@ -32,6 +32,9 @@ export const handlers = [
     HttpResponse.json({ key: 'default_dashboard_layout', value: '' })),
   http.get('/api/settings/default_analytics_layout', () =>
     HttpResponse.json({ key: 'default_analytics_layout', value: '' })),
+  // Every outside service switch is on unless a test turns one off.
+  ...['outside_address_lookup', 'outside_map_tiles', 'outside_aviation_weather', 'outside_forecast_weather', 'outside_adsb']
+    .map(key => http.get(`/api/settings/${key}`, () => HttpResponse.json({ key, value: '' }))),
   // The Audit Log user filter's choices.
   http.get('/api/audit/users', () => HttpResponse.json([])),
   // Settings > General shows every user's digest preferences card.

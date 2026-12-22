@@ -5,8 +5,9 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
 import { STATUS_COLORS, statusOptions } from '@/lib/constants'
 import { ArrowLeft, Warehouse, Edit, MapPin } from 'lucide-react'
-import { MapContainer, TileLayer, Marker } from 'react-leaflet'
+import { MapContainer, Marker } from 'react-leaflet'
 import L from 'leaflet'
+import { MapTiles } from '@/components/MapTiles'
 import DocumentUpload from '@/components/DocumentUpload'
 import MaintenanceHistoryCard from '@/components/MaintenanceHistoryCard'
 import EditActions from '@/components/EditActions'
@@ -179,10 +180,7 @@ export default function DockDetailPage() {
           </div>
           <div className="relative z-0" style={{ height: 300 }}>
             <MapContainer center={[Number(dock.lat), Number(dock.lon)]} zoom={15} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
+              <MapTiles />
               <Marker position={[Number(dock.lat), Number(dock.lon)]} />
             </MapContainer>
           </div>

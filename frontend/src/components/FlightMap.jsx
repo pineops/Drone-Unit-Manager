@@ -2,9 +2,10 @@
  * Leaflet map components for flight path visualization, location picking, and flight location overview.
  * Uses OpenStreetMap tiles and react-leaflet for rendering.
  */
-import { MapContainer, TileLayer, Polyline, Marker, Popup, useMap } from 'react-leaflet'
+import { MapContainer, Polyline, Marker, Popup, useMap } from 'react-leaflet'
 import { Link } from 'react-router-dom'
 import L from 'leaflet'
+import { MapTiles } from '@/components/MapTiles'
 import { useEffect } from 'react'
 // Bundle the marker images with the app (via Vite) instead of loading them
 // from unpkg.com, so pins still render offline or behind a firewall.
@@ -120,10 +121,7 @@ export function FlightPathMap({ telemetry = [], takeoffLat, takeoffLon, landingL
   return (
     <div style={{ height }} className="rounded-xl overflow-hidden border border-border relative z-0">
       <MapContainer center={center} zoom={15} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <MapTiles />
         {path.length > 1 && (
           <Polyline positions={path} pathOptions={{ color: '#818cf8', weight: 3, opacity: 0.8 }} />
         )}
@@ -157,10 +155,7 @@ export function LocationPickerMap({ lat, lon, onSelect, height = '400px' }) {
   return (
     <div style={{ height }} className="rounded-xl overflow-hidden border border-border relative z-0">
       <MapContainer center={center} zoom={12} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
-        <TileLayer
-          attribution='&copy; OpenStreetMap'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <MapTiles attribution="&copy; OpenStreetMap" />
         {lat != null && lon != null && (
           <Marker position={[lat, lon]}>
             <Popup>Selected: {lat.toFixed(5)}, {lon.toFixed(5)}</Popup>
@@ -188,10 +183,7 @@ export function FlightLocationsMap({ flights = [], height = '400px' }) {
   return (
     <div style={{ height }} className="rounded-xl overflow-hidden border border-border relative z-0">
       <MapContainer center={center} zoom={10} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
-        <TileLayer
-          attribution='&copy; OpenStreetMap'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <MapTiles attribution="&copy; OpenStreetMap" />
         {markers.map(f => (
           <Marker key={f.id} position={[f.takeoff_lat, f.takeoff_lon]}>
             <Popup>
