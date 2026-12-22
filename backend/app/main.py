@@ -8,6 +8,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 from pathlib import Path
 from uuid import uuid4
 
@@ -122,6 +123,31 @@ def check_secrets_key() -> None:
         raise RuntimeError(str(e)) from None
 
 
+# Docker's default bridge gateway. Connections from the host, and from other
+# containers through a published port, can arrive from it, so trusting it lets
+# them set the client address.
+DOCKER_BRIDGE_GATEWAY = ip_address((172 << 24) | (17 << 16) | 1)  # 172.17.0.1
+# A private range wider than this (IPv4 /24, IPv6 /64) is more than Caddy's
+# own edge network needs.
+_NARROWEST_WIDE_PREFIX = {4: 24, 6: 64}
+
+
+def check_trusted_proxies() -> None:
+    """Warn when TRUSTED_PROXIES lets more than Caddy vouch for the client
+    address: a range holding Docker's default bridge gateway, or a wide private
+    range. Sign-in limits and the audit log key on that address."""
+    for net in auth._trusted_networks(settings.TRUSTED_PROXIES):
+        if DOCKER_BRIDGE_GATEWAY in net:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, which holds Docker's default bridge gateway %s: other "
+                "containers and the host can set the client address. Set TRUSTED_PROXIES to Caddy's "
+                "edge network (EDGE_SUBNET).", net, DOCKER_BRIDGE_GATEWAY)
+        elif net.is_private and net.prefixlen < _NARROWEST_WIDE_PREFIX[net.version]:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, a wide private range: any machine or container in it can "
+                "set the client address. Set TRUSTED_PROXIES to Caddy's edge network (EDGE_SUBNET).", net)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
@@ -129,6 +155,7 @@ async def lifespan(app: FastAPI):
     enable_decompression_bomb_errors()
     check_public_origin()
     check_secrets_key()
+    check_trusted_proxies()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
