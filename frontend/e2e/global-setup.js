@@ -52,17 +52,22 @@ export default async function globalSetup() {
 
   // Landed authenticated on the dashboard: the sidebar nav is present.
   await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
+
+  // 2) The server, and the page's idle lock, end a session after the idle
+  //    limit without use. The saved sign-ins must outlast a long serial run, so
+  //    set the longest limit over the API, then reload so the page reads it and
+  //    the saved state carries it.
+  const reqCtx = await playwrightRequest.newContext()
+  const adminToken = await apiLogin(reqCtx, ADMIN.username, ADMIN.password)
+  const idle = await api(reqCtx, adminToken).put('/settings', { key: 'idle_lock_minutes', value: '720' })
+  if (!idle.ok()) throw new Error(`idle limit: ${idle.status()} ${await idle.text()}`)
+  await page.reload()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
+  await page.waitForFunction(() => localStorage.getItem('idleLockMinutes') === '720', null, { timeout: 15_000 })
   await page.context().storageState({ path: 'e2e/.auth/admin.json' })
   await page.close()
 
-  // 2) Seed a pilot-role login + a small deterministic baseline via the API.
-  const reqCtx = await playwrightRequest.newContext()
-  const adminToken = await apiLogin(reqCtx, ADMIN.username, ADMIN.password)
-
-  // The server ends a session after the idle limit without a request. The
-  // saved sign-ins must outlast a long serial run, so use the longest limit.
-  const idle = await api(reqCtx, adminToken).put('/settings', { key: 'idle_lock_minutes', value: '720' })
-  if (!idle.ok()) throw new Error(`idle limit: ${idle.status()} ${await idle.text()}`)
+  // 3) Seed a pilot-role login + a small deterministic baseline via the API.
 
   await createUser(reqCtx, adminToken, {
     username: PILOT.username, password: PILOT.password, role: 'pilot', display_name: 'E2E Pilot',
@@ -94,7 +99,7 @@ export default async function globalSetup() {
     status: 'complete', issue_date: '2020-01-01', expiration_date: '2022-01-01',
   })
 
-  // 3) Save the pilot storageState by logging in through the real UI.
+  // 4) Save the pilot storageState by logging in through the real UI.
   const pilotPage = await (await browser.newContext()).newPage()
   await pilotPage.goto(`${APP}/login`)
   await pilotPage.getByLabel('Username').fill(PILOT.username)
