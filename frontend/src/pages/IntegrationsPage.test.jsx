@@ -425,4 +425,25 @@ describe('IntegrationsPage', () => {
     expect(sent[0].find(i => i.key === 'smtp_password')?.value).toBe('new-pass')
     expect(sent[1].some(i => i.key === 'smtp_password')).toBe(false)
   })
+
+  it('keeps a password typed while the save is still running', async () => {
+    mockMount()
+    let release
+    const answered = new Promise(resolve => { release = resolve })
+    server.use(http.put('/api/settings/bulk', async () => {
+      await answered
+      return HttpResponse.json({ ok: true })
+    }))
+    const { user } = renderWithProviders(<IntegrationsPage />, { role: 'admin' })
+    await user.click(await screen.findByText('Email (SMTP)'))
+    const password = await screen.findByLabelText('Password')
+    await user.type(password, 'first-pass')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.clear(password)
+    await user.type(password, 'second-pass')
+    release()
+
+    expect(await screen.findByText('SMTP settings saved')).toBeInTheDocument()
+    expect(password).toHaveValue('second-pass')
+  })
 })

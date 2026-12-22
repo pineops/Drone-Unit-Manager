@@ -505,6 +505,7 @@ function SmtpCard({ settings }) {
   const serverChanged = form.smtp_host !== savedServer.smtp_host || form.smtp_username !== savedServer.smtp_username
 
   const handleSave = async () => {
+    const sentPassword = form.smtp_password
     try {
       const items = Object.entries(form)
         .filter(([k, v]) => !(k === 'smtp_password' && v === ''))
@@ -515,7 +516,8 @@ function SmtpCard({ settings }) {
       setSavedServer({ smtp_host: form.smtp_host, smtp_username: form.smtp_username })
       // Sent once. Left in the box, it would go again with a later change of
       // server and keep the old password for the new one.
-      setForm(prev => ({ ...prev, smtp_password: '' }))
+      // A password typed while the save ran was not sent: it stays.
+      setForm(prev => (prev.smtp_password === sentPassword ? { ...prev, smtp_password: '' } : prev))
       toast.success('SMTP settings saved')
     } catch (err) {
       toast.error(err.message)
