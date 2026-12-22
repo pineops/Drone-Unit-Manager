@@ -1,0 +1,21 @@
+fastapi==0.141.1
+# Pinned explicitly so the security floor is visible: pip-audit reports
+# advisories against every starlette below 1.3.1.
+starlette==1.6.0
+uvicorn[standard]==0.34.0
+sqlalchemy==2.0.36
+alembic==1.14.1
+pydantic==2.10.4
+pydantic-settings==2.7.1
+python-multipart==0.0.32
+bcrypt==4.2.1
+pyjwt==2.14.0
+httpx==0.28.1
+apscheduler==3.10.4
+aiofiles==24.1.0
+pillow==13.0.0
+openpyxl==3.1.5
+matplotlib==3.9.3
+reportlab==4.2.5
+# civil twilight for night requirements
+astral==3.2

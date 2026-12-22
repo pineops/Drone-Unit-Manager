@@ -1,0 +1,1136 @@
+"""Full backup export and import for Drone Unit Manager.
+
+Export creates a ZIP with manifest, JSON database dump, and uploaded files.
+A backup holds everything, with no encryption: password hashes, API tokens and
+secret settings included, so a restored install signs in as before. Import onto
+a fresh install takes the install token; onto a live install it takes an admin
+and a typed confirmation.
+"""
+
+import io
+import json
+import logging
+import os
+import queue
+import secrets
+import tempfile
+import threading
+import zipfile
+from datetime import date, datetime, time, timezone
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
+from sqlalchemy import func, inspect as sa_inspect, text
+from sqlalchemy.orm import Session
+from sqlalchemy.types import Date, DateTime, Time
+
+from app.config import settings as app_settings
+from app.constants import APP_VERSION
+from app import database
+
+
+def _telemetry_session():
+    """The telemetry sessionmaker, resolved when called.
+
+    Imported by name it binds at import time, which the test suite's
+    per-test engines cannot rebind -- so the telemetry half of a backup
+    could not be exercised by a test at all.
+    """
+    return database.TelemetrySessionLocal()
+from app.deps import DBSession, AdminUser
+from app.services import permissions
+from app.services.audit_capture import ACTOR_KEY, set_actor
+from app.services.sync_lock import restoring, sync_guard_http
+from app.models.user import User
+from app.models.pilot import Pilot
+from app.models.vehicle import Vehicle
+from app.models.flight import Flight, FlightPurpose
+from app.models.battery import Battery
+from app.models.battery_reading import BatteryReading
+from app.models.controller import Controller
+from app.models.other_equipment import OtherEquipment
+from app.models.api_token import ApiToken
+from app.models.role_permission import RolePermission
+from app.models.sensor import SensorPackage
+from app.models.attachment import Attachment
+from app.models.dock import Dock
+from app.models.certification import CertificationType, PilotCertification, PilotEquipmentQual
+from app.models.maintenance import MaintenanceRecord
+from app.models.maintenance_schedule import MaintenanceSchedule
+from app.models.document import Document
+from app.models.media import MediaFile
+from app.models.alert import Alert
+from app.models.report import SavedReport
+from app.models.setting import Setting
+from app.models.mission_log import MissionLog
+from app.models.mission_log_pilot import MissionLogPilot
+from app.models.training_log import TrainingLog
+from app.models.training_log_pilot import TrainingLogPilot
+from app.models.vehicle_registration import VehicleRegistration
+from app.models.operating_authority import OperatingAuthority
+from app.models.photo import Photo, PhotoPilot, PhotoFlight, PhotoIncident
+from app.models.calendar_event import CalendarEvent
+from app.models.folder import Folder
+from app.models.audit_log import AuditLog
+from app.models.incident import Incident
+from app.models.flight_approval import FlightPlan
+from app.models.flight_requirement import (
+    FlightRequirement, FlightRequirementExcusal, FlightRequirementLapse, FlightRequirementModel,
+    FlightRequirementNotice, FlightRequirementPilot, FlightRequirementPurpose, FlightRequirementResult,
+    FlightRequirementTemplate,
+)
+from app.models.equipment_checkout import EquipmentCheckout
+from app.models.checklist import ChecklistTemplate, ChecklistCompletion
+from app.models.component import Component
+from app.models.notification_preference import NotificationPreference
+from app.models.notification_log import NotificationLog
+from app.models.telemetry import TelemetryPoint
+from app.responses import responses
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/backup", tags=["backup"])
+
+# Component filenames inside a DUM backup ZIP.
+MANIFEST_FILE = "manifest.json"
+DATABASE_FILE = "database.json"
+TELEMETRY_FILE = "telemetry.json"
+
+# Per-entry decompressed size cap for extracted uploads. Guards against a
+# zip-bomb entry whose declared (and actual) uncompressed size is huge.
+MAX_UPLOAD_ENTRY_BYTES = 200 * 1024 * 1024  # 200 MB
+
+# Tables in FK-dependency order (parents before children)
+EXPORT_ORDER = [
+    # Tier 1: No foreign keys
+    ("settings", Setting),
+    ("folders", Folder),
+    ("flight_purposes", FlightPurpose),
+    ("certification_types", CertificationType),
+    ("operating_authorities", OperatingAuthority),
+    ("role_permissions", RolePermission),
+    # Tier 2: Base entities
+    ("pilots", Pilot),
+    ("users", User),
+    ("flight_requirements", FlightRequirement),
+    ("flight_requirement_templates", FlightRequirementTemplate),
+    ("flight_requirement_models", FlightRequirementModel),
+    ("flight_requirement_purposes", FlightRequirementPurpose),
+    ("flight_requirement_pilots", FlightRequirementPilot),
+    ("flight_requirement_results", FlightRequirementResult),
+    ("flight_requirement_notices", FlightRequirementNotice),
+    ("flight_requirement_lapses", FlightRequirementLapse),
+    ("flight_requirement_excusals", FlightRequirementExcusal),
+    ("vehicles", Vehicle),
+    ("batteries", Battery),
+    ("controllers", Controller),
+    ("sensor_packages", SensorPackage),
+    ("attachments", Attachment),
+    ("docks", Dock),
+    ("other_equipment", OtherEquipment),
+    # Tier 3: FK to base entities
+    ("api_tokens", ApiToken),
+    ("pilot_certifications", PilotCertification),
+    ("pilot_equipment_quals", PilotEquipmentQual),
+    ("vehicle_registrations", VehicleRegistration),
+    ("components", Component),
+    # Tier 4: FK to pilots/vehicles
+    ("flights", Flight),
+    ("flight_plans", FlightPlan),
+    ("mission_logs", MissionLog),
+    ("training_logs", TrainingLog),
+    ("calendar_events", CalendarEvent),
+    # Tier 5: FK to flights/logs
+    ("checklist_templates", ChecklistTemplate),
+    ("checklist_completions", ChecklistCompletion),
+    ("documents", Document),
+    ("photos", Photo),
+    ("photo_pilots", PhotoPilot),
+    ("media_files", MediaFile),
+    # Tier 6: FK to entities/flights
+    ("maintenance_records", MaintenanceRecord),
+    ("maintenance_schedules", MaintenanceSchedule),
+    ("incidents", Incident),
+    ("alerts", Alert),
+    ("equipment_checkouts", EquipmentCheckout),
+    ("photo_flights", PhotoFlight),
+    ("photo_incidents", PhotoIncident),
+    # Tier 7: FK to logs
+    ("mission_log_pilots", MissionLogPilot),
+    ("training_log_pilots", TrainingLogPilot),
+    # Tier 8: FK to users/batteries
+    ("notification_preferences", NotificationPreference),
+    ("notification_logs", NotificationLog),
+    ("audit_logs", AuditLog),
+    ("saved_reports", SavedReport),
+    ("battery_readings", BatteryReading),
+]
+
+
+def _serialize_database(db: Session) -> tuple[dict, dict]:
+    """Serialize every main table to ``{table_name: rows}``.
+
+    Nothing is redacted: user password hashes, API token rows and the secret
+    settings (SECRET_KEYS) are written as stored, so a restore brings back
+    working logins, tokens and integrations. Returns ``(database, row_counts)``.
+    """
+    database = {}
+    counts = {}
+    for table_name, model_class in EXPORT_ORDER:
+        rows = _serialize_table(db, model_class)
+        database[table_name] = rows
+        counts[table_name] = len(rows)
+        logger.info("  Exported %s: %d rows", table_name, len(rows))
+    return database, counts
+
+
+def build_backup_archive(db: Session, include_telemetry: bool = False) -> tuple[tempfile.SpooledTemporaryFile, dict]:
+    """Build a full backup ZIP into a SpooledTemporaryFile and return it
+    seeked to position 0, along with the manifest. Used by the scheduled
+    backup job; the download streams instead (stream_backup_archive).
+    """
+    spooled = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024)
+    manifest = write_backup_archive(db, spooled, include_telemetry)
+    spooled.seek(0)
+    return spooled, manifest
+
+
+def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> dict:
+    """Write a full backup ZIP to the file object ``out`` and return the manifest.
+
+    The ZIP contains manifest.json, database.json, optionally telemetry.json,
+    and every uploaded file under 'uploads/...'. ``out`` need not be seekable:
+    zipfile then writes each entry's sizes after its data, so the archive can
+    be sent while it is being built. This is the reusable core shared by the
+    download endpoint and the scheduled backup job.
+    """
+    database, table_counts = _serialize_database(db)
+    manifest = {
+        "app_version": APP_VERSION,
+        "export_date": datetime.now().isoformat(),
+        "include_telemetry": include_telemetry,
+        "tables": table_counts,
+    }
+
+    # Telemetry is counted here and streamed into the archive below. It is the
+    # one table big enough that holding it is the difference between a slow
+    # export and an unusable host.
+    telemetry_count = 0
+    if include_telemetry:
+        tel_db = _telemetry_session()
+        try:
+            telemetry_count = tel_db.query(func.count(TelemetryPoint.id)).scalar() or 0
+        finally:
+            tel_db.close()
+        manifest["tables"]["telemetry_points"] = telemetry_count
+
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(MANIFEST_FILE, json.dumps(manifest, cls=_BackupEncoder, indent=2))
+        zf.writestr(DATABASE_FILE, json.dumps(database, cls=_BackupEncoder))
+
+        if include_telemetry:
+            _write_telemetry(zf, telemetry_count)
+
+        # Add uploaded files
+        upload_dir = str(app_settings.UPLOAD_DIR)
+        if os.path.exists(upload_dir):
+            for dirpath, _, filenames in os.walk(upload_dir):
+                for fname in filenames:
+                    full_path = os.path.join(dirpath, fname)
+                    arc_name = "uploads/" + os.path.relpath(full_path, upload_dir).replace("\\", "/")
+                    zf.write(full_path, arc_name)
+
+    return manifest
+
+
+# Chunks held between the archive builder and the response. Bounded, so a slow
+# client slows the build instead of letting the archive pile up in memory.
+EXPORT_QUEUE_CHUNKS = 64
+
+
+class _ExportStopped(Exception):
+    """The download went away; the builder stops."""
+
+
+def _put_unless_stopped(q: queue.Queue, item, stopped: threading.Event) -> None:
+    while True:
+        if stopped.is_set():
+            raise _ExportStopped()
+        try:
+            q.put(item, timeout=0.5)
+            return
+        except queue.Full:
+            continue
+
+
+class _QueueWriter:
+    """Write end handed to zipfile: every write becomes a chunk on the queue.
+
+    It has no tell() or seek(), so zipfile treats it as a stream.
+    """
+
+    def __init__(self, q: queue.Queue, stopped: threading.Event):
+        self._q = q
+        self._stopped = stopped
+
+    def write(self, data) -> int:
+        if data:
+            _put_unless_stopped(self._q, bytes(data), self._stopped)
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+
+def stream_backup_archive(include_telemetry: bool = False):
+    """Yield a full backup ZIP chunk by chunk while it is being built.
+
+    The archive is written on a worker thread (with its own session) into a
+    bounded queue, and each chunk is yielded as soon as it exists, so the first
+    bytes reach the browser at once rather than after minutes of telemetry. If
+    the consumer stops early, the worker stops at its next write. A build error
+    is raised here, which cuts the download short rather than ending it as if
+    it were complete.
+    """
+    q: queue.Queue = queue.Queue(maxsize=EXPORT_QUEUE_CHUNKS)
+    stopped = threading.Event()
+    finished = object()
+
+    def build():
+        outcome = finished
+        db = database.SessionLocal()   # call-time resolution, see import_backup
+        try:
+            write_backup_archive(db, _QueueWriter(q, stopped), include_telemetry)
+            logger.info("Backup export complete")
+        except _ExportStopped:
+            logger.info("Backup export stopped: the download ended early")
+            return
+        except Exception as exc:
+            logger.exception("Backup export failed")
+            outcome = exc
+        finally:
+            db.close()
+        try:
+            _put_unless_stopped(q, outcome, stopped)
+        except _ExportStopped:
+            pass
+
+    threading.Thread(target=build, name="backup-export", daemon=True).start()
+    try:
+        while True:
+            item = q.get()
+            if item is finished:
+                return
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        stopped.set()
+
+
+class _BackupEncoder(json.JSONEncoder):
+    """JSON encoder that handles datetime, date and time objects."""
+
+    def default(self, obj):
+        if isinstance(obj, (datetime, date, time)):
+            return obj.isoformat()
+        return super().default(obj)
+
+
+def _get_columns(model_class):
+    """Get column attribute names for a model."""
+    return [c.key for c in sa_inspect(model_class).mapper.column_attrs]
+
+
+# Rows fetched per round trip while streaming. Large enough that the query is
+# not the bottleneck, small enough that a batch is nothing to hold.
+TELEMETRY_BATCH = 5000
+
+
+def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
+    """Write telemetry_points into the archive one row at a time.
+
+    This used to load every row into memory as ORM objects, convert them into a
+    list of dicts, and then build the whole JSON document as one string before
+    handing it to the zip -- three copies of the table at once. On an instance
+    with eight million points that is several gigabytes, and a container with no
+    memory limit takes the host down with it rather than just failing.
+
+    Streaming keeps it to one batch. The JSON array is assembled by hand because
+    json.dump would need the whole list.
+    """
+    columns = _get_columns(TelemetryPoint)
+    written = 0
+    tel_db = _telemetry_session()
+    try:
+        # force_zip64: writing to a stream means the size is not known when the
+        # entry header is written, and zipfile refuses anything past 2 GiB
+        # unless told in advance. A real instance passes that: the export this
+        # was found on holds 2.47 GB of telemetry. writestr did not need it
+        # because it had the finished bytes to measure.
+        with zf.open(TELEMETRY_FILE, "w", force_zip64=True) as handle:
+            handle.write(b"[")
+            query = tel_db.query(TelemetryPoint).execution_options(stream_results=True)
+            for row in query.yield_per(TELEMETRY_BATCH):
+                if written:
+                    handle.write(b",")
+                record = {col: getattr(row, col) for col in columns}
+                handle.write(json.dumps(record, cls=_BackupEncoder).encode("utf-8"))
+                written += 1
+                # Without this the session keeps every row it has seen, which is
+                # the leak this function exists to remove.
+                tel_db.expunge(row)
+            handle.write(b"]")
+    finally:
+        tel_db.close()
+    logger.info("  Exported telemetry_points: %d rows", written)
+    if written != expected:
+        logger.warning("telemetry row count changed during export: counted %d, wrote %d",
+                       expected, written)
+    return written
+
+
+def _serialize_table(db: Session, model_class) -> list[dict]:
+    """Serialize all rows of a table to a list of dicts."""
+    columns = _get_columns(model_class)
+    rows = db.query(model_class).all()
+    result = []
+    for row in rows:
+        row_dict = {}
+        for col in columns:
+            val = getattr(row, col)
+            if isinstance(val, (datetime, date, time)):
+                val = val.isoformat()
+            row_dict[col] = val
+        result.append(row_dict)
+    return result
+
+
+def _get_column_types(model_class) -> dict:
+    """Get a mapping of column name -> SQLAlchemy type for datetime parsing."""
+    mapper = sa_inspect(model_class)
+    types = {}
+    for col_attr in mapper.mapper.column_attrs:
+        col = col_attr.columns[0]
+        # Look through a TypeDecorator (UTCDateTime) to the type it stores as.
+        col_type = getattr(col.type, "impl", col.type)
+        if isinstance(col_type, DateTime):
+            types[col_attr.key] = "datetime"
+        elif isinstance(col_type, Date):
+            types[col_attr.key] = "date"
+        elif isinstance(col_type, Time):
+            types[col_attr.key] = "time"
+    return types
+
+
+# Columns renamed since older backups were written: table -> {old: new}.
+LEGACY_COLUMN_RENAMES = {
+    "batteries": {"purchase_date": "acquired_date"},
+}
+
+
+_PARSERS = {"datetime": datetime.fromisoformat, "date": date.fromisoformat, "time": time.fromisoformat}
+
+
+def _parse_row(row: dict, col_types: dict, renames: dict) -> dict:
+    """Parse one exported row for insert: apply any legacy column renames and
+    revive ISO datetime/date/time strings. A malformed temporal value falls back to
+    the raw string so one bad cell cannot abort a whole restore.
+
+    Takes col_types and renames precomputed so a streaming caller resolves them
+    once per table rather than per row.
+    """
+    if renames:
+        row = {renames.get(k, k): v for k, v in row.items()}
+    parsed = {}
+    for key, val in row.items():
+        kind = col_types.get(key)
+        if val is None or kind is None:
+            parsed[key] = val
+            continue
+        try:
+            parsed[key] = _PARSERS[kind](val)
+        except (ValueError, TypeError):
+            parsed[key] = val
+    return parsed
+
+
+def _parse_rows(rows: list[dict], model_class) -> list[dict]:
+    """Parse a batch of exported rows for model_class (see _parse_row)."""
+    col_types = _get_column_types(model_class)
+    renames = LEGACY_COLUMN_RENAMES.get(model_class.__tablename__, {})
+    return [_parse_row(row, col_types, renames) for row in rows]
+
+
+def _install_token_path() -> str:
+    """Filesystem path of the install token used to gate backup import on a
+    fresh install (when no admin user exists yet). Plain `.txt` extension so
+    operators can open it in Notepad / TextEdit / cat without ceremony."""
+    return os.path.join(str(app_settings.DATA_DIR), "install_token.txt")
+
+
+def _legacy_install_token_path() -> str:
+    """Pre-existing dot-prefixed name. Migrated to install_token.txt on init."""
+    return os.path.join(str(app_settings.DATA_DIR), ".install_token")
+
+
+def init_install_token() -> str | None:
+    """Generate or surface the install token whenever the install has no usable
+    login, logging it so an operator can read it from container logs.
+
+    "No usable login" covers a genuine fresh install (no users) and a database
+    restored from an older backup (users exist but every password hash is blank,
+    since backups once left them out, so nobody can sign in). Both need the
+    token: the first to import a backup, the second to reactivate an admin.
+    Returns None (and issues nothing) once a real login exists. Called at
+    startup and again after an import, since a restore of such a backup
+    re-opens the no-usable-login state."""
+    from app.routers.auth import _has_usable_login
+    db = database.SessionLocal()   # call-time resolution, see import_backup
+    try:
+        if _has_usable_login(db):
+            return None
+    finally:
+        db.close()
+
+    path = _install_token_path()
+    legacy = _legacy_install_token_path()
+
+    # Migrate the old hidden-dot file to install_token.txt so existing installs
+    # don't regenerate their token unexpectedly.
+    if os.path.exists(legacy) and not os.path.exists(path):
+        try:
+            os.rename(legacy, path)
+            logger.info("Migrated install token file: %s -> %s", legacy, path)
+        except OSError as exc:
+            logger.warning("Could not migrate legacy install token file: %s", exc)
+
+    if os.path.exists(path):
+        try:
+            with open(path) as f:
+                token = f.read().strip()
+            if token:
+                # Printed only when generated. Re-printing on every boot would
+                # leave a usable admin-creation secret scattered through log
+                # history; after the first boot the file is the place to read it.
+                logger.info("Install token still pending (no usable login yet). Read it from %s", path)
+                return token
+        except OSError:
+            pass
+
+    token = secrets.token_hex(32)
+    try:
+        with open(path, "w") as f:
+            f.write(token + "\n")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            # Some filesystems (mounted Windows volumes, certain NFS exports)
+            # ignore chmod. The file is still readable to whoever has shell.
+            pass
+    except OSError as e:
+        logger.warning("Could not write install token to %s: %s", path, e)
+        return token
+
+    banner = "=" * 72
+    logger.info("\n%s\nDrone Unit Manager — install token (fresh install):\n  %s\nFile: %s\nUse the X-Install-Token header (or paste into the setup screen) to\nimport a backup before the first admin user is created.\n%s",
+                banner, token, path, banner)
+    return token
+
+
+def verify_install_token(provided: str) -> bool:
+    """Constant-time check of a provided install token against the token file.
+
+    False when the file is missing, empty, or the value does not match, so the
+    caller can fail closed. Used to gate both backup import and, after a restore
+    that left no usable login, admin reactivation on the setup screen."""
+    provided = (provided or "").strip()
+    if not provided:
+        return False
+    path = _install_token_path()
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path) as f:
+            stored = f.read().strip()
+    except OSError:
+        return False
+    return bool(stored) and secrets.compare_digest(provided, stored)
+
+
+def retire_install_token() -> None:
+    """Delete the install token file if present (idempotent). Called once a
+    usable login exists, so the fresh-install/recovery back door is closed."""
+    path = _install_token_path()
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+            logger.info("Install token retired")
+    except OSError as exc:
+        logger.warning("Could not delete install token file: %s", exc)
+
+
+def _verify_admin_or_install_token(request: Request, db: Session) -> str:
+    """Authorize a backup import. Returns an audit-friendly principal string.
+
+    - If any user exists, require an Admin JWT (standard bearer auth).
+    - If no users exist (fresh install), require an X-Install-Token header
+      matching the token file generated at startup.
+    """
+    if db.query(User).count() > 0:
+        from app.routers.auth import user_from_login_token
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            raise HTTPException(401, "Admin authentication required to import a backup")
+        user = user_from_login_token(auth_header[len("Bearer "):], db)
+        if user.role != "admin":
+            raise HTTPException(403, "Backup import requires an admin account")
+        set_actor(db, user)
+        return f"admin:{user.username}"
+    # Fresh install path: install-token check
+    provided = request.headers.get("X-Install-Token", "").strip()
+    if not provided:
+        raise HTTPException(401, "Install token required. Check container logs for X-Install-Token.")
+    token_path = _install_token_path()
+    if not os.path.exists(token_path):
+        raise HTTPException(403, "No install token file on disk. Restart the container to regenerate.")
+    try:
+        with open(token_path) as f:
+            stored = f.read().strip()
+    except OSError as e:
+        raise HTTPException(500, f"Could not read install token: {e}")
+    if not secrets.compare_digest(provided, stored):
+        raise HTTPException(403, "Invalid install token")
+    return "install_token"
+
+
+def _safe_zip_member_path(upload_dir: str, relative: str) -> str:
+    """Compute and validate the destination path for a backup ZIP entry.
+    Raises ValueError on any traversal attempt (absolute paths, .., or
+    realpath landing outside upload_dir)."""
+    parts = relative.replace("\\", "/").split("/")
+    if os.path.isabs(relative) or any(p in ("..", "") for p in parts if p != parts[-1] or parts[-1] == ".."):
+        raise ValueError(f"unsafe path: {relative!r}")
+    dest = os.path.join(upload_dir, relative)
+    real_dest = os.path.realpath(dest)
+    real_root = os.path.realpath(upload_dir)
+    if real_dest != real_root and not real_dest.startswith(real_root + os.sep):
+        raise ValueError(f"escapes upload root: {relative!r}")
+    return dest
+
+
+def _restore_uploads(zf: zipfile.ZipFile, upload_dir: str) -> int:
+    """Make upload_dir match the backup: extract every 'uploads/...' entry in
+    the ZIP, then remove files under upload_dir that the backup does not name.
+    Rejects entries that try to escape upload_dir via absolute paths, '..'
+    segments, or symlinks. Runs inside _restore_archive, which import_backup
+    keeps off the event loop."""
+    files_restored = 0
+    files_rejected = 0
+    in_backup = set()
+    upload_prefix = "uploads/"
+    for name in zf.namelist():
+        if not name.startswith(upload_prefix) or name.endswith("/"):
+            continue
+        relative = name[len(upload_prefix):]
+        try:
+            dest = _safe_zip_member_path(upload_dir, relative)
+        except ValueError as exc:
+            logger.warning("Refused backup entry %s: %s", name, exc)
+            files_rejected += 1
+            continue
+        # Named by the backup, so kept on disk even if refused below.
+        in_backup.add(os.path.realpath(dest))
+        # Reject entries whose declared decompressed size exceeds the cap before
+        # reading them into memory (zip-bomb guard).
+        if zf.getinfo(name).file_size > MAX_UPLOAD_ENTRY_BYTES:
+            logger.warning("Refused backup entry %s: decompressed size exceeds cap", name)
+            files_rejected += 1
+            continue
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
+            f.write(zf.read(name))
+        files_restored += 1
+    if files_rejected:
+        logger.warning("Skipped %d unsafe backup entries", files_rejected)
+    _remove_uploads_not_in(upload_dir, in_backup)
+    return files_restored
+
+
+def _remove_uploads_not_in(upload_dir: str, keep: set[str]) -> None:
+    """Delete files under upload_dir whose real path is not in keep.
+
+    Runs after extraction, so a failed restore never loses a file first. Only
+    files are removed (a symlink is unlinked, never followed). Skipped entirely
+    when upload_dir holds the data folder, where the databases live.
+    """
+    real_root = os.path.realpath(upload_dir)
+    real_data = os.path.realpath(str(app_settings.DATA_DIR))
+    if real_data == real_root or real_data.startswith(real_root + os.sep):
+        logger.warning("Upload folder %s holds the data folder; stale uploads not removed", upload_dir)
+        return
+    removed = 0
+    for dirpath, _, filenames in os.walk(upload_dir):
+        for fname in filenames:
+            path = os.path.join(dirpath, fname)
+            if os.path.realpath(path) in keep:
+                continue
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError as exc:
+                logger.warning("Could not remove stale upload %s: %s", path, exc)
+    if removed:
+        logger.info("Removed %d uploads not in the backup", removed)
+
+
+@router.get("/export")
+def export_backup(
+    db: DBSession,
+    admin: AdminUser,
+    include_telemetry: bool = False,
+):
+    """Export a full backup as a ZIP file."""
+    from app.services.audit import log_action
+    logger.info("Backup export started by user %s (include_telemetry=%s)", admin.display_name, include_telemetry)
+    log_action(db, admin.id, admin.display_name, "export", "backup",
+               details=f"include_telemetry={include_telemetry}")
+    db.commit()
+
+    today = date.today().isoformat()
+    filename = f"drone_unit_manager_backup_{today}.zip"
+
+    # Streamed as it is built: headers and the first bytes go out at once.
+    return StreamingResponse(
+        stream_backup_archive(include_telemetry=include_telemetry),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/status")
+def backup_status(db: DBSession, admin: AdminUser):
+    """Return automated-backup configuration and the last run's outcome."""
+    from app.services.backup_jobs import (
+        backup_dir, get_backup_enabled, get_backup_hour, get_backup_retention,
+        BACKUP_FILE_GLOB,
+    )
+    from app.models.setting import Setting
+
+    last_at = db.query(Setting).filter(Setting.key == "last_backup_at").first()
+    last_result_row = db.query(Setting).filter(Setting.key == "last_backup_result").first()
+    last_result = None
+    if last_result_row and last_result_row.value:
+        try:
+            last_result = json.loads(last_result_row.value)
+        except (ValueError, TypeError):
+            last_result = last_result_row.value
+
+    directory = backup_dir()
+    count = 0
+    if os.path.isdir(directory):
+        import glob
+        count = len(glob.glob(os.path.join(directory, BACKUP_FILE_GLOB)))
+
+    return {
+        "enabled": get_backup_enabled(db),
+        "retention": get_backup_retention(db),
+        "hour": get_backup_hour(db),
+        "last_backup_at": last_at.value if last_at else None,
+        "last_backup_result": last_result,
+        "count": count,
+    }
+
+
+def _audit_key(row) -> tuple:
+    """Identity of an audit entry for spotting the same event twice."""
+    get = row.get if isinstance(row, dict) else lambda k: getattr(row, k)
+    created = get("created_at")
+    # Stored rows read back UTC-aware (UTCDateTime); rows parsed from a backup
+    # file are naive UTC. Compare them as the same moment.
+    if isinstance(created, datetime) and created.tzinfo is not None:
+        created = created.astimezone(timezone.utc).replace(tzinfo=None)
+    return (created, get("action"), get("entity_type"), get("entity_id"), get("user_name"))
+
+
+def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict]:
+    """Adjust one table's backup rows before they are inserted.
+
+    A restore brings back everything the backup holds, including password
+    hashes and API tokens (only an admin or the install-token holder can run
+    one, and either already controls the install). What it may not do is let a
+    session from before the restore act as someone else, or rewrite history:
+    - Each user gets a fresh random token version. Users are restored by id, so
+      a login token issued before the restore would otherwise sign in as
+      whoever holds that id in the restored data. Everyone signs in again.
+    - Role permissions pass the same checks as the write API: rows with an
+      unknown key, an invalid value, the admin role, a locked viewer cell, or a
+      change permission without its view key are dropped.
+    - Audit entries are appended, not substituted: they lose their ids, and any
+      entry this install already holds is skipped rather than duplicated.
+    """
+    if name == "users":
+        for r in rows:
+            r["token_version"] = secrets.randbelow(2**31 - 1) + 1
+    elif name == "role_permissions":
+        rows, dropped = permissions.restorable_overrides(rows)
+        if dropped:
+            logger.warning("Dropped %d invalid role permission rows from the backup", dropped)
+    elif name == "audit_logs":
+        cols = (AuditLog.created_at, AuditLog.action, AuditLog.entity_type,
+                AuditLog.entity_id, AuditLog.user_name)
+        existing = {_audit_key(a) for a in db.query(*cols).all()}
+        rows = [r for r in rows if _audit_key(r) not in existing]
+        for r in rows:
+            r.pop("id", None)
+            # Every column the current schema has, so a backup from before
+            # user_username existed inserts like any other; and marked, so the
+            # audit page can tell these entries from ones made here.
+            r.setdefault("user_username", None)
+            r["imported"] = True
+    return rows
+
+
+CONFIRM_HOLDS_TEXT = "RESTORE HELD ITEMS"
+# Typed by the operator to restore onto an install that people can sign in to.
+CONFIRM_RESTORE_TEXT = "REPLACE ALL DATA"
+
+# Held tables: the fields that, if the backup disagrees with the live row,
+# mean the restore changes the held item.
+HELD_TABLES = (
+    ("photo", "photos", Photo, ("filename", "sha256", "legal_hold", "deleted_at"),
+     ("title", "original_filename", "file_size")),
+    ("document", "documents", Document, ("filename", "file_path", "sha256", "legal_hold", "deleted_at"),
+     ("title", "file_size_bytes")),
+)
+# The last element of each entry is descriptive metadata. A backup that does not
+# carry such a key at all (an older schema) is not flagged for it, or every old
+# restore would prompt; a backup that carries the key must match. The first
+# group fails safe: a missing key counts as a difference.
+
+
+def _held_items_affected(db: Session, db_tables: dict) -> list[dict]:
+    """Held photos and documents the restore would remove or change.
+
+    A held item the backup carries unchanged (same fields, same digest) is not
+    affected. Computed before anything is deleted.
+    """
+    affected = []
+    for kind, table, model, fields, meta_fields in HELD_TABLES:
+        held = db.query(model).filter(model.legal_hold.is_(True)).all()
+        if not held:
+            continue
+        in_backup = {r.get("id"): r for r in _parse_rows(db_tables.get(table, []), model)}
+        for item in held:
+            row = in_backup.get(item.id)
+            if row is None or any(_comparable(row.get(f)) != _comparable(getattr(item, f)) for f in fields) \
+                    or any(f in row and _comparable(row[f]) != _comparable(getattr(item, f)) for f in meta_fields):
+                affected.append({"type": kind, "id": item.id,
+                                 "title": getattr(item, "title", None) or item.filename})
+    return affected
+
+
+def _comparable(value):
+    """A datetime as naive UTC (a naive one is taken as UTC); other values as is.
+
+    Applied to both the live value and the backup's, whichever offset form
+    either carries.
+    """
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+# How a restore's summary entry reads until the steps after the main tables finish.
+RESTORE_STEPS_PENDING = "telemetry=pending, files=pending"
+
+
+def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
+                         principal: str = "system",
+                         backup_date: str = "unknown") -> tuple[int, int, int, AuditLog]:
+    """Replace the main-DB tables from the backup, in one atomic transaction.
+
+    A restore makes the database match the backup, so each table is wiped and
+    reloaded rather than appended to (appending would collide on the backup's
+    explicit ids). The exception is in _prepare_restore_rows: the audit trail
+    is appended to.
+
+    PRAGMA defer_foreign_keys holds every FK check until COMMIT
+    and, unlike PRAGMA foreign_keys, is honored inside a transaction -- so the
+    wipe-and-reload is all-or-nothing, needs no per-row ordering, and never
+    leaves a pooled connection with enforcement disabled (the pragma clears
+    itself at commit/rollback). Returns (tables_imported, rows_imported,
+    audit_rows_imported, summary_entry).
+    """
+    db.execute(text("PRAGMA defer_foreign_keys=ON"))
+    tables_imported = 0
+    rows_imported = 0
+    audit_imported = 0
+    username = (db.info.get(ACTOR_KEY) or {}).get("username")
+    try:
+        # This install's audit trail survives the restore. Its entries are
+        # detached from user ids the restore is about to replace; each keeps the
+        # user's name, so who did what is still recorded.
+        db.execute(AuditLog.__table__.update().values(user_id=None))
+        # Clear children-first, reload parents-first. Ordering is not required
+        # for correctness here (checks are deferred to commit), only tidy.
+        for name, model in reversed(EXPORT_ORDER):
+            if name != "audit_logs":
+                db.execute(model.__table__.delete())
+        for name, model in EXPORT_ORDER:
+            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model))
+            if not rows:
+                continue
+            db.execute(model.__table__.insert(), rows)
+            tables_imported += 1
+            rows_imported += len(rows)
+            if name == "audit_logs":
+                audit_imported = len(rows)
+            logger.info("  Imported %s: %d rows", name, len(rows))
+        # One entry per held item the restore removed or changed, in the same
+        # transaction: the restore and its record stand or fall together.
+        if held_items:
+            now = datetime.now(timezone.utc)
+            db.execute(AuditLog.__table__.insert(), [
+                {"user_name": principal, "user_username": username,
+                 "action": "restore_held_item", "entity_type": h["type"],
+                 "entity_id": h["id"], "entity_name": h["title"], "created_at": now,
+                 "details": "Held item removed or changed by a backup restore", "imported": False}
+                for h in held_items
+            ])
+        # In the same transaction too, so the data cannot change without it.
+        summary = AuditLog(
+            user_name=principal, user_username=username, action="import", entity_type="backup",
+            details=(f"backup_date={backup_date}, audit_rows={audit_imported}, tables={tables_imported}, "
+                     f"rows={rows_imported}, {RESTORE_STEPS_PENDING}"))
+        db.add(summary)
+        db.commit()  # FK consistency is verified here
+    except Exception:
+        db.rollback()
+        raise
+    return tables_imported, rows_imported, audit_imported, summary
+
+
+def _stream_json_array(stream, read_size: int = 1 << 20):
+    """Yield each top-level element of a JSON array from a binary stream without
+    holding the whole array in memory.
+
+    The backup writes telemetry.json as one large array (see _write_telemetry),
+    the one table big enough that loading it whole is the OOM risk this avoids
+    on restore -- the mirror of the streaming export. Assumes a well-formed
+    array of objects; tolerant of surrounding whitespace.
+    """
+    decoder = json.JSONDecoder()
+    buf = ""
+    eof = False
+
+    def fill():
+        nonlocal buf, eof
+        chunk = stream.read(read_size)
+        buf += chunk.decode("utf-8") if chunk else ""
+        eof = eof or not chunk
+
+    # Consume up to and including the opening '['.
+    while "[" not in buf and not eof:
+        fill()
+    _, _, buf = buf.partition("[")
+
+    while True:
+        buf = buf.lstrip().lstrip(",").lstrip()
+        # End of array, or an empty buffer at end of stream: nothing left.
+        if buf.startswith("]") or (not buf and eof):
+            return
+        try:
+            # Also the path for an empty-but-not-yet-EOF buffer: raw_decode("")
+            # raises, and we top up below rather than special-casing it.
+            obj, end = decoder.raw_decode(buf)
+        except json.JSONDecodeError:
+            if eof:
+                raise
+            fill()
+            continue
+        yield obj
+        buf = buf[end:]
+
+
+def _restore_telemetry(zf: zipfile.ZipFile) -> tuple[bool, int]:
+    """Replace telemetry_points from the backup, streamed in chunks.
+
+    telemetry.json is read one record at a time and inserted in batches so a
+    multi-GB table never lands in memory at once. Existing telemetry is cleared
+    first (replace semantics, matching the main restore). Raises on failure
+    rather than swallowing it -- a telemetry restore that half-completes while
+    the response says "ok" would silently misreport the flights it belongs to.
+    Returns (imported, count).
+    """
+    if TELEMETRY_FILE not in zf.namelist():
+        return False, 0
+    col_types = _get_column_types(TelemetryPoint)
+    renames = LEGACY_COLUMN_RENAMES.get(TelemetryPoint.__tablename__, {})
+    tel_db = _telemetry_session()
+    count = 0
+    chunk = []
+    try:
+        tel_db.query(TelemetryPoint).delete()
+        with zf.open(TELEMETRY_FILE) as stream:
+            for record in _stream_json_array(stream):
+                chunk.append(_parse_row(record, col_types, renames))
+                if len(chunk) >= TELEMETRY_BATCH:
+                    tel_db.execute(TelemetryPoint.__table__.insert(), chunk)
+                    count += len(chunk)
+                    chunk = []
+            if chunk:
+                tel_db.execute(TelemetryPoint.__table__.insert(), chunk)
+                count += len(chunk)
+        tel_db.commit()
+    except Exception:
+        tel_db.rollback()
+        raise
+    finally:
+        tel_db.close()
+    logger.info("  Imported telemetry: %d points", count)
+    return count > 0, count
+
+
+async def _read_backup_upload(request: Request) -> tuple[bytes, str, str]:
+    """The uploaded ZIP from the multipart body. Read by hand, after the caller
+    is authorized: as a declared File() parameter FastAPI would spool the whole
+    body (up to the archive cap) before this route could refuse the caller."""
+    form = await request.form(max_files=1, max_fields=5)
+    try:
+        file = form.get("file")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(400, "No backup file in the request")
+        return (await file.read(), str(form.get("confirm_holds") or ""),
+                str(form.get("confirm_restore") or ""))
+    finally:
+        await form.close()
+
+
+def _note_restore_steps(db, summary: AuditLog, outcome: str) -> None:
+    """Say on a restore's summary entry how the steps after the main tables went."""
+    summary.details = summary.details.replace(RESTORE_STEPS_PENDING, outcome)
+    db.commit()
+
+
+def _restore_archive(db, content: bytes, principal: str, confirm_holds: str = "",
+                     confirm_restore: str = "") -> dict | JSONResponse:
+    """Restore a backup ZIP: main tables, telemetry, then uploaded files.
+    Synchronous and slow (minutes for a large install); the route runs it
+    off the event loop so the rest of the app keeps answering meanwhile."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "Invalid ZIP file")
+
+    if MANIFEST_FILE not in zf.namelist():
+        raise HTTPException(400, f"Invalid backup: missing {MANIFEST_FILE}")
+    if DATABASE_FILE not in zf.namelist():
+        raise HTTPException(400, f"Invalid backup: missing {DATABASE_FILE}")
+
+    manifest = json.loads(zf.read(MANIFEST_FILE))
+    logger.info("Importing backup from %s (version %s), principal=%s",
+                manifest.get("export_date"), manifest.get("app_version"), principal)
+
+    # A live install (anyone can sign in) is replaced only on the typed
+    # confirmation: the restore swaps every table and signs everyone out. A
+    # fresh install, or one locked out by an older backup, has nothing to lose.
+    from app.routers.auth import _has_usable_login
+    if _has_usable_login(db) and confirm_restore != CONFIRM_RESTORE_TEXT:
+        return JSONResponse(status_code=409, content={
+            "detail": ("This install is in use. Restoring replaces all data, users, API tokens, "
+                       "settings and uploaded files with the backup's copy, and signs everyone out. "
+                       f"Type {CONFIRM_RESTORE_TEXT} to restore anyway."),
+            "confirm_restore_text": CONFIRM_RESTORE_TEXT,
+            "backup_date": manifest.get("export_date"),
+        })
+
+    db_tables = json.loads(zf.read(DATABASE_FILE))
+    # Decided before the first delete: a restore that would remove or change a
+    # legal hold needs the typed confirmation, and changes nothing without it.
+    held_items = _held_items_affected(db, db_tables)
+    if held_items and confirm_holds != CONFIRM_HOLDS_TEXT:
+        return JSONResponse(status_code=409, content={
+            "held_items": held_items, "confirm_text": CONFIRM_HOLDS_TEXT})
+
+    backup_date = str(manifest.get("export_date") or "unknown")[:10]
+    tables_imported, rows_imported, _, summary = _restore_main_tables(
+        db, db_tables, held_items, principal, backup_date)
+
+    # The restored password hashes normally leave a usable login, and then the
+    # install token has done its job and is retired. A backup made before hashes
+    # were included leaves none: keep the SAME install token available (and
+    # logged) so the operator can reactivate an admin on the setup screen;
+    # /auth/setup retires it once that succeeds. init_install_token reuses the
+    # existing token file untouched -- it never replaces a token -- and only
+    # mints one when none is on disk (an admin restoring in-app, where no token
+    # existed at boot). This runs before the later steps, so a failure in them
+    # still leaves a way back in.
+    if init_install_token() is None:
+        retire_install_token()
+
+    # Telemetry lives in a separate database, so it cannot share the main
+    # transaction. A failure is surfaced rather than swallowed: the operator
+    # can sign in and retry, which is safe because the whole restore is
+    # idempotent (every table is replaced, not appended).
+    try:
+        telemetry_imported, telemetry_count = _restore_telemetry(zf)
+    except Exception as exc:
+        logger.exception("Backup telemetry import failed")
+        _note_restore_steps(db, summary, "telemetry=failed, files=not restored")
+        raise HTTPException(500, f"Backup telemetry import failed: {exc}")
+    rows_imported += telemetry_count
+
+    try:
+        files_restored = _restore_uploads(zf, str(app_settings.UPLOAD_DIR))
+    except Exception:
+        _note_restore_steps(db, summary, f"telemetry_points={telemetry_count}, files=failed")
+        raise
+
+    logger.info("Backup import complete: %d tables, %d rows, %d files (principal=%s)",
+                tables_imported, rows_imported, files_restored, principal)
+
+    _note_restore_steps(db, summary, f"telemetry_points={telemetry_count}, files={files_restored}")
+
+    return {
+        "ok": True,
+        "tables_imported": tables_imported,
+        "rows_imported": rows_imported,
+        "telemetry_imported": telemetry_imported,
+        "files_restored": files_restored,
+    }
+
+
+@router.post("/import", responses=responses(400, 401, 403, 409, 413))
+async def import_backup(request: Request):
+    """Import a full backup from a ZIP file (multipart field ``file``).
+
+    Authorization:
+    - Existing install (any user present): requires Admin JWT. When anyone can
+      sign in, the form field ``confirm_restore`` must also be the exact text
+      REPLACE ALL DATA; without it the response is 409 with
+      ``confirm_restore_text`` and nothing changes.
+    - Fresh install (no users): requires X-Install-Token header matching
+      the token generated at startup (printed to container logs).
+    A restore that would remove or change a held item also needs
+    ``confirm_holds`` (409 with ``held_items`` otherwise).
+    """
+    # Resolved at call time (like _telemetry_session) so the test suite's
+    # per-test engines are used; an imported-by-name SessionLocal binds at
+    # import and would send the restore to the wrong database under test.
+    db = database.SessionLocal()
+    try:
+        principal = _verify_admin_or_install_token(request, db)
+
+        content, confirm_holds, confirm_restore = await _read_backup_upload(request)
+        if len(content) > 500 * 1024 * 1024:
+            raise HTTPException(413, "Backup file too large (max 500MB)")
+
+        # No sync or scheduled backup may run while tables are being replaced.
+        with sync_guard_http(), restoring():
+            return await run_in_threadpool(_restore_archive, db, content, principal, confirm_holds,
+                                           confirm_restore)
+    finally:
+        db.close()

@@ -1,0 +1,25 @@
+services:
+  drone-unit-manager:
+    build: .
+    image: ghcr.io/pineops/drone-unit-manager:latest
+    container_name: drone-unit-manager
+    ports:
+      - "${PORT:-3014}:8000"
+    volumes:
+      - dum-data:/app/data
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      - TZ=${TZ:-America/Chicago}
+      # Address of your reverse proxy, if any, so client addresses are read from its headers
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  dum-data:
+    driver: local
