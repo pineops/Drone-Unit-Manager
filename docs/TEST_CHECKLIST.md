@@ -912,7 +912,7 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 
 ### 49.4 Closed local network
 - [ ] `SITE_DOMAIN` empty, `PUBLIC_ORIGIN=http://<vm address>`; the site answers on plain HTTP port 80 only, nothing listens on 443
-- [ ] The app log warns at start that the cookie is not Secure; the cookie is `dum_session` without Secure; signing in works
+- [ ] The app log warns at start that the cookie is not Secure; the cookie is `dum_session_80` without Secure; signing in works
 
 ### 49.5 Forged forwarding headers
 - [ ] From another machine: `curl -H 'X-Forwarded-For: 203.0.113.9' -H 'CF-Connecting-IP: 203.0.113.9' -H 'X-Real-IP: 203.0.113.9'` a wrong sign-in to `/api/auth/login`; the Audit Log records the machine's own address, not 203.0.113.9

@@ -25,6 +25,12 @@ collide:
 - host port `3015` rather than `3014`
 - appdata `/mnt/user/appdata/drone-unit-manager-staging`
 
+Its `PUBLIC_ORIGIN` names staging's own address. On `https://` the two
+instances should use different host names. On plain `http://` with one host
+and two ports, the sign-in cookies carry the port in their names
+(`dum_session_3014` for production, `dum_session_3015` for staging), so
+signing in to one does not sign you out of the other.
+
 ## Seeding it from production
 
 Stop nothing; the copy is read-only against production's directory.

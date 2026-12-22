@@ -187,7 +187,7 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `8000` | Internal server port |
-| `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session` without Secure, and the app logs a warning. Changes made with the cookie must come from this origin. |
+| `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session_<port>` (for example `dum_session_3014`, or `dum_session_80` with no port) without Secure, and the app logs a warning. The port keeps two plain-http instances on one host, such as production and staging, from signing each other out. Changes made with the cookie must come from this origin. |
 | `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | Signing key for internal values. Sign-ins are server-side sessions and do not use it. |
 | `TZ` | `UTC` | Timezone |
 | `TRUSTED_PROXIES` | none (Compose: `CADDY_IP`/32) | Addresses or CIDR ranges whose forwarding headers are believed: Caddy's fixed address alone. The app logs a warning at startup when it covers Docker's default bridge gateway (`172.17.0.1`), a private range wider than a /24, or a private range holding its own gateway. |
