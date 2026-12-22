@@ -151,6 +151,28 @@ def test_token_stops_when_owner_no_longer_admin(client, db, admin_headers, admin
     assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
 
 
+def test_token_stops_while_owner_is_dormant_locked(client, db, admin_headers, admin_user):
+    """The inactivity lock stops the owner's tokens at request time. It does
+    not revoke them: once the account is unlocked they work again."""
+    from datetime import datetime, timezone
+    created = _create_token(client, admin_headers, scopes=["fleet"])
+    token = created["token"]
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+    admin_user.locked_at = datetime.now(timezone.utc)
+    admin_user.lock_reason = "inactivity"
+    db.commit()
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 401
+
+    db.expire_all()
+    assert db.get(ApiToken, created["id"]).revoked_at is None
+
+    admin_user.locked_at = None
+    admin_user.lock_reason = None
+    db.commit()
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+
 def test_evidence_purge_refuses_tokens(client, admin_headers):
     token = _create_token(client, admin_headers, read_only=False)["token"]
 

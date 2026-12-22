@@ -182,7 +182,9 @@ without it every visitor shares the proxy's address.
   with an audit entry for each; restoring the account does not bring them
   back. Every request also checks that the owner is still an active admin
   (401 otherwise), which covers tokens of accounts changed before the
-  upgrade. Releasing a legal hold and purging deleted flights,
+  upgrade. An owner locked for not being used gets 401 on every token
+  too, but the tokens are not revoked: they work again once the account is
+  unlocked. Releasing a legal hold and purging deleted flights,
   documents or photos need a signed-in admin; tokens get 403. Flight imports
   (`/api/export/flights/import`, `/api/export/excel/import`) need the Flights
   area; a token with only Reports & Dashboard now gets 403 there.

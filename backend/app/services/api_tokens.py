@@ -10,7 +10,9 @@ only by a token that names the "audit" scope, and the import routes under
 
 A token acts for its owner only while the owner is an active admin. Deactivating
 or demoting the owner revokes every token they made (``revoke_owner_tokens``),
-and the owner is still checked on every request as a backstop.
+and the owner is still checked on every request as a backstop. An owner locked
+for not being used (the inactivity lock) stops their tokens on each request
+without revoking them.
 """
 
 import hashlib
@@ -118,9 +120,11 @@ def authenticate_api_token(db: Session, raw: str, method: str, path: str) -> Use
     if not _path_allowed(path, token_scopes(token)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token scope does not allow this endpoint")
     # Only admins create tokens. One whose owner was deactivated or is no longer
-    # an admin stops here, on this request, without anyone revoking it.
+    # an admin stops here, on this request, without anyone revoking it. So does
+    # one whose owner is locked for not being used: that lock is not a
+    # revocation, so the token works again once the account is unlocked.
     user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True),
-                                 User.role == "admin").first()
+                                 User.role == "admin", User.locked_at.is_(None)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Token owner is no longer an active admin")

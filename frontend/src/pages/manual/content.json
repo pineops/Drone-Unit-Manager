@@ -2823,7 +2823,7 @@
           "The areas are Fleet, Flights, Pilots, Certifications & Requirements, Maintenance, Operations, Documents & Media, Reports & Dashboard and Audit Log. **Audit Log** is not part of **All areas**. Tick it yourself if the program needs it.",
           "The list shows each token's start, access, areas, when it was last used and its status. Choose **Revoke** to switch one off.",
           "Settings, users, backups and syncing can never be reached with a token.",
-          "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens.",
+          "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens. While the account is locked for not being used, its tokens stop working too, without being revoked: they work again once the account is unlocked.",
           "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
           "Importing flights from a CSV or Excel file needs the **Flights** area (or **All areas**). **Reports & Dashboard** covers exports only."
         ]
