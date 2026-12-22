@@ -19,6 +19,7 @@ import sqlite3
 import tempfile
 import threading
 import zipfile
+from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 
@@ -876,11 +877,13 @@ HELD_TABLES = (
 # group fails safe: a missing key counts as a difference.
 
 
-def _held_items_affected(db: Session, db_tables: dict) -> list[dict]:
+def _held_items_affected(db: Session, db_tables: dict, zf: zipfile.ZipFile | None = None) -> list[dict]:
     """Held photos and documents the restore would remove or change.
 
     A held item the backup carries unchanged (same fields, same digest) is not
-    affected. Computed before anything is deleted.
+    affected. A held photo's flight and incident links, and its flights'
+    telemetry, are held with it (_held_photo_links_changed). Computed before
+    anything is deleted.
     """
     affected = []
     for kind, table, model, fields, meta_fields in HELD_TABLES:
@@ -888,13 +891,85 @@ def _held_items_affected(db: Session, db_tables: dict) -> list[dict]:
         if not held:
             continue
         in_backup = {r.get("id"): r for r in _parse_rows(db_tables.get(table, []), model)}
+        links_changed = set()
+        if kind == "photo":
+            links_changed = _held_photo_links_changed(db, db_tables, zf, [h.id for h in held])
         for item in held:
             row = in_backup.get(item.id)
-            if row is None or any(_comparable(row.get(f)) != _comparable(getattr(item, f)) for f in fields) \
+            if row is None or item.id in links_changed \
+                    or any(_comparable(row.get(f)) != _comparable(getattr(item, f)) for f in fields) \
                     or any(f in row and _comparable(row[f]) != _comparable(getattr(item, f)) for f in meta_fields):
                 affected.append({"type": kind, "id": item.id,
                                  "title": getattr(item, "title", None) or item.filename})
     return affected
+
+
+def _links_by_photo(pairs) -> dict[int, set[int]]:
+    links: dict[int, set[int]] = {}
+    for photo_id, other_id in pairs:
+        links.setdefault(photo_id, set()).add(other_id)
+    return links
+
+
+def _held_photo_links_changed(db: Session, db_tables: dict, zf: zipfile.ZipFile | None,
+                              held_ids: list[int]) -> set[int]:
+    """Ids of held photos whose flight or incident links the restore would
+    change: links that differ from the backup's, a linked flight or incident
+    the backup does not carry, or (when the backup carries telemetry, which
+    replaces all of it) a linked flight whose telemetry differs."""
+    held = set(held_ids)
+    flights_of, changed = _photo_links_changed(db, db_tables, held, PhotoFlight, "photo_flights", "flight_id",
+                                               "flights")
+    changed |= _photo_links_changed(db, db_tables, held, PhotoIncident, "photo_incidents", "incident_id",
+                                    "incidents")[1]
+    if zf is not None and TELEMETRY_FILE in zf.namelist():
+        unchanged = held - changed
+        differ = _flights_with_different_telemetry(
+            zf, {f for photo_id in unchanged for f in flights_of.get(photo_id, ())})
+        changed |= {p for p in unchanged if flights_of.get(p, set()) & differ}
+    return changed
+
+
+def _photo_links_changed(db: Session, db_tables: dict, held: set[int], model, table: str, column: str,
+                         parents: str) -> tuple[dict[int, set[int]], set[int]]:
+    """One link table: the held photos' live links, and the held photos whose
+    links differ from the backup's or point at a record it does not carry."""
+    other = getattr(model, column)
+    live = _links_by_photo(db.query(model.photo_id, other).filter(model.photo_id.in_(held)).all())
+    backup = _links_by_photo((r.get("photo_id"), r.get(column)) for r in db_tables.get(table, [])
+                             if r.get("photo_id") in held)
+    in_backup = {r.get("id") for r in db_tables.get(parents, [])}
+    changed = {p for p in held
+               if live.get(p, set()) != backup.get(p, set()) or not live.get(p, set()) <= in_backup}
+    return live, changed
+
+
+def _telemetry_key(row: dict, columns: list[str]) -> tuple:
+    return tuple(_comparable(row.get(c)) for c in columns)
+
+
+def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int]) -> set[int]:
+    """Of flight_ids, those whose telemetry points in the backup differ from the
+    live ones (ids aside). Reads the backup's telemetry through once, keeping
+    only these flights' points."""
+    if not flight_ids:
+        return set()
+    columns = [c for c in _get_columns(TelemetryPoint) if c != "id"]
+    live = {f: Counter() for f in flight_ids}
+    tel_db = _telemetry_session()
+    try:
+        for point in tel_db.query(TelemetryPoint).filter(TelemetryPoint.flight_id.in_(flight_ids)):
+            live[point.flight_id][_telemetry_key(vars(point), columns)] += 1
+    finally:
+        tel_db.close()
+    backup = {f: Counter() for f in flight_ids}
+    col_types = _get_column_types(TelemetryPoint)
+    renames = LEGACY_COLUMN_RENAMES.get(TelemetryPoint.__tablename__, {})
+    with zf.open(TELEMETRY_FILE) as stream:
+        for record in _stream_json_array(stream):
+            if record.get("flight_id") in backup:
+                backup[record["flight_id"]][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
+    return {f for f in flight_ids if live[f] != backup[f]}
 
 
 def _comparable(value):
@@ -1191,7 +1266,7 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
     db_tables = json.loads(zf.read(DATABASE_FILE))
     # Decided before the first delete: a restore that would remove or change a
     # legal hold needs the typed confirmation, and changes nothing without it.
-    held_items = _held_items_affected(db, db_tables)
+    held_items = _held_items_affected(db, db_tables, zf)
     if held_items and confirm_holds != CONFIRM_HOLDS_TEXT:
         return JSONResponse(status_code=409, content={
             "held_items": held_items, "confirm_text": CONFIRM_HOLDS_TEXT})

@@ -453,3 +453,164 @@ def test_held_item_and_summary_entries_name_the_acting_user(
     assert len(held) == 1
     assert held[0].user_username == admin_user.username
     assert _summary(db).user_username == admin_user.username
+
+
+# A held photo's links, and its flight's telemetry, are held too: a restore
+# that would drop or change them needs the same typed confirmation.
+
+def _flight(db, external_id="HOLD-F"):
+    from datetime import date
+    from app.models.flight import Flight
+    flight = Flight(date=date(2026, 3, 4), duration_seconds=60, external_id=external_id)
+    db.add(flight)
+    db.commit()
+    return flight
+
+
+def _incident(db):
+    from datetime import date
+    from app.models.incident import Incident
+    incident = Incident(date=date(2026, 3, 4), title="Held scene", severity="minor", category="other",
+                        description="d")
+    db.add(incident)
+    db.commit()
+    return incident
+
+
+def _link_flight(db, photo, flight):
+    from app.models.photo import PhotoFlight
+    db.add(PhotoFlight(photo_id=photo.id, flight_id=flight.id))
+    db.commit()
+
+
+def test_held_photo_linked_to_a_flight_missing_from_the_backup_needs_confirmation(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    archive = _archive(db)               # the photo, but not the flight
+    flight = _flight(db)
+    flight_id = flight.id
+    _link_flight(db, photo, flight)
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code == 409
+    assert resp.json()["held_items"] == [{"type": "photo", "id": photo.id, "title": "Scene photo"}]
+    from app.models.flight import Flight
+    db.expire_all()
+    assert db.get(Flight, flight_id) is not None
+
+    ok = _post(client, admin_headers, archive, confirm_holds=CONFIRM)
+    assert ok.status_code == 200, ok.text
+    logged = [(e.entity_type, e.entity_id) for e in _audit(db, action="restore_held_item")]
+    assert logged == [("photo", photo.id)]
+
+
+def test_held_photo_whose_flight_link_differs_from_the_backup_needs_confirmation(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    _flight(db)                          # in the backup, but not linked there
+    archive = _archive(db)
+    from app.models.flight import Flight
+    _link_flight(db, photo, db.query(Flight).one())
+
+    assert _post(client, admin_headers, archive).status_code == 409
+
+
+def test_held_photo_with_a_link_the_live_install_dropped_needs_confirmation(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    from app.models.photo import PhotoFlight
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    _link_flight(db, photo, _flight(db))
+    archive = _archive(db)
+    db.query(PhotoFlight).delete()
+    db.commit()
+
+    assert _post(client, admin_headers, archive).status_code == 409
+
+
+def test_held_photo_linked_to_an_incident_missing_from_the_backup_needs_confirmation(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    from app.models.photo import PhotoIncident
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    archive = _archive(db)
+    incident = _incident(db)
+    db.add(PhotoIncident(photo_id=photo.id, incident_id=incident.id))
+    db.commit()
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code == 409
+    assert [h["id"] for h in resp.json()["held_items"]] == [photo.id]
+
+
+def test_held_photo_with_unchanged_links_needs_no_confirmation(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    from app.models.photo import PhotoIncident
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    _link_flight(db, photo, _flight(db))
+    db.add(PhotoIncident(photo_id=photo.id, incident_id=_incident(db).id))
+    db.commit()
+    archive = _archive(db)
+
+    assert _post(client, admin_headers, archive).status_code == 200
+
+
+def _telemetry_point(telemetry_db, flight_id, timestamp_ms, lat=28.5):
+    from app.models.telemetry import TelemetryPoint
+    telemetry_db.add(TelemetryPoint(flight_id=flight_id, timestamp_ms=timestamp_ms, lat=lat, lon=-81.4,
+                                    altitude_m=30.0, source="test"))
+    telemetry_db.commit()
+
+
+def _telemetry_archive(db):
+    return build_backup_archive(db, include_telemetry=True)[0].read()
+
+
+def test_held_photo_whose_flight_telemetry_differs_from_the_backup_needs_confirmation(
+        client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    flight = _flight(db)
+    _link_flight(db, photo, flight)
+    _telemetry_point(telemetry_db, flight.id, 0)
+    archive = _telemetry_archive(db)
+    _telemetry_point(telemetry_db, flight.id, 1000)   # added after the backup
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code == 409
+    assert [h["id"] for h in resp.json()["held_items"]] == [photo.id]
+
+
+def test_held_photo_whose_flight_telemetry_matches_the_backup_needs_no_confirmation(
+        client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    flight = _flight(db)
+    _link_flight(db, photo, flight)
+    _telemetry_point(telemetry_db, flight.id, 0)
+    _telemetry_point(telemetry_db, flight.id + 1, 0)
+    archive = _telemetry_archive(db)
+    _telemetry_point(telemetry_db, flight.id + 1, 1000)  # another flight's telemetry changed
+
+    assert _post(client, admin_headers, archive).status_code == 200
+
+
+def test_backup_without_telemetry_leaves_the_held_flights_telemetry_alone(
+        client, db, telemetry_db, admin_user, admin_headers, tmp_path, monkeypatch):
+    from app.models.telemetry import TelemetryPoint
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    flight = _flight(db)
+    _link_flight(db, photo, flight)
+    archive = _archive(db)                         # no telemetry.json
+    _telemetry_point(telemetry_db, flight.id, 0)
+
+    assert _post(client, admin_headers, archive).status_code == 200
+    telemetry_db.expire_all()
+    assert telemetry_db.query(TelemetryPoint).count() == 1
