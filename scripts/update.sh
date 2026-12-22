@@ -204,8 +204,6 @@ main() {
       backup="$backup_out/pre-update-$stamp.tar.age"
     fi
   fi
-  write_record "$record" "$when" "$previous_image" "${previous_ref:-none}" pending "$backup" started \
-    "${caddy_target:-none}" "${caddy_previous:-none}"
 
   echo "Pulling $image"
   docker pull "$image" || die "could not pull $image; the app was not changed. Check this machine can reach the registry"
@@ -224,12 +222,15 @@ main() {
     [[ "$backup" == none ]] || echo "The backup made first stays: $backup"
     return 0
   fi
-  write_record "$record" "$when" "$previous_image" "${previous_ref:-none}" "$new_ref" "$backup" started \
-    "${caddy_target:-none}" "${caddy_previous:-none}"
   if [[ -n "$caddy_target" ]]; then
     echo "Pulling $caddy_target"
     docker compose pull "$PROXY" || die "could not pull Caddy's image ($caddy_target); the app was not changed. Check this machine can reach the registry"
   fi
+
+  # Recorded as started only now, just before the running app can change: a pull that failed leaves the record of
+  # the last real update as it was, still the one scripts/revert.sh undoes.
+  write_record "$record" "$when" "$previous_image" "${previous_ref:-none}" "$new_ref" "$backup" started \
+    "${caddy_target:-none}" "${caddy_previous:-none}"
 
   # That exact digest, under the name Compose runs, so a later pull of the tag cannot change what runs.
   docker tag "$new_ref" "$target"

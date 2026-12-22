@@ -216,3 +216,15 @@ def test_numeric_fields_of_a_held_item_still_match_whatever_their_stored_type(tm
         conn.execute("UPDATE photos SET file_size = '2048', legal_hold = '1'")
 
     assert restore_holds.affected_items(*_args(live, new)) == []
+
+
+def test_update_sh_records_the_update_as_started_only_after_both_pulls():
+    """A pull that fails must leave the record of the last real update in
+    place, or the next run treats it as unfinished and loses the rollback
+    target."""
+    script = (REPO / "scripts" / "update.sh").read_text()
+    started = script.index('"$new_ref" "$backup" started')
+    assert script.count('" started') == 1
+    assert script.index('docker pull "$image"') < started
+    assert script.index('docker compose pull "$PROXY"') < started
+    assert started < script.index('docker tag "$new_ref" "$target"')
