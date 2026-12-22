@@ -86,8 +86,9 @@ without it every visitor shares the proxy's address.
   once as each admin, so their addresses are confirmed and a password reset
   by email works for them. A changed address takes effect only when the new
   address opens the confirmation link sent to it; the old address is told.
-  If another account has that address by the time the link is opened, the
-  link is refused and nothing changes. Changing your own address needs your
+  If another account has that address confirmed by the time the link is opened, the
+  link is refused and nothing changes. A sign-in code does not confirm an
+  address another account already has confirmed. Changing your own address needs your
   current password.
 - **Supervisors and admins: save the digest address again.** An address set
   under Email Digest, **Send to another address**, starts unconfirmed and gets

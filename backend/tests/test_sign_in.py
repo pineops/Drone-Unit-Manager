@@ -91,6 +91,23 @@ def test_the_code_confirms_the_address_it_reached(client, db, ready, admin_user,
     assert db.get(User, admin_user.id).email_confirmed_at is not None
 
 
+def test_the_code_does_not_confirm_an_address_another_account_has_confirmed(
+        client, db, ready, admin_user, pilot_user, mail):
+    """The sign-in still works; the address stays unconfirmed, so two accounts
+    never both hold it confirmed."""
+    pilot = db.get(User, pilot_user.id)
+    pilot.email = "shared@example.test"
+    pilot.email_confirmed_at = _now()
+    admin = db.get(User, admin_user.id)
+    admin.email = "Shared@Example.test"
+    db.commit()
+
+    assert sign_in(client, "admin", ADMIN_PASSWORD).status_code == 200
+
+    db.expire_all()
+    assert db.get(User, admin_user.id).email_confirmed_at is None
+
+
 def test_spaces_and_dashes_in_a_pasted_code_are_ignored(client, ready, mail):
     _password(client, "admin", ADMIN_PASSWORD)
     code = mail.last_code()

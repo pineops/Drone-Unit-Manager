@@ -704,8 +704,10 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
     if policy.check_dormant(db, user):
         _refuse_locked(db, user, client_ip)
-    if user.email_confirmed_at is None and code_email and code_email == user.email:
-        # The code reached the address, which proves it.
+    if user.email_confirmed_at is None and code_email and code_email == user.email \
+            and not email_change.address_taken(db, code_email, user.id):
+        # The code reached the address, which proves it, unless another
+        # account already holds it confirmed: then it stays unconfirmed.
         user.email_confirmed_at = policy.now_utc()
     trusted_until = None
     days = policy.trusted_device_days(db)
