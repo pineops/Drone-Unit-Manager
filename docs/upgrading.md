@@ -286,8 +286,9 @@ Five migrations run on start, in this order:
 An older image cannot undo them. To go back to 3.7.2, follow "Roll production
 back to 3.7.2 (from 4.0.0)" in `ROLLBACK.md`: while 4.0.0 still works, take a
 backup, enter again any setting Settings, General says `SECRETS_KEY` does not
-open, and restore or purge every deleted flight; then run the downgrades inside 4.0.0 from 0023 back to 0019 with the same
-`SECRETS_KEY`, then switch the image. 3.7.2 cannot open the encrypted
+open, and restore or purge every deleted flight; then run the downgrades
+inside 4.0.0 from 0023 back to 0019 with the same `SECRETS_KEY`, and switch
+the image. 3.7.2 cannot open the encrypted
 `.zip.age` backups 4.0.0 writes.
 
 ## 4.0.0: moving behind Caddy
