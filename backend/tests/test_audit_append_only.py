@@ -122,6 +122,9 @@ def test_another_session_does_not_seal_an_open_run(session, _engines, db):
             session.commit()
             log_action(other, None, "Tester", "approve", "pilot", 1)
             other.commit()
+            db.expire_all()
+            assert db.query(AuditLog).filter_by(action="import").one().sealed is False
+            assert db.query(AuditLog).filter_by(action="approve").one().sealed is True
             session.add(Pilot(first_name="Run", last_name="Two"))
             session.commit()
         session.commit()
@@ -131,6 +134,37 @@ def test_another_session_does_not_seal_an_open_run(session, _engines, db):
     run = db.query(AuditLog).filter_by(action="import").one()
     assert run.sealed
     assert sum(run.changes["Pilot"]["counts"].values()) == 2
+
+
+def test_a_run_that_commits_and_then_raises_seals_its_row(session, db):
+    with pytest.raises(RuntimeError):
+        with machine_run(session, "import", "flight"):
+            session.add(Pilot(first_name="Run", last_name="One"))
+            session.commit()
+            raise RuntimeError("provider went away")
+
+    db.expire_all()
+    row = db.query(AuditLog).one()
+    assert row.sealed
+    assert sum(row.changes["Pilot"]["counts"].values()) == 1
+
+
+def test_a_rolled_back_entry_is_not_sealed_by_a_later_commit(session, _engines, db):
+    """SQLite may hand a rolled-back row's id to another session's row."""
+    log_action(session, None, "Tester", "approve", "pilot", 1)
+    session.flush()
+    session.rollback()
+    other = _engines[0]()
+    try:
+        with machine_run(other, "import", "flight"):
+            other.add(Pilot(first_name="Run", last_name="One"))
+            other.commit()
+            session.commit()
+            db.expire_all()
+            assert db.query(AuditLog).filter_by(action="import").one().sealed is False
+        other.commit()
+    finally:
+        other.close()
 
 
 def test_startup_seals_entries_a_crash_left_open(_engines, db):
