@@ -14,6 +14,7 @@ import time
 import warnings
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -460,6 +461,38 @@ def test_geocode_keeps_to_one_request_a_second(client, admin_headers, mock_httpx
 
     assert len(calls) == 2
     assert sleeps == [1.0]
+
+
+def test_geocode_refuses_a_lookup_queued_past_the_wait_cap(client, admin_headers, mock_httpx, monkeypatch):
+    calls = _counting_nominatim(mock_httpx, [{"lat": "39.8", "lon": "-98.5", "display_name": "Anytown"}])
+    sleeps = []
+    monkeypatch.setattr(geocode, "time", SimpleNamespace(monotonic=lambda: 1000.0, sleep=sleeps.append))
+
+    statuses = [client.get("/api/geocode", params={"q": f"Town {n}"}, headers=admin_headers).status_code
+                for n in range(4)]
+
+    assert statuses == [200, 200, 200, 429]
+    assert sleeps == [1.0, 2.0]
+    assert len(calls) == 3
+
+
+def test_parallel_lookups_finish_in_bounded_time(mock_httpx):
+    _counting_nominatim(mock_httpx, [{"lat": "39.8", "lon": "-98.5", "display_name": "Anytown"}])
+
+    def lookup(n):
+        try:
+            geocode.geocode(f"Town {n}", None)
+            return 200
+        except HTTPException as exc:
+            return exc.status_code
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        statuses = sorted(pool.map(lookup, range(6)))
+    elapsed = time.monotonic() - started
+
+    assert statuses == [200, 200, 200, 429, 429, 429]
+    assert elapsed < 4
 
 
 @pytest.mark.parametrize("lat, lon", [(91, 0), (-91, 0), (0, 181), (0, -181)])

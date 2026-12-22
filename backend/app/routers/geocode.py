@@ -34,17 +34,29 @@ _COORD_DECIMALS = 4
 _cache: dict[tuple, object] = {}
 _cache_lock = threading.Lock()
 _throttle = threading.Lock()
-_last_request = 0.0
+# The longest a lookup waits for its turn. Past it a queue is building, and the
+# request is refused rather than holding a worker thread asleep.
+_MAX_WAIT_SECONDS = 2.0
+BUSY = "Too many lookups, try again shortly"
+_next_free = 0.0  # monotonic time of the next free request slot
 
 
 def _wait_for_turn() -> None:
-    """Block until a second has passed since this process's last Nominatim request."""
-    global _last_request
+    """Take the next one-a-second request slot and wait for it, outside the lock.
+
+    Raises:
+        HTTPException: 429 when the slot is more than _MAX_WAIT_SECONDS away.
+    """
+    global _next_free
     with _throttle:
-        wait = _last_request + _MIN_INTERVAL_SECONDS - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _last_request = time.monotonic()
+        now = time.monotonic()
+        slot = max(now, _next_free)
+        wait = slot - now
+        if wait > _MAX_WAIT_SECONDS:
+            raise HTTPException(status_code=429, detail=BUSY)
+        _next_free = slot + _MIN_INTERVAL_SECONDS
+    if wait > 0:
+        time.sleep(wait)
 
 
 def _nominatim(endpoint: str, params: dict, context: str):
@@ -73,7 +85,7 @@ def _nominatim(endpoint: str, params: dict, context: str):
     return result
 
 
-@router.get("", responses=responses(404, 502))
+@router.get("", responses=responses(404, 429, 502))
 def geocode(q: Annotated[str, Query(min_length=2, max_length=200)], user: CurrentUser):
     """Forward-geocode an address via Nominatim and return the best match.
 
@@ -96,7 +108,7 @@ def geocode(q: Annotated[str, Query(min_length=2, max_length=200)], user: Curren
     return {"lat": lat, "lon": lon, "display_name": r.get("display_name", q)}
 
 
-@router.get("/reverse", responses=responses(404, 502))
+@router.get("/reverse", responses=responses(404, 429, 502))
 def reverse_geocode(
     lat: Annotated[float, Query(ge=-90, le=90)],
     lon: Annotated[float, Query(ge=-180, le=180)],

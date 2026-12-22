@@ -248,7 +248,7 @@ def _reset_geocode_cache():
     from app.routers import geocode
 
     geocode._cache.clear()
-    geocode._last_request = 0.0
+    geocode._next_free = 0.0
 
 
 @pytest.fixture
