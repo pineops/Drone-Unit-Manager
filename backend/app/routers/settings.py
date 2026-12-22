@@ -4,6 +4,7 @@ Supports key-value settings with an allowlist, secret masking for API tokens,
 organization logo upload, and bulk updates.
 """
 
+import io
 import json
 import math
 from pathlib import Path
@@ -264,10 +265,12 @@ async def upload_logo(upload: AdminForm, db: DBSession):
     content = await file.read()
     if len(content) > app_settings.MAX_UPLOAD_SIZE:
         raise HTTPException(413, f"File too large. Maximum size is {app_settings.MAX_UPLOAD_SIZE // (1024 * 1024)}MB")
-    from app.services.file_validation import sniff_type
+    from app.services.file_validation import exceeds_pixel_limit, sniff_type
     ext = LOGO_EXT_BY_TYPE.get(sniff_type(content[:512]))
     if ext is None:
         raise HTTPException(400, "Logo must be a PNG, JPEG or WebP image")
+    if exceeds_pixel_limit(io.BytesIO(content)):
+        raise HTTPException(400, "Logo image is too large")
     filepath = upload_dir / f"logo{ext}"
     await anyio.Path(filepath).write_bytes(content)
     for old in upload_dir.glob("logo.*"):

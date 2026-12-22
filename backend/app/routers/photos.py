@@ -42,7 +42,7 @@ from app.services import evidence
 from app.services import permissions as permissions_service
 from app.services.audit import compute_changes, log_action
 from app.services.audit_capture import add_folded, delete_links, set_actor
-from app.services.file_validation import mime_for_filename, user_file_headers
+from app.services.file_validation import check_pixel_limit, exceeds_pixel_limit, mime_for_filename, user_file_headers
 
 logger = logging.getLogger(__name__)
 
@@ -213,10 +213,11 @@ def _render_thumbnail(file_path: str) -> PILImage.Image | None:
     """Decode an image and shrink it to thumbnail size, or None if it cannot be decoded."""
     try:
         img = PILImage.open(file_path)
+        check_pixel_limit(img)  # from the header, before any pixel data is decoded
         img.load()  # force decode now so a decompression bomb trips the guard here
         img.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 10), PILImage.LANCZOS)
         return _jpeg_ready(img)
-    except (IOError, OSError, ValueError, PILImage.DecompressionBombError) as e:
+    except (OSError, ValueError, PILImage.DecompressionBombError, PILImage.DecompressionBombWarning) as e:
         logger.warning("Thumbnail generation failed: %s", type(e).__name__)
         return None
 
@@ -380,9 +381,13 @@ def upload_photo(db: DBSession, upload: UploadPermissionForm):
     if not is_image(first):
         raise HTTPException(400, "File content is not a recognized image")
     photo.file_size, photo.sha256 = _stream_to_disk(file.file, file_path, first, chunk_size, settings.MAX_UPLOAD_SIZE)
+    if exceeds_pixel_limit(file_path):
+        os.remove(file_path)
+        raise HTTPException(400, f"Image is too large. Maximum is {PILImage.MAX_IMAGE_PIXELS // 1_000_000} megapixels")
 
-    # Generate thumbnail
-    photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
+    # Generate thumbnail, sharing the decode limit with thumbnails built on request
+    with _thumbnail_builds:
+        photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
 
     # Create pilot associations
     _attach_photo_pilots(db, photo.id, fields.pilot_ids)

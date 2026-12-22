@@ -6,7 +6,19 @@ signature comparison, geocoding cache and throttle, weather bounds, the report
 body cap, the SMTP port check and the Skydio client's logging and URL quoting.
 """
 
+import io
+import struct
+import warnings
+import zlib
+
+import pytest
+from PIL import Image as PILImage
+from PIL import ImageFile
+
+import app.routers.photos as photos_router
+from app.config import settings
 from app.models.audit_log import AuditLog
+from app.models.photo import Photo
 from tests.conftest import ADMIN_PASSWORD
 
 LOGIN_URL = "/api/auth/login"
@@ -45,3 +57,121 @@ def test_overlong_current_password_is_refused_without_an_audit_row(client, db, a
 
     assert resp.status_code == 422
     assert db.query(AuditLog).count() == before
+
+
+# 2. Images are checked against the pixel limit before decode ------------------------
+
+def _png_claiming(width: int, height: int) -> bytes:
+    """A PNG whose header claims width x height pixels, with almost no pixel data."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b""))
+
+
+# 99 megapixels: over the 50 megapixel limit, under the 100 at which Pillow itself refuses.
+BIG_PNG = _png_claiming(9950, 9950)
+
+
+def _small_png() -> bytes:
+    buf = io.BytesIO()
+    PILImage.new("RGB", (4, 4), "red").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def photo_dir(tmp_path, monkeypatch):
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    monkeypatch.setattr(photos_router, "UPLOAD_DIR", str(photos))
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    return photos
+
+
+@pytest.fixture
+def no_decode(monkeypatch):
+    """Fail loudly if any image is decoded."""
+    def refuse(self):
+        raise AssertionError("image was decoded")
+    monkeypatch.setattr(ImageFile.ImageFile, "load", refuse)
+
+
+@pytest.fixture
+def bomb_warning_ignored():
+    """Pillow's warning silenced, so only the explicit pixel check stands."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PILImage.DecompressionBombWarning)
+        yield
+
+
+def test_pillow_bomb_warning_is_an_error(monkeypatch):
+    monkeypatch.setattr(PILImage, "MAX_IMAGE_PIXELS", 10)
+
+    with pytest.raises(PILImage.DecompressionBombWarning):
+        PILImage.open(io.BytesIO(_small_png()))
+
+
+def test_oversized_photo_is_refused_before_decode(client, db, admin_headers, photo_dir, no_decode,
+                                                  bomb_warning_ignored):
+    resp = client.post("/api/photos/upload", headers=admin_headers,
+                       files={"file": ("big.png", BIG_PNG, "image/png")})
+
+    assert resp.status_code == 400
+    assert "megapixels" in resp.json()["detail"]
+    assert db.query(Photo).count() == 0
+    assert not [p for p in photo_dir.rglob("*") if p.is_file()]
+
+
+def test_request_time_thumbnail_skips_an_oversized_image(tmp_path, no_decode, bomb_warning_ignored):
+    source = tmp_path / "big.png"
+    source.write_bytes(BIG_PNG)
+
+    assert photos_router._render_thumbnail(str(source)) is None
+
+
+def test_upload_thumbnail_waits_for_the_shared_decode_slot(client, admin_headers, photo_dir, monkeypatch):
+    held = []
+
+    class Slots:
+        inside = False
+
+        def __enter__(self):
+            Slots.inside = True
+
+        def __exit__(self, *exc):
+            Slots.inside = False
+
+    real_render = photos_router._render_thumbnail
+
+    def render(path):
+        held.append(Slots.inside)
+        return real_render(path)
+
+    monkeypatch.setattr(photos_router, "_thumbnail_builds", Slots())
+    monkeypatch.setattr(photos_router, "_render_thumbnail", render)
+
+    resp = client.post("/api/photos/upload", headers=admin_headers,
+                       files={"file": ("small.png", _small_png(), "image/png")})
+
+    assert resp.status_code == 200, resp.text
+    assert held == [True]
+
+
+def test_oversized_logo_is_refused(client, admin_headers, tmp_path, monkeypatch, no_decode, bomb_warning_ignored):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+
+    resp = client.post("/api/settings/logo", headers=admin_headers,
+                       files={"file": ("logo.png", BIG_PNG, "image/png")})
+
+    assert resp.status_code == 400
+    assert not (tmp_path / "org" / "logo.png").exists()
+
+
+def test_report_logo_over_the_limit_is_not_decoded(tmp_path, no_decode, bomb_warning_ignored):
+    from app.routers.reports import _logo_image
+    source = tmp_path / "logo.png"
+    source.write_bytes(BIG_PNG)
+
+    with pytest.raises(PILImage.DecompressionBombError):
+        _logo_image(str(source), 100)

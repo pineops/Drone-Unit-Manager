@@ -5,7 +5,14 @@ image-only handlers require an image signature; the documents handler rejects
 positively-detected executables.
 """
 
+import warnings
 from pathlib import Path
+
+from PIL import Image as PILImage
+
+# Between its pixel limit and twice it, Pillow only warns and goes on to decode.
+# Counted as an error, the warning stops the decode as the limit intends.
+warnings.simplefilter("error", PILImage.DecompressionBombWarning)
 
 IMAGE_TYPES = frozenset({"jpeg", "png", "gif", "webp", "bmp", "tiff"})
 EXECUTABLE_TYPES = frozenset({"exe", "elf"})
@@ -113,3 +120,29 @@ def is_image(head: bytes) -> bool:
 def is_executable(head: bytes) -> bool:
     """True if the leading bytes look like a native executable (PE/ELF)."""
     return sniff_type(head) in EXECUTABLE_TYPES
+
+
+def check_pixel_limit(img: PILImage.Image) -> None:
+    """Refuse an opened image whose header claims more pixels than Pillow's
+    limit, before any pixel data is decoded.
+
+    Raises:
+        PILImage.DecompressionBombError: the image is over the limit.
+    """
+    width, height = img.size
+    if width * height > PILImage.MAX_IMAGE_PIXELS:
+        raise PILImage.DecompressionBombError(f"{width}x{height} image is over the pixel limit")
+
+
+def exceeds_pixel_limit(source) -> bool:
+    """True if the image at ``source`` (a path or file object) is over Pillow's
+    pixel limit. Reads the header only. A file Pillow cannot read is left to the
+    decoder to refuse."""
+    try:
+        with PILImage.open(source) as img:
+            check_pixel_limit(img)
+    except (PILImage.DecompressionBombError, PILImage.DecompressionBombWarning):
+        return True
+    except (OSError, ValueError):
+        return False  # not an image Pillow reads; its decoder refuses it later
+    return False

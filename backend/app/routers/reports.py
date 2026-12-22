@@ -325,8 +325,10 @@ def _logo_image(logo_path: str, width: float):
     at full size, a photographed badge made every report several megabytes."""
     from PIL import Image as PILImage
     from reportlab.platypus import Image as RLImage
+    from app.services.file_validation import check_pixel_limit
     buf = io.BytesIO()
     with PILImage.open(logo_path) as img:
+        check_pixel_limit(img)
         img.thumbnail((LOGO_PIXELS, LOGO_PIXELS * 4))
         if img.mode not in ("RGB", "RGBA", "L", "LA", "P"):
             img = img.convert("RGBA")
