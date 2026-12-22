@@ -194,3 +194,25 @@ def test_revert_sh_passes_the_flag_only_when_given():
     script = (REPO / "scripts" / "revert.sh").read_text()
     assert "--allow-held-changes) allow_held=1" in script
     assert '[[ $allow_held -eq 0 ]] || restore_args+=(--allow-held-changes)' in script
+
+
+def test_a_held_title_that_reads_as_a_number_is_compared_as_text(tmp_path):
+    """"007" and "7" are the same number but two titles: the restore would
+    change the held photo, so it is refused."""
+    live, new = _pair(tmp_path)
+    _add(live[0], Photo(id=1, filename="p1.jpg", original_filename="007", title="007", legal_hold=True,
+                        sha256="a" * 64))
+    _add(new[0], Photo(id=1, filename="p1.jpg", original_filename="007", title="7", legal_hold=True,
+                       sha256="a" * 64))
+
+    assert restore_holds.affected_items(*_args(live, new)) == [{"type": "photo", "id": 1, "title": "007"}]
+
+
+def test_numeric_fields_of_a_held_item_still_match_whatever_their_stored_type(tmp_path):
+    live, new = _pair(tmp_path)
+    _add(live[0], _photo(file_size=2048))
+    _add(new[0], _photo(file_size=2048))
+    with sqlite3.connect(new[2]) as conn:
+        conn.execute("UPDATE photos SET file_size = '2048', legal_hold = '1'")
+
+    assert restore_holds.affected_items(*_args(live, new)) == []

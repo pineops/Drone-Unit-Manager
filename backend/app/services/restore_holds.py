@@ -19,9 +19,9 @@ triggers allow inserts), so the record survives the restore.
 
 Plain sqlite3 and no app imports, like restore_sign_ins: it runs as root in a
 one-off container on files the app is not using. A live file that does not
-exist holds nothing; a table a file does not have is empty. Ids are compared as
-whole numbers whatever type they are stored as, so "7" cannot pass for
-something other than 7.
+exist holds nothing; a table a file does not have is empty. Ids and numeric
+fields are compared as whole numbers whatever type they are stored as, so "7"
+cannot pass for something other than 7; text fields are compared as stored.
 """
 
 import json
@@ -66,6 +66,9 @@ HELD = (
     ("document", "documents", ("filename", "file_path", "sha256", "legal_hold", "deleted_at"),
      ("title", "file_size_bytes")),
 )
+# Fields that hold numbers; the rest (names, titles, paths, digests, dates) are
+# text and compared as stored, so "007" and "7" stay two titles.
+NUMERIC_FIELDS = {"legal_hold", "file_size", "file_size_bytes"}
 LINKS = (("photo_flights", "flight_id", "flights"), ("photo_incidents", "incident_id", "incidents"))
 
 
@@ -135,9 +138,14 @@ def _differs(row: dict | None, item: dict, fields: tuple, meta: tuple) -> bool:
     """Missing, a key field changed, or a descriptive field the restored row has changed."""
     if row is None:
         return True
-    if any(_norm(row.get(f)) != _norm(item.get(f)) for f in fields):
+    if any(_field(f, row.get(f)) != _field(f, item.get(f)) for f in fields):
         return True
-    return any(_norm(row[f]) != _norm(item.get(f)) for f in meta if f in row)
+    return any(_field(f, row[f]) != _field(f, item.get(f)) for f in meta if f in row)
+
+
+def _field(name: str, value):
+    """A held item's field as compared: numbers as whole numbers, text as is."""
+    return _norm(value) if name in NUMERIC_FIELDS else value
 
 
 def _item(kind: str, row: dict) -> dict:
