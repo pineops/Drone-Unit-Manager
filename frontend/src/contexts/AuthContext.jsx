@@ -36,8 +36,10 @@ const LEVELS = new Set(['own', 'all'])
 // Permissions can change while someone is signed in, so they are fetched again
 // when the window regains focus, at most this often.
 const USER_REFRESH_MS = 60 * 1000
-// The server counts requests, not input, toward its idle limit, so someone
-// reading one page for a long time is kept signed in by a request this often.
+// The server counts requests, not input, toward its idle limit. Input sends a
+// request once the last one is this old, so the server's last use follows the
+// person; the periodic check also sends one at most every KEEPALIVE_MS.
+const ACTIVITY_KEEPALIVE_MS = 60 * 1000
 const KEEPALIVE_MS = 5 * 60 * 1000
 // Sign-in tokens were kept here before sessions moved to a cookie.
 const LEGACY_TOKEN_KEY = 'token'
@@ -172,6 +174,11 @@ export function AuthProvider({ children }) {
       if (now - lastWrite > ACTIVITY_WRITE_MS) {
         lastWrite = now
         markActivity()
+      }
+      const token = localStorage.getItem(SIGNED_IN_KEY)
+      if (token && token === knownToken && now - lastKeepalive > ACTIVITY_KEEPALIVE_MS) {
+        lastKeepalive = now
+        reloadUser(() => active, setUser)
       }
     }
     const check = () => {

@@ -172,6 +172,24 @@ describe('idle lock', () => {
     expect(result.current.user).not.toBeNull()
   })
 
+  it('input tells the server at most once a minute', async () => {
+    await signIn()
+    let calls = 0
+    server.use(http.get('/api/auth/me', () => { calls += 1; return HttpResponse.json({ id: 1, username: 'a', role: 'pilot' }) }))
+    act(() => { globalThis.dispatchEvent(new Event('keydown')) })
+    await act(async () => {})
+    expect(calls).toBe(0)
+
+    const later = Date.now() + 61 * 1000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    act(() => { globalThis.dispatchEvent(new Event('keydown')) })
+    await waitFor(() => expect(calls).toBe(1))
+    act(() => { globalThis.dispatchEvent(new Event('pointerdown')) })
+    vi.restoreAllMocks()
+    await act(async () => {})
+    expect(calls).toBe(1)
+  })
+
   it('asks nothing while there has been no input', async () => {
     await signIn()
     let calls = 0
@@ -604,7 +622,8 @@ describe('refresh on window focus', () => {
     )
     const view = renderAuth()
     await act(async () => { await view.result.current.login('a', 'b') })
-    return { ...view, calls }
+    // The marker this sign-in recorded; a refresh must leave it as it is.
+    return { ...view, calls, marker: localStorage.getItem('signedIn') }
   }
 
   async function focusLater(ms = PAST_THROTTLE_MS) {
@@ -646,7 +665,7 @@ describe('refresh on window focus', () => {
 
   it('keeps the user on a network failure and on a server error', async () => {
     const responses = [() => HttpResponse.error(), () => HttpResponse.json({ detail: 'boom' }, { status: 500 })]
-    const { result, calls } = await signIn(() => responses[calls.me - 1]())
+    const { result, calls, marker } = await signIn(() => responses[calls.me - 1]())
     await focusLater()
     await waitFor(() => expect(calls.me).toBe(1))
     await act(async () => {})
@@ -655,19 +674,19 @@ describe('refresh on window focus', () => {
     await waitFor(() => expect(calls.me).toBe(2))
     await act(async () => {})
     expect(result.current.user).toEqual(ME)
-    expect(localStorage.getItem('signedIn')).toBe('t')
+    expect(localStorage.getItem('signedIn')).toBe(marker)
   })
 
   it.each([
     ['a 200 with an empty body', () => new HttpResponse('', { status: 200 })],
     ['a 204', () => new HttpResponse(null, { status: 204 })],
   ])('keeps the user on %s', async (_name, respond) => {
-    const { result, calls } = await signIn(respond)
+    const { result, calls, marker } = await signIn(respond)
     await focusLater()
     await waitFor(() => expect(calls.me).toBe(1))
     await act(async () => {})
     expect(result.current.user).toEqual(ME)
-    expect(localStorage.getItem('signedIn')).toBe('t')
+    expect(localStorage.getItem('signedIn')).toBe(marker)
   })
 
   it('clears the session on a 401', async () => {
