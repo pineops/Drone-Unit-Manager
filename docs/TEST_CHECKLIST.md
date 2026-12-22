@@ -917,7 +917,8 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 ### 49.5 Forged forwarding headers
 - [ ] From another machine: `curl -H 'X-Forwarded-For: 203.0.113.9' -H 'CF-Connecting-IP: 203.0.113.9' -H 'X-Real-IP: 203.0.113.9'` a wrong sign-in to `/api/auth/login`; the Audit Log records the machine's own address, not 203.0.113.9
 - [ ] From another container on Docker's default bridge (`docker run --rm curlimages/curl ...` with the same headers, aimed at the VM's address and Caddy's port): the Audit Log records that container's path (its own address or the bridge gateway as Caddy saw it), never 203.0.113.9
-- [ ] From a container attached to the `edge` network but sending straight to `drone-unit-manager:8000` with `X-Forwarded-For: 203.0.113.9`: this is the one place the header is believed, which is why the edge network holds only Caddy and the app. `docker network inspect <folder>_edge` lists only those two
+- [ ] From a container attached to the `edge` network but sending straight to `drone-unit-manager:8000` with `X-Forwarded-For: 203.0.113.9`: the Audit Log records that container's own edge address, never 203.0.113.9, because the app believes the header only from Caddy's fixed address (`TRUSTED_PROXIES`, `CADDY_IP` as a /32). `docker network inspect <folder>_edge` lists only Caddy and the app
+- [ ] A wrong sign-in through Caddy from a known machine records that machine's address, so Caddy's own header is still believed
 
 ### 49.6 Backup, update and revert
 - [ ] Without a backup public key in Settings, `sudo scripts/backup.sh` refuses and writes nothing

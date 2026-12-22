@@ -173,9 +173,11 @@ fresh install, with the secret key (`docs/upgrading.md`, "Restoring a backup").
 
 **Off the data volume: `scripts/backup.sh`.** A copy inside the volume is lost with it. `scripts/backup.sh` asks the
 running app for an online copy of both databases and the upload folder, encrypted inside the container to the same
-backup public key, and writes it to `/var/backups/drone-unit-manager/<YYYY-MM-DD>.tar.age`. Nothing unencrypted is
-written on the machine. With no public key set in the app (and no `--key` file) it refuses. A failed run publishes
-nothing and leaves an earlier backup for the same date as it was. Run it once by hand to check it:
+backup public key, and writes it to `/var/backups/drone-unit-manager/<YYYY-MM-DD>.tar.age`. Only that encrypted file
+reaches `/var/backups/drone-unit-manager`; during the run the app keeps a plain copy of each database in a private
+`.backup-*` folder in the data volume, removed as soon as it is in the archive. With no public key set in the app
+(and no `--key` file) it refuses. A failed run publishes nothing and leaves an earlier backup for the same date as
+it was. Run it once by hand to check it:
 
     sudo scripts/backup.sh
 
