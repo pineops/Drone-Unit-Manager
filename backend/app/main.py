@@ -382,6 +382,7 @@ def _health_warnings(db) -> list[str]:
     from app.models.setting import Setting
     from app.services.backup_jobs import get_backup_enabled, get_backup_public_key
     from app.services.scheduler import scheduler_running
+    from app.routers.auth import untrusted_forwarding_peer
     from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
         Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token", "smtp_username",
@@ -405,6 +406,11 @@ def _health_warnings(db) -> list[str]:
     unwritable = _unwritable_upload_folders()
     if unwritable:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")
+    peer = untrusted_forwarding_peer()
+    if peer:
+        warnings.append(f"Requests arrive with forwarding headers from {peer}, which TRUSTED_PROXIES does not name, "
+                        "so every visitor behind it shares one address for sign-in limits and the audit log. "
+                        "Name only your reverse proxy in TRUSTED_PROXIES (docs/self-hosting.md, Troubleshooting)")
     return warnings
 
 

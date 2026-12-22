@@ -240,6 +240,7 @@ def _own_user_out(db: Session, user: User) -> UserOut:
 _DUMMY_HASH = "$2b$12$tYed0VZP9TYZnGi8GM9ciui5Mm6TZ61SIzb5EKZewqo5gVGMFz/0"
 
 _warned_untrusted_proxy = False
+_untrusted_forwarding_peer: str | None = None
 
 
 @lru_cache(maxsize=4)
@@ -318,18 +319,27 @@ def _forwarded_ip(request) -> str | None:
 
 
 def _warn_untrusted_forwarding(request, peer: str) -> None:
-    """Log once when forwarding headers arrive from a peer that is not trusted,
-    the sign of a reverse proxy that TRUSTED_PROXIES does not name yet. Until
-    it does, every client behind that proxy shares one login rate limit."""
-    global _warned_untrusted_proxy
+    """Note a peer that sends forwarding headers but is not trusted, the sign of
+    a reverse proxy that TRUSTED_PROXIES does not name yet. Until it does, every
+    client behind that proxy shares one login rate limit. The newest such peer
+    is kept for the health warnings; the log says it once."""
+    global _warned_untrusted_proxy, _untrusted_forwarding_peer
+    if not any(request.headers.get(h) for h in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip")):
+        return
+    _untrusted_forwarding_peer = peer
     if _warned_untrusted_proxy:
         return
-    if any(request.headers.get(h) for h in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip")):
-        _warned_untrusted_proxy = True
-        logger.warning(
-            "Forwarding headers arrived from %s, which is not in TRUSTED_PROXIES, so they are "
-            "ignored and clients behind it share one rate limit. Set TRUSTED_PROXIES to that "
-            "proxy's address to use the real client address.", peer)
+    _warned_untrusted_proxy = True
+    logger.warning(
+        "Forwarding headers arrived from %s, which is not in TRUSTED_PROXIES, so they are "
+        "ignored and clients behind it share one rate limit. Set TRUSTED_PROXIES to that "
+        "proxy's address to use the real client address.", peer)
+
+
+def untrusted_forwarding_peer() -> str | None:
+    """The last peer that sent forwarding headers without being trusted, since
+    the app started; None when there has been none."""
+    return _untrusted_forwarding_peer
 
 
 def _validate_password(password: str):

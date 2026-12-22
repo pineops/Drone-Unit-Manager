@@ -17,7 +17,7 @@ import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { DEFAULT_ORG_LOCATION } from '@/lib/location'
 import { TIMEZONES } from '@/lib/utils'
 import { IDLE_LOCK_MINUTES, idleLockLabel } from '@/lib/idleLock'
-import { Save, Loader2, Upload, Download, UserPlus, Key, Trash2, Shield, Image as ImageIcon, ChevronUp, ChevronDown, ExternalLink, X, Edit2, MapPin, Search, GripVertical } from 'lucide-react'
+import { Save, Loader2, Upload, Download, UserPlus, Key, Trash2, Shield, Image as ImageIcon, ChevronUp, ChevronDown, ExternalLink, X, Edit2, MapPin, Search, GripVertical, AlertTriangle } from 'lucide-react'
 import { SIDEBAR_META, GROUP_ORDER } from '@/lib/sidebarNav'
 
 const IntegrationsContent = React.lazy(() => import('@/pages/IntegrationsPage'))
@@ -195,14 +195,16 @@ function SettingsTabs() {
   const [addingUser, setAddingUser] = useState(false)
 
   // The running version, and whether the API docs exist (only when the server
-  // sets EXPOSE_API_DOCS). Both come from the admin-only health details.
+  // sets EXPOSE_API_DOCS), and the server's warnings. All come from the admin-only health details.
   const [apiDocs, setApiDocs] = useState(false)
   const [appVersion, setAppVersion] = useState('')
+  const [healthWarnings, setHealthWarnings] = useState([])
   useEffect(() => {
     if (!isAdmin) return
     api.get('/health/details').then(h => {
       setApiDocs(h?.api_docs === true)
       setAppVersion(h?.version || '')
+      setHealthWarnings(Array.isArray(h?.warnings) ? h.warnings : [])
     }).catch(() => {})
   }, [isAdmin])
 
@@ -1438,6 +1440,17 @@ function SettingsTabs() {
       </div>
   )
 
+  const renderHealthWarnings = () => isAdmin && healthWarnings.length > 0 && (
+      <section aria-labelledby="server-warnings-heading" className="bg-card border border-border rounded-xl p-6">
+        <h3 id="server-warnings-heading" className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
+          <AlertTriangle className="w-5 h-5 text-warning" aria-hidden="true" /> Server Warnings
+        </h3>
+        <ul className="list-disc pl-5 text-sm text-foreground space-y-1 break-words">
+          {healthWarnings.map(w => <li key={w}>{w}</li>)}
+        </ul>
+      </section>
+  )
+
   const renderApiDocs = () => isAdmin && apiDocs && (
       <div className="bg-card border border-border rounded-xl p-6">
         <h3 className="text-lg font-semibold text-foreground mb-2">API Documentation</h3>
@@ -1707,6 +1720,7 @@ function SettingsTabs() {
       {/* General Tab */}
       {activeTab === 'general' && (
       <div className="space-y-6 max-w-2xl">
+      {renderHealthWarnings()}
       {renderProfile()}
       {renderChangePassword()}
       <SignedInDevicesCard key={devicesVersion} />

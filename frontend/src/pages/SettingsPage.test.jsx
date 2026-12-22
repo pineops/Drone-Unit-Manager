@@ -795,6 +795,23 @@ describe('SettingsPage settings fixes', () => {
     expect(await screen.findByText('Drone Unit Manager 9.8.7')).toBeInTheDocument()
   })
 
+  it('lists the server warnings for an admin', async () => {
+    mockMount()
+    const warning = 'Requests arrive with forwarding headers from 192.0.2.40, which TRUSTED_PROXIES does not name'
+    server.use(http.get('/api/health/details', () => HttpResponse.json({ status: 'ok', version: '9.8.7', warnings: [warning] })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const card = await screen.findByRole('region', { name: 'Server Warnings' })
+    expect(within(card).getByText(warning)).toBeInTheDocument()
+  })
+
+  it('shows no server warnings card when there are none', async () => {
+    mockMount()
+    server.use(http.get('/api/health/details', () => HttpResponse.json({ status: 'ok', version: '9.8.7', warnings: [] })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    await screen.findByText('Drone Unit Manager 9.8.7')
+    expect(screen.queryByRole('region', { name: 'Server Warnings' })).toBeNull()
+  })
+
   it('does not ask for the admin-only health details for a supervisor', async () => {
     let asked = false
     mockMount()
