@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { renderWithProviders } from '@/test/render'
@@ -204,5 +204,40 @@ describe('WeatherPage', () => {
     await user.click(screen.getByRole('button', { name: /Check Weather/ }))
     await user.click(screen.getByRole('button', { name: 'Pick map point' }))
     expect(geocoded).toBe(false)
+  })
+
+  it('checks the default location again with address lookup off', async () => {
+    const requested = mockBriefingRecorder([
+      http.get('/api/settings/outside_address_lookup', () =>
+        HttpResponse.json({ key: 'outside_address_lookup', value: 'false' })),
+    ])
+    const { user } = renderWithProviders(<WeatherPage />, { role: 'admin' })
+    await screen.findByText('GO')
+    expect(await screen.findByDisplayValue('HQ')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Check Weather/ }))
+
+    await waitFor(() => expect(requested).toHaveLength(2))
+    expect(requested.at(-1)).toBe('38.8977,-77.0365')
+  })
+
+  it('drops the old name when a map point is picked with address lookup off', async () => {
+    localStorage.removeItem('weather-recent-locations')
+    const requested = mockBriefingRecorder([
+      http.get('/api/settings/outside_address_lookup', () =>
+        HttpResponse.json({ key: 'outside_address_lookup', value: 'false' })),
+    ])
+    const { user } = renderWithProviders(<WeatherPage />, { role: 'admin' })
+    await screen.findByDisplayValue('HQ')
+
+    await user.click(screen.getByRole('button', { name: 'Pick map point' }))
+    expect(screen.getByLabelText('Coordinates')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: /Check Weather/ }))
+
+    await waitFor(() => expect(requested.at(-1)).toBe('38.473400,-99.186600'))
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('weather-recent-locations'))
+      expect(saved[0].label).toBe('38.4734, -99.1866')
+    })
   })
 })

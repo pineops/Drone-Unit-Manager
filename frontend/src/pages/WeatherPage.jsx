@@ -85,6 +85,9 @@ export default function WeatherPage() {
       const { lat, lon, name } = resolveOrgLocation(settings)
       setCoords({ lat: String(lat), lon: String(lon) })
       setAddressInput(name)
+      // The default's coordinates, not an address to look up: Check Weather
+      // uses them as they are, with address lookup on or off.
+      setCoordsChosen(true)
       setLoading(true)
       try {
         const data = await api.get(`/weather/briefing?lat=${lat}&lon=${lon}`)
@@ -214,7 +217,9 @@ export default function WeatherPage() {
                 onSelect={async (newLat, newLon) => {
                   setCoords({ lat: newLat.toFixed(6), lon: newLon.toFixed(6) })
                   setCoordsChosen(true)
-                  // Fill the address field from the clicked point (best effort).
+                  // The old name no longer fits; fill it from the clicked point (best
+                  // effort), or leave it empty so the coordinates label the location.
+                  setAddressInput('')
                   if (lookupOff) return
                   try {
                     const r = await api.get(`/geocode/reverse?lat=${newLat}&lon=${newLon}`)
