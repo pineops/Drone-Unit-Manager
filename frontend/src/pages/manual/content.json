@@ -173,12 +173,29 @@
         "title": "Staying signed in, signing out and the idle lock",
         "summary": "The app signs you out when you stop using it, so a screen left open cannot be used by someone else.",
         "notes": [
-          "A session lasts up to 12 hours.",
+          "A session lasts up to 12 hours. Closing the browser also ends it.",
           "The idle lock signs you out of that browser when you have not used it for a while. The default is 30 minutes. Activity in any open tab keeps every tab signed in.",
+          "The server keeps the same limit. A session left unused for that long ends on the server too, even if the browser is still open.",
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
-          "Choosing **Log out** signs you out on every device you use, not only this one.",
-          "Changing a password, changing a role or disabling an account also signs that person out everywhere."
+          "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
+          "Changing a password, changing a role, changing an email address or disabling an account signs that person out everywhere. When you change your own email or password, this device stays signed in."
+        ]
+      },
+      {
+        "id": "signed-in-devices",
+        "title": "Signed-in devices",
+        "summary": "See every browser where you are signed in, and sign out of any you do not use or recognize. Everyone can do this.",
+        "steps": [
+          "Open **Settings**. On the **General** tab, find the **Signed-in Devices** card, below **Change Password**.",
+          "Each row names the browser and system, such as Chrome on Windows, with when it signed in and was last used. This browser is marked **This device**.",
+          "To sign out of one device, choose **Sign out** on its row.",
+          "To sign out everywhere except here, choose **Sign out other devices**, then confirm."
+        ],
+        "notes": [
+          "If you see a device you do not recognize, sign it out, then change your password.",
+          "**Sign out** on the row marked **This device** signs you out here, the same as **Log out**.",
+          "When no other device is signed in, **Sign out other devices** is greyed out and says so."
         ]
       },
       {
@@ -192,7 +209,7 @@
         ],
         "notes": [
           "A password needs at least 12 characters, one capital letter and one number.",
-          "You need your current password to set a new one. After the change, the app keeps you signed in on this device.",
+          "You need your current password to set a new one. After the change, the app keeps you signed in on this device and signs you out everywhere else.",
           "Only an admin can change a display name. Everyone can change their own email.",
           "If you forget your password, ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
           "Changing or resetting a password signs that person out on every other device."
@@ -2604,13 +2621,15 @@
           "To switch a sign-in off without deleting it, choose **Active** in the **Status** column so it reads **Disabled**.",
           "Use the pencil icon (**Edit user**) to change the display name, email, role or linked pilot.",
           "Use the key icon (**Reset password**), type a new password and choose **Set**.",
+          "To sign a person out on every device, for example after a lost phone, choose the pencil icon (**Edit user**), then **Sign out of all devices**, and confirm.",
           "Use the bin icon (**Delete user**) to remove a person."
         ],
         "notes": [
           "Usernames and passwords are case-sensitive.",
           "Link a person to their pilot record so that the \"own records\" rules work for them. A badge on the row warns when no pilot is linked.",
           "You cannot change your own role or status, or delete yourself. The last active admin cannot be demoted, disabled or deleted.",
-          "Resetting a password signs that person out on their other devices.",
+          "Resetting a password, or changing a role, email or status, signs that person out on every device.",
+          "The **Email Readiness** card on the **General** tab lists active users with no email address. A coming update sends sign-in codes by email, so give each of them one.",
           "What each role can do is set in **Role Permissions**, below the user list. See **Changing what each role can do** under Signing In and Your Account.",
           "Your own password and profile are covered under **Your profile and password**."
         ]

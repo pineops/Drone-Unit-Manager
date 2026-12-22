@@ -83,7 +83,8 @@ jobs:
           TAG=$(echo '${{ steps.meta.outputs.tags }}' | head -n1)
           DATA=$(mktemp -d)
           start_and_check() {
-            docker run -d --name dum-smoke -p 18000:8000 -v "$DATA":/app/data "$@" "$TAG"
+            docker run -d --name dum-smoke -p 18000:8000 -v "$DATA":/app/data \
+              -e PUBLIC_ORIGIN=http://localhost:18000 "$@" "$TAG"
             for i in $(seq 1 60); do
               if curl -fsS http://localhost:18000/api/health > /tmp/health.json 2>/dev/null; then
                 break
