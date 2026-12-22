@@ -925,3 +925,53 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 ### 49.7 API token of a dormant-locked admin
 - [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and do not try to sign in as them. Their token's next request returns 401, the account now shows as locked for inactivity (the Audit Log has a System lock entry), and Settings, API Tokens still lists the token as active (not revoked)
 - [ ] An admin resets that admin's password (which unlocks the account); the same token works again
+
+## 50. Security Redesign Audit Fixes: Restore Drill, Held Links, Sign-out on Restore and the Proxy Warning (4.0.0)
+
+Run on staging with made-up data only. Take a staging backup first; every check here replaces data.
+
+### 50.1 Hold prompt with linked photos
+The restore API on a running install takes a signed-in admin's browser session only. On the staging page, signed in
+as an admin, open the browser console and run this; it asks for the backup file and its secret key:
+
+    const pick = Object.assign(document.createElement('input'), { type: 'file' })
+    pick.onchange = async () => {
+      const form = new FormData()
+      form.append('file', pick.files[0])
+      form.append('backup_secret_key', prompt('Backup secret key'))
+      form.append('confirm_restore', 'REPLACE ALL DATA')
+      if (confirm('Add RESTORE HELD ITEMS?')) form.append('confirm_holds', 'RESTORE HELD ITEMS')
+      const resp = await fetch('/api/backup/import', { method: 'POST', body: form })
+      console.log(resp.status, await resp.json())
+    }
+    pick.click()
+
+- [ ] Export a backup (no telemetry). Then add a made-up flight, upload a made-up photo, link it to that flight and place the photo on legal hold. Run the snippet without RESTORE HELD ITEMS: 409, `held_items` lists the photo, and the flight, the photo and the link are all still there
+- [ ] Run it again with RESTORE HELD ITEMS: 200. The Audit Log has a `restore_held_item` entry for the photo and one import summary
+- [ ] With a held photo linked to a flight and an incident that are both in the backup, unchanged since: no hold prompt (200 with only REPLACE ALL DATA)
+- [ ] Export a backup with telemetry while a held photo is linked to a flight with a track. Re-import or refresh that flight's telemetry so its points change, then restore: 409 lists the photo
+- [ ] The same request sent with an API token (`Authorization: Bearer dum_...`, from curl) gets 401 and changes nothing
+
+### 50.2 Everyone signs in again after a restore
+Before each restore below: sign in on a second browser and tick "Trust this device"; ask for a password reset link for
+a made-up pilot (do not open it); start an email change for that pilot (do not open the link).
+- [ ] In-app restore (50.1 snippet): afterwards the restoring admin's own tab goes to the sign-in screen on its next request, and so does the second browser
+- [ ] The second browser asks for a sign-in code again (the trusted device is gone); the reset link and the email-change link both say the link has expired or was already used
+- [ ] `sudo scripts/restore.sh <backup>` on the Compose staging VM: its output includes "Ended every sign-in in the restored data", and the same three checks hold after it
+- [ ] `sudo scripts/revert.sh` after an update: the same three checks hold
+- [ ] Setup page restore on a fresh install (empty data folder, install token, `.zip.age` and its secret key): the restore finishes on the sign-in screen and signing in works with a code
+
+### 50.3 Restore paths in the docs and the app
+- [ ] Settings, General, Backup & Restore says a backup made there is restored on the Setup page of a fresh install, and a `scripts/backup.sh` backup with `scripts/restore.sh`; no text anywhere mentions an admin token for restore
+- [ ] Follow `docs/upgrading.md`, "Restoring a backup", for an app-made `.zip.age` on the Compose staging VM, step by step: the data comes back and the old data is still in the backup taken in step 1
+- [ ] User manual, Backup & Restore, **Restoring a backup** describes the same path
+- [ ] Restore onto staging with a different `SECRETS_KEY` from the one the backup was made with: no code can be emailed; `python -m app.cli admin-signin <username>` gets an admin in; Settings, General, **Server Warnings** names the SMTP password (and Skydio token if set); entering the SMTP password again and **Send Test Email** works, and the warning goes
+
+### 50.4 Forwarding headers from an untrusted peer
+- [ ] With `TRUSTED_PROXIES` naming only the proxy in front of the app, after a few sign-ins Settings, General shows no **Server Warnings** card (or none about forwarding headers)
+- [ ] Set `TRUSTED_PROXIES` to an unrelated documentation address (for example `192.0.2.250/32`) and restart. Sign in once through the proxy: Settings, General, **Server Warnings** says requests arrive with forwarding headers from the proxy's address, which `TRUSTED_PROXIES` does not name, and points to `docs/self-hosting.md`
+- [ ] The card has a heading, reads at 320 px wide without sideways scrolling, and is read out by a screen reader as a region named Server Warnings
+- [ ] Put `TRUSTED_PROXIES` back and restart: the warning is gone
+
+### 50.5 One confirmed address per account
+- [ ] Two made-up users ask to change to the same new address. Open the first link: confirmed. Open the second: "Another account already uses this email address", and the second user keeps their old address and stays signed in
