@@ -1323,11 +1323,11 @@ def _fail_summary_writes(monkeypatch, times=1):
     left = [times]
 
     def failing(real):
-        def write(*args):
+        def write(*args, **kwargs):
             if left[0]:
                 left[0] -= 1
                 raise RuntimeError("audit write refused")
-            return real(*args)
+            return real(*args, **kwargs)
         return write
 
     for name in ("_insert_row", "_update_row"):
