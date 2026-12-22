@@ -820,3 +820,46 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] On the host, `sqlite3 <data folder>/drone_unit_manager.db "update audit_logs set details='x' where id=(select min(id) from audit_logs)"` fails with "audit_logs is append-only"; the same for `delete from audit_logs where id=...`
 - [ ] A restore still succeeds, and afterwards the same update and delete still fail
 - [ ] Ordinary work (edit a pilot, run a Skydio sync) still adds audit entries as before
+
+## 48. Security Redesign Phase 6: API Tokens, Legal Hold Release, Outside Services and Flight Soft Delete (4.0.0)
+
+Setup: staging upgraded from the phase 5 build with a copy of production data, an admin login, a supervisor login, a pilot login, and an API token (All areas, read and write) made by the admin. Use made-up flights for anything that deletes.
+
+### 48.1 API tokens
+- [ ] `curl -H "Authorization: Bearer <token>" https://<staging>/api/flights` works
+- [ ] Disable the admin who made the token; the same call returns 401 "Token owner is no longer an active admin". Enable the account again and it works
+- [ ] Change that admin to supervisor; the call returns 401. Change back to admin and it works
+- [ ] With the token, `DELETE /api/documents/<id>/purge`, `DELETE /api/photos/<id>/purge` and `DELETE /api/flights/<id>/purge` each return 403 "This action needs a signed-in session"
+- [ ] With the token, `PUT /api/photos/<id>/hold` with `{"legal_hold": false, "reason": "test"}` on a held photo returns 403, and the photo stays held
+- [ ] Make a token with only Reports & Dashboard; `POST /api/export/flights/import` returns 403, and `GET /api/export/flights/csv` still works. A token with Flights reaches the import
+
+### 48.2 Legal hold release
+- [ ] As the supervisor, place a photo and a document on legal hold; the padlock shows. The supervisor sees no Release legal hold control on them
+- [ ] As the admin, choose Release legal hold on the photo; a window asks for a reason. Release hold with the reason empty shows "Enter a reason for releasing the hold." under the field, read out by a screen reader, and nothing changes
+- [ ] Type a reason and release; the padlock goes, and the Audit Log shows the release with "Reason: <your text>"
+- [ ] Repeat for the document on Documents
+- [ ] Keyboard only: Tab reaches the reason field, Cancel and Release hold with a visible focus ring; Escape closes the window and focus returns to the padlock
+
+### 48.3 Outside services
+- [ ] Settings, General, Outside Services lists five switches, all ticked after the upgrade, each saying what it receives
+- [ ] Untick Address lookup and save. Weather: the box is labeled Coordinates and says lookup is off; typing an address and Check Weather says so and sends nothing; clicking the map fills no address. Settings, Default Location: Search is greyed out and says why
+- [ ] With Address lookup off, run a Skydio sync; new flights get no addresses and the log shows no Nominatim calls. Turn it on again; the next daily backfill fills them
+- [ ] Untick Map backgrounds and save. Flights, a flight page, Weather, Airspace and a dock page show markers on a blank map with "Map backgrounds are turned off in Settings." The browser network tab shows no tile.openstreetmap.org requests
+- [ ] Untick Aviation weather; the Weather briefing shows a note that METAR, TAF, visibility and ceiling are not shown, and the advisory reason names it. Do the same for Forecast weather
+- [ ] Untick ADS-B; Airspace says no location is sent, Refresh is greyed out, and clicking the map fetches nothing
+- [ ] Tick all five again and save; every page works as before
+- [ ] As a pilot, Settings shows no Outside Services card, and the pages above follow the admin's switches
+
+### 48.4 Flight soft delete
+- [ ] The log shows migration 0023 ran
+- [ ] As the supervisor, delete one made-up flight from its row. The confirm says it moves to Deleted. It leaves the Flights list, the Needs Review count, the dashboard, Analytics, Reports, the calendar, the pilot page, the equipment pages, search and the CSV export
+- [ ] Choose Deleted on Flights; the flight is listed with date, pilot and who deleted it. Restore brings it back everywhere, with its telemetry, photos and incident links
+- [ ] Tick 101 flights across two pages (or use the API with 101 ids); Delete is greyed out with "Delete takes at most 100 flights at a time." and the API returns 422
+- [ ] Bulk delete 3 made-up flights; the Audit Log shows one bulk_delete entry naming the ids
+- [ ] Open a deleted flight's address `/flights/<id>`; it says the flight was not found. GPX and KML downloads for it return 404
+- [ ] As the supervisor, Deleted shows no Purge. As the admin, Purge on a deleted flight removes it for good, and the Audit Log shows a purge entry
+- [ ] Link a photo to a made-up flight, hold the photo, delete the flight; Deleted shows Held evidence and no Purge, and `DELETE /api/flights/<id>/purge` returns 409. Release the hold and purge works
+- [ ] Link a held photo to an incident; deleting the incident is refused with a message about the hold
+- [ ] Run a Skydio sync after deleting a synced flight; the flight does not come back as a new flight
+- [ ] Grant pilots Delete flights at Own; a pilot's Deleted list shows only their own flights and they can restore them
+- [ ] Keyboard only on Flights: Tab reaches Deleted, the window's Restore and Purge buttons, and Close, with a visible focus ring; at 320px wide the window fits without sideways scrolling

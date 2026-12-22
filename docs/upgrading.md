@@ -177,6 +177,25 @@ without it every visitor shares the proxy's address.
   restore lifts them, inside its own transaction, to detach this install's
   entries from the user ids it replaces; they are back before it commits.
   To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
+- **API tokens follow their owner.** A token stops working (401) as soon as
+  the admin who made it is disabled or is no longer an admin, and works again
+  if that changes back. Releasing a legal hold and purging deleted flights,
+  documents or photos need a signed-in admin; tokens get 403. Flight imports
+  (`/api/export/flights/import`, `/api/export/excel/import`) need the Flights
+  area; a token with only Reports & Dashboard now gets 403 there.
+- **Releasing a legal hold needs an admin and a reason.** Supervisors still
+  place holds. The reason goes on the audit entry.
+- **Outside services have switches.** Settings, General, **Outside Services**
+  has one switch each for address lookup, map backgrounds, aviation weather,
+  forecast weather and ADS-B. All start on, so nothing changes until an admin
+  turns one off. The user manual lists what each receives.
+- **Deleting a flight moves it to Deleted.** Migration 0023 adds
+  `flights.deleted_at` and `flights.deleted_by_id`. A deleted flight leaves
+  every list, total, report and export but keeps its telemetry and links, and
+  can be restored from **Deleted** on the Flights page. Only a signed-in admin
+  purges, and not while a linked photo is on legal hold. Bulk delete takes at
+  most 100 flights. To go back, see "Roll back a release with migration 0023"
+  in `ROLLBACK.md`.
 
 ## 3.7.2: what changes on upgrade
 

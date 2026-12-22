@@ -310,9 +310,9 @@
           "**Create**: Supervisors and Pilots can add flights, flight plans, incidents, logs, maintenance records and calendar events. Viewers cannot.",
           "**Edit**: Supervisors can edit all of these records, and also pilot profiles, documents and photos. Pilots can edit only their own. Viewers cannot.",
           "**Delete flights**: Supervisors only.",
-          "**Supervisors and admins only**: reviewing flights and bulk actions, approving or denying flight plans, resolving and deleting incidents, maintenance schedules, fleet management, deleting checkouts, adding, deleting or merging pilots, certifications, checklist templates, restoring documents and legal hold, folders, alerts, operating authority, and sending the email digest to another address.",
+          "**Supervisors and admins only**: reviewing flights and bulk actions, approving or denying flight plans, resolving and deleting incidents, maintenance schedules, fleet management, deleting checkouts, adding, deleting or merging pilots, certifications, checklist templates, restoring documents and placing a legal hold, folders, alerts, operating authority, and sending the email digest to another address.",
           "**Pilots and supervisors**: completing maintenance tasks, updating a vehicle's location, checking equipment in and out, completing checklists, seeing pilot email and phone, and generating reports.",
-          "**Admins only**: vehicle registrations management and the audit log.",
+          "**Admins only**: vehicle registrations management, the audit log, releasing a legal hold, and purging deleted flights, documents and photos.",
           "A flight added by hand always starts as **Needs Review**. If someone without review rights edits a reviewed flight, it goes back to the review queue. Only reviewed flights count toward flight requirements."
         ]
       },
@@ -562,7 +562,8 @@
         "notes": [
           "Everyone who can sign in can use the Weather page.",
           "The server fetches the weather from public services, so the page needs the internet.",
-          "If an address is not found, you see No match for that address. Try a nearby town or use numbers."
+          "If an address is not found, you see No match for that address. Try a nearby town or use numbers.",
+          "An admin can turn off address lookup, aviation weather or forecast weather under **Outside Services** in Settings. With address lookup off, the box is labeled **Coordinates** and takes numbers only. With a weather source off, a note under the answer says what is not shown."
         ]
       },
       {
@@ -630,7 +631,8 @@
         "notes": [
           "Nothing is searched until you click the map.",
           "The data comes from a community feed (adsb.lol) and needs the internet. It shows only aircraft that broadcast ADS-B, so some will be missing. It is not an airspace authorization.",
-          "Everyone who can sign in can use the page."
+          "Everyone who can sign in can use the page.",
+          "An admin can turn ADS-B off under **Outside Services** in Settings. The page then sends no location, shows no aircraft and says so."
         ]
       },
       {
@@ -881,17 +883,36 @@
           "To review everything on the page, choose **Approve Page** (it shows how many flights it covers) and confirm.",
           "To change several flights, use the selection bar above the list. With nothing ticked it reads **0 selected** and **Select flights to use these actions**, and its controls are greyed out. Tick the flights (the box in the heading selects the whole page) and the bar shows how many are selected.",
           "In that bar, pick **Reassign pilot…** or **Set purpose…**, or choose **Mark reviewed**. A message shows exactly what will change. Confirm to go ahead.",
-          "To remove flights, choose **Delete** in the bar, or the trash icon on one row, and confirm."
+          "To remove flights, choose **Delete** in the bar, or the trash icon on one row, and confirm. They move to **Deleted**, where they can be restored."
         ],
         "notes": [
           "Reviewing, **Approve Page** and the selection boxes are for supervisors and admins by default.",
           "**Reassign pilot…** and **Set purpose…** also need permission to edit every flight, which supervisors have. **Delete** needs permission to delete any flight. Pilots cannot delete flights by default.",
           "Pilots can edit only their own flights by default. That means flights flown by their own pilot record, or logged by them. They cannot change the pilot on a flight.",
           "If someone who cannot review changes a flight that is already **Reviewed**, it goes back to **Needs Review**.",
-          "Deleting a flight also removes its telemetry. It cannot be undone.",
+          "A deleted flight keeps its telemetry and its photo, media and incident links. See **Deleted flights** below.",
           "The number beside **Flights** in the sidebar shows how many flights wait for review.",
           "An admin can change who may review, edit and delete under **Settings**.",
-          "The selection bar stays just under the page header while you scroll a long list, so it is always in reach."
+          "The selection bar stays just under the page header while you scroll a long list, so it is always in reach.",
+          "**Delete** in the selection bar takes at most 100 flights at a time, one full page. With more ticked, the button is greyed out and the bar says so."
+        ]
+      },
+      {
+        "id": "deleted-flights",
+        "title": "Deleted flights",
+        "summary": "Deleting a flight does not remove it at once. It moves to **Deleted**, out of every list, total, report and export, and can be brought back.",
+        "steps": [
+          "On the **Flights** page, choose **Deleted** at the top.",
+          "The window lists each deleted flight with its date, pilot, and when and by whom it was deleted.",
+          "To bring one back, choose **Restore**. It returns to every list, total and report with its telemetry and links.",
+          "To remove one for good, an admin chooses **Purge** and confirms in **Delete permanently**."
+        ],
+        "notes": [
+          "**Deleted** and **Restore** need permission to delete flights, which supervisors have by default. Someone who may delete only their own flights sees and restores only those.",
+          "A deleted flight does not count toward flight requirements, the dashboard, Analytics, reports, the calendar, equipment totals or the email digest.",
+          "A drone provider sync or a file import does not bring a deleted flight back as a new one.",
+          "Purging removes the flight, its telemetry, and its photo, media and incident links. It cannot be undone. Only an admin signed in to the app can purge, not an API token.",
+          "A flight linked to a photo on legal hold shows **Held evidence** and cannot be purged until the hold is released."
         ]
       },
       {
@@ -2351,7 +2372,8 @@
         "notes": [
           "Resolving and deleting are for supervisors and admins by default. The check mark is hidden once a report is **closed**.",
           "Deleting asks you to confirm and cannot be undone.",
-          "An admin can change who may create, edit, resolve or delete reports under **Settings**."
+          "An admin can change who may create, edit, resolve or delete reports under **Settings**.",
+          "A report linked to a photo on legal hold cannot be deleted until the hold is released."
         ]
       }
     ]
@@ -2403,13 +2425,13 @@
         "steps": [
           "Find the photo card. The icons are under the photo.",
           "Choose the pencil icon (**Edit**) to open **Edit Photo**, change the details and save.",
-          "Choose the padlock icon to place a photo on legal hold, or to release the hold.",
+          "Choose the padlock icon (**Place on legal hold**) to place a photo on legal hold. To release it, an admin chooses the padlock (**Release legal hold**), types a reason and chooses **Release hold**.",
           "Choose the bin icon (**Delete**) and confirm to remove it."
         ],
         "notes": [
           "A deleted photo goes to **Recently deleted**. It is not gone for good. See **Deleting, Recently Deleted and Legal Hold** under Documents.",
           "A photo on legal hold cannot be edited or deleted until the hold is released.",
-          "The pencil and bin show for people who may edit that photo. The padlock and **Recently deleted** show for supervisors and admins by default."
+          "The pencil and bin show for people who may edit that photo. The padlock and **Recently deleted** show for supervisors and admins by default. Only admins can release a hold."
         ]
       },
       {
@@ -2498,13 +2520,15 @@
           "To delete a document, choose the bin icon (**Delete**) on its row and confirm in **Delete Document**.",
           "To bring one back, choose **Recently deleted** at the top of the page, find the item and choose **Restore**.",
           "To remove one for good, an admin chooses **Purge** in that window and confirms in **Delete permanently**.",
-          "To protect a file, choose the padlock icon (**Place on legal hold**). Choose it again to release the hold."
+          "To protect a file, choose the padlock icon (**Place on legal hold**).",
+          "To release a hold, an admin chooses the padlock (**Release legal hold**), types the reason under **Reason (required)** and chooses **Release hold**."
         ],
         "notes": [
-          "Restoring, and placing or releasing a legal hold, is for supervisors and admins by default. Only admins can purge.",
+          "Restoring and placing a legal hold are for supervisors and admins by default. Only admins can release a hold or purge.",
           "A file on legal hold shows a lock. It cannot be edited, deleted or purged until the hold is released. It can still be moved to another folder.",
           "Purging removes the file from the server and cannot be undone.",
-          "The window works the same for photos. Choose **Recently deleted** on **Photo Gallery**."
+          "The window works the same for photos. Choose **Recently deleted** on **Photo Gallery**.",
+          "The reason for a release is kept in the audit log. Releasing a hold and purging need an admin signed in to the app; an API token cannot do either."
         ]
       }
     ]
@@ -2626,7 +2650,26 @@
           "Check the result, then choose **Save as Default Location**."
         ],
         "notes": [
-          "Until you set one, the app starts on the White House in Washington, D.C."
+          "Until you set one, the app starts on the White House in Washington, D.C.",
+          "The search uses address lookup. With it turned off under **Outside Services**, the search is greyed out and says so."
+        ]
+      },
+      {
+        "id": "outside-services",
+        "title": "Outside services",
+        "summary": "Some features send a location to a service outside this server. Each service has its own switch, so an admin can stop sending to it. All start on. Admins only.",
+        "steps": [
+          "In **Settings**, on the **General** tab, find **Outside Services**.",
+          "Untick a service to stop sending to it, or tick it to start again. Each line says what that service receives.",
+          "Choose **Save Outside Services**."
+        ],
+        "notes": [
+          "**Address lookup (Nominatim, OpenStreetMap)** receives addresses typed on the Weather page and under **Default Location**, points clicked on the Weather map (rounded to about 11 meters), and the takeoff and landing points of synced, imported and backfilled flights, to fill in their addresses. Off: those addresses stay empty, and the search boxes take coordinates only.",
+          "**Map backgrounds (OpenStreetMap tiles)** receive the area and zoom of each map, asked for by each person's browser, which also sends that person's internet address. Off: maps show markers and paths on a blank background, with a note saying why.",
+          "**Aviation weather (aviationweather.gov)** receives the Weather page location, to find the nearest METAR station, and asks for its METAR and TAF. Off: the briefing leaves out METAR, TAF, visibility and ceiling, and says so.",
+          "**Forecast weather (Open-Meteo)** receives the Weather page location, for current conditions and the hourly forecast. Off: the briefing leaves those out, and says so.",
+          "**ADS-B traffic (adsb.lol)** receives the Airspace search point and the radius. Off: the Airspace page shows no aircraft, and says so.",
+          "The server checks each switch before it sends anything, so turning one off also stops the background address lookups for flights."
         ]
       },
       {
@@ -2779,7 +2822,10 @@
           "Treat a token like a password. Anyone who has it can act as you, within its access and areas.",
           "The areas are Fleet, Flights, Pilots, Certifications & Requirements, Maintenance, Operations, Documents & Media, Reports & Dashboard and Audit Log. **Audit Log** is not part of **All areas**. Tick it yourself if the program needs it.",
           "The list shows each token's start, access, areas, when it was last used and its status. Choose **Revoke** to switch one off.",
-          "Settings, users, backups and syncing can never be reached with a token."
+          "Settings, users, backups and syncing can never be reached with a token.",
+          "A token works only while the admin who made it is an active admin. If that account is disabled or is no longer an admin, the token stops working at once.",
+          "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
+          "Importing flights from a CSV or Excel file needs the **Flights** area (or **All areas**). **Reports & Dashboard** covers exports only."
         ]
       }
     ]
