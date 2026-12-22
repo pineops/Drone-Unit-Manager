@@ -489,3 +489,73 @@ def test_unset_public_origin_still_marks_the_cookie_secure(monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "")
     assert settings.secure_cookies
     assert settings.session_cookie_name == "__Host-dum_session"
+
+
+def test_a_bearer_that_is_not_an_api_token_gets_no_exemption(bare, admin_user):
+    """Only "Bearer dum_..." skips the check: a junk Authorization value cannot
+    carry a cross-site change made with the cookie past it."""
+    raw = session_cookie(admin_user)
+    resp = bare.post("/api/backup/import", headers={
+        **_cookie_only(raw), "Authorization": "Bearer junk", "Origin": "https://evil.example.com"},
+        files={"file": ("b.zip", b"PK\x05\x06" + b"\x00" * 18, "application/zip")})
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == REFUSED_DETAIL
+
+
+# 7. Sign-in from the wrong address -------------------------------------------------
+
+def test_sign_in_from_another_address_names_the_right_one(bare, pilot_user, caplog):
+    with caplog.at_level(logging.WARNING, logger="app.routers.auth"):
+        resp = bare.post("/api/auth/login", headers={"Origin": "http://192.0.2.10:3014"},
+                         json={"username": "pilot", "password": PILOT_PASSWORD})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "This app is set up for https://testserver; open it there."
+    assert "set-cookie" not in resp.headers
+    assert "PUBLIC_ORIGIN" in caplog.text
+
+
+def test_setup_from_another_address_is_refused(bare, db, tmp_path, monkeypatch):
+    from app.routers.backup import _install_token_path
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    with open(_install_token_path(), "w") as f:
+        f.write("install-token")
+    resp = bare.post("/api/auth/setup", headers={"X-Install-Token": "install-token", "Origin": "http://192.0.2.10"},
+                     json={"username": "founder", "password": "FounderPassw0rd!", "display_name": "Founder"})
+    assert resp.status_code == 400
+    assert "open it there" in resp.json()["detail"]
+
+
+def test_sign_in_with_the_right_or_no_origin_works(bare, pilot_user):
+    for headers in ({"Origin": "https://testserver"}, {}):
+        resp = bare.post("/api/auth/login", headers=headers, json={"username": "pilot", "password": PILOT_PASSWORD})
+        assert resp.status_code == 200, resp.text
+        bare.cookies.clear()
+
+
+# 8. Profile saves that change nothing -----------------------------------------------
+
+def test_saving_a_profile_with_no_email_unchanged_keeps_other_sessions(client, db, pilot_user):
+    """The page sends "" for a user with no email; that is not a change."""
+    assert pilot_user.email is None
+    here = session_cookie(pilot_user)
+    elsewhere = session_cookie(pilot_user)
+
+    resp = client.patch(ME, headers=cookie_headers(here), json={"email": ""})
+
+    assert resp.status_code == 200, resp.text
+    assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 200
+    assert db.query(AuditLog).filter(AuditLog.action == "update", AuditLog.entity_type == "user").count() == 0
+
+
+def test_linking_a_pilot_that_fills_the_email_ends_the_users_sessions(client, db, pilot_user, admin_headers):
+    from app.models.pilot import Pilot
+    pilot = Pilot(first_name="Kim", last_name="Ray", email="kim@example.com", status="active")
+    db.add(pilot)
+    db.commit()
+    raw = session_cookie(pilot_user)
+
+    resp = client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers, json={"pilot_id": pilot.id})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["email"] == "kim@example.com"
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 401

@@ -6,9 +6,10 @@ refuses the rest. A POST, PUT, PATCH or DELETE that carries the session cookie
 must name PUBLIC_ORIGIN in its Origin header, or carry Sec-Fetch-Site:
 same-origin, or it gets 403 before any route runs.
 
-A request with a bearer token is exempt: it is signed in by the token alone
-(get_current_user never reads the cookie when a bearer token is sent), and a
-page on another site cannot add that header without the API's consent.
+A request with an API token ("Bearer dum_...") is exempt: it is signed in by
+the token alone (get_current_user never reads the cookie when a bearer token is
+sent), and a page on another site cannot add that header without the API's
+consent. Any other Authorization value gets no exemption.
 """
 
 from fastapi.security.utils import get_authorization_scheme_param
@@ -18,6 +19,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import settings
+from app.services.api_tokens import TOKEN_PREFIX as API_TOKEN_PREFIX
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 REFUSED_DETAIL = "This request did not come from this site, so it was refused. Reload the page and try again."
@@ -26,7 +28,7 @@ REFUSED_DETAIL = "This request did not come from this site, so it was refused. R
 def cross_site_refused(headers: Headers) -> bool:
     """Whether a state-changing request with these headers must be refused."""
     scheme, credentials = get_authorization_scheme_param(headers.get("authorization"))
-    if scheme.lower() == "bearer" and credentials:
+    if scheme.lower() == "bearer" and credentials.startswith(API_TOKEN_PREFIX):
         return False
     if settings.session_cookie_name not in cookie_parser(headers.get("cookie", "")):
         return False
