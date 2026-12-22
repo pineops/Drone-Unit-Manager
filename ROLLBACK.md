@@ -183,8 +183,10 @@ before a version rollback to 3.7.2 if the older release is to run the old way.
    3.7.2 release): one `drone-unit-manager` service with
    `ports: - "${PORT:-3014}:8000"` and the same `dum-data` volume.
 2. In `.env`, set `PORT=3014` and `TRUSTED_PROXIES` back to your tunnel's
-   address, if any. `SITE_DOMAIN`, `CADDY_TRUSTED_PROXIES` and `EDGE_SUBNET`
-   can stay; nothing reads them then.
+   address, if any. `SITE_DOMAIN` and the `CADDY_*` and `EDGE_*` settings
+   can stay; nothing reads them then. In `docker-compose.override.yml`, if
+   you have one, remove the `caddy:` part (the old file has no such service)
+   and keep a `./data` volume override for `drone-unit-manager`.
 3. `docker compose up -d --remove-orphans`. The app is recreated with its
    port, and the Caddy container is removed. Run it from the same folder, so
    the `dum-data` volume is the same.
