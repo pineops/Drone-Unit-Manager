@@ -154,47 +154,21 @@ The application runs as a single Docker container with no external dependencies.
 
 ## Quick Start
 
-### Docker
-
-```bash
-docker run -d \
-  --name drone-unit-manager \
-  -p 3014:8000 \
-  -v /path/to/data:/app/data \
-  -e TZ=America/Chicago \
-  -e PUBLIC_ORIGIN=http://localhost:3014 \
-  ghcr.io/pineops/drone-unit-manager:latest
-```
-
-Open `http://localhost:3014` and complete the setup wizard. `PUBLIC_ORIGIN` must be the address you open; on a network, use the https address people type.
+Every install runs [Caddy](https://caddyserver.com) in front of the app as its reverse proxy, and the app publishes no port of its own. [docs/self-hosting.md](docs/self-hosting.md) is the step-by-step guide: the three HTTPS modes (a domain of its own, HTTPS from a tunnel or load balancer, a closed local network), backups, updates, restore, and Unraid.
 
 ### Docker Compose
 
-```yaml
-services:
-  app:
-    image: ghcr.io/pineops/drone-unit-manager:latest
-    ports:
-      - "3014:8000"
-    volumes:
-      - ./data:/app/data
-    environment:
-      - TZ=America/Chicago
-      - PUBLIC_ORIGIN=http://localhost:3014
-    restart: unless-stopped
-```
-
 ```bash
+cp .env.example .env    # set SITE_DOMAIN, PUBLIC_ORIGIN and SECRETS_KEY
+chmod 600 .env
 docker compose up -d
 ```
 
+Open `PUBLIC_ORIGIN` and complete the setup wizard. `docker-compose.yml` starts Caddy (ports 80 and 443) and the app on a private network of their own.
+
 ### Upgrading
 
-Normal upgrades are a plain pull and restart:
-
-```bash
-docker compose pull && docker compose up -d
-```
+Use `scripts/update.sh`: it takes an encrypted backup first, pulls the new image, pins it by digest and restarts, and `scripts/revert.sh` undoes it (docs/self-hosting.md, "Updates"). Upgrading from a single container that published port 3014: see "4.0.0: moving behind Caddy" in [docs/upgrading.md](docs/upgrading.md).
 
 The database schema is managed by Alembic. On startup the container runs `alembic upgrade head`, so any pending schema migrations apply automatically against your existing data volume. No manual schema steps are required. Back up the data directory before a major upgrade as a precaution.
 
@@ -202,10 +176,9 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 
 1. Add container from the Community Applications template, or manually:
    - Repository: `ghcr.io/pineops/drone-unit-manager:latest`
-   - Port: 3014 -> 8000
    - Path: /mnt/user/appdata/drone-unit-manager -> /app/data
-2. Start the container
-3. Open the WebUI and complete setup
+2. Add a Caddy container and a custom network beside it, as in "Unraid" in [docs/self-hosting.md](docs/self-hosting.md)
+3. Start the app container, then Caddy, open `PUBLIC_ORIGIN` and complete setup
 
 ## Configuration
 
@@ -217,6 +190,7 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 | `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session` without Secure, and the app logs a warning. Changes made with the cookie must come from this origin. |
 | `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | Signing key for internal values. Sign-ins are server-side sessions and do not use it. |
 | `TZ` | `UTC` | Timezone |
+| `TRUSTED_PROXIES` | none (Compose: `EDGE_SUBNET`) | Addresses or CIDR ranges whose forwarding headers are believed: Caddy's edge network. The app logs a warning at startup when it covers Docker's default bridge gateway (`172.17.0.1`) or a private range wider than a /24. |
 | `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly, and then only API-token callers benefit: a change made with the sign-in cookie from any origin other than `PUBLIC_ORIGIN` is refused. |
 
 ### First-Run Setup
@@ -294,7 +268,7 @@ Import flight logs from DJI Go 4 (.txt files) or Litchi (.csv files). The applic
 - **Database:** 37+ tables, 250+ API endpoints
 - **Schema:** Managed by Alembic migrations (a baseline migration plus future revisions); `alembic upgrade head` runs automatically at startup
 - **Telemetry:** Separate SQLite database for high-volume flight telemetry (created directly from its own metadata, not under Alembic)
-- **Deployment:** Single Docker container, multi-stage build
+- **Deployment:** One Docker image (multi-stage build), with Caddy in front as the reverse proxy
 
 ## API Documentation
 
@@ -302,7 +276,7 @@ Interactive API documentation (`/docs` for Swagger UI, `/redoc` for ReDoc, and t
 
 ## Reverse Proxy
 
-By default the app identifies every client by the address it connects from and ignores `X-Forwarded-For` and `CF-Connecting-IP`. If the app sits behind a reverse proxy or tunnel, set `TRUSTED_PROXIES` to that proxy's address (comma-separated IPs or CIDR ranges) so the real client address is used for login rate limits and the audit log. Until it is set, clients behind the proxy share one rate limit and the app logs a warning.
+Caddy is the reverse proxy for every install (docs/self-hosting.md). By default the app identifies every client by the address it connects from and ignores `X-Forwarded-For` and `CF-Connecting-IP`. `TRUSTED_PROXIES` names the network Caddy reaches it from (in Compose, the edge network, by default), so only Caddy can set the client address used for sign-in limits and the audit log. A tunnel or load balancer in front of Caddy goes in `CADDY_TRUSTED_PROXIES`, never in `TRUSTED_PROXIES`.
 
 Set `PUBLIC_ORIGIN` to the https address the proxy serves (for example `https://dum.example.gov`), not the container's own address. Browsers send that address as the Origin of every change, and the app refuses changes made with the sign-in cookie from any other.
 

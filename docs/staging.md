@@ -29,7 +29,7 @@ collide:
 
 Stop nothing; the copy is read-only against production's directory.
 
-    rsync -a /mnt/user/appdata/drone-unit-manager/ \
+    rsync -a --exclude .secret_key /mnt/user/appdata/drone-unit-manager/ \
              /mnt/user/appdata/drone-unit-manager-staging/
 
 That is a full copy including `telemetry.db`, so budget for the size: telemetry
@@ -58,11 +58,28 @@ disables the nightly backup, and sets both sync intervals to zero. Re-run it
 after any later reseed from production, because a reseed brings the settings
 back.
 
-Staging gets its own `SECRETS_KEY` (`openssl rand -base64 32`), never
-production's, so nothing copied from staging opens production's secrets. The
-secret settings the step above removes were encrypted under production's key
-and could not be read with staging's anyway. Make staging its own backup key
-pair too (see `docs/upgrading.md`), if it is to take backups.
+## Separate keys
+
+Staging and production never share a key. Each has its own:
+
+- **`SECRETS_KEY`** (`openssl rand -base64 32`), never production's, so
+  nothing copied from staging opens production's secrets. The secret settings
+  the step above removes were encrypted under production's key and could not
+  be read with staging's anyway.
+- **`SECRET_KEY`**, the signing key. Leave the staging template's Secret Key
+  empty and keep production's `.secret_key` file out of the copy (the rsync
+  above excludes it): staging then makes its own on first start. If a copy
+  already holds production's `.secret_key`, delete it from the staging
+  appdata before the first start. Never set the same `SECRET_KEY` value on
+  both.
+- **The backup key pair** (see `docs/upgrading.md`), if staging is to take
+  backups.
+
+Behind Caddy on the same Unraid server, staging also gets its own Caddy (on
+other host ports than production's) and its own custom network with another
+/29 (for example
+`docker network create --subnet 172.30.28.8/29 dum-staging-edge`), and its
+Trusted Proxies names that network. See "Unraid" in `docs/self-hosting.md`.
 
 ## Cutting a release
 

@@ -869,3 +869,56 @@ Setup: staging upgraded from the phase 5 build with a copy of production data, a
 - [ ] Run a Skydio sync after deleting a synced flight; the flight does not come back as a new flight
 - [ ] Grant pilots Delete flights at Own; a pilot's Deleted list shows only their own flights and they can restore them
 - [ ] Keyboard only on Flights: Tab reaches Deleted, the window's Restore and Purge buttons, and Close, with a visible focus ring; at 320px wide the window fits without sideways scrolling
+
+## 49. Security Redesign Phase 7: Caddy, Deployment and Update Scripts (4.0.0)
+
+Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `age`, a test subdomain pointing at it (for 49.2), the branch's files in `/opt/drone-unit-manager`, `.env` from `.env.example` with a fresh `SECRETS_KEY`, and the branch image tagged as `ghcr.io/pineops/drone-unit-manager:latest` on the VM. An age key pair made on another computer, its public key pasted in Settings after setup. Made-up data only.
+
+### 49.1 Layout and hardening
+- [ ] `docker compose config` succeeds; `docker compose up -d` starts the app first and Caddy only once the app is healthy
+- [ ] `docker compose ps` shows published ports only on `caddy` (80, 443, 443/udp); `curl http://<vm address>:3014/` and `:8000` are refused
+- [ ] `docker inspect drone-unit-manager --format '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Memory}}'` shows ALL dropped, only CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID added, no-new-privileges, and 2147483648; the same for `caddy` shows only NET_BIND_SERVICE added
+- [ ] `docker compose exec drone-unit-manager grep NoNewPrivs /proc/1/status` prints 1, and `stat -c %u /proc/1` is not 0
+- [ ] `docker inspect` of both containers shows the json-file log driver with max-size 10m and max-file 5
+- [ ] `docker compose exec drone-unit-manager env | grep TRUSTED_PROXIES` shows `172.30.28.0/29`, and the app log has no TRUSTED_PROXIES warning
+- [ ] Set `TRUSTED_PROXIES=172.17.0.1` in `.env`, `docker compose up -d`: the app log warns that it holds Docker's default bridge gateway. Set it to `10.0.0.0/8`: it warns about a wide private range. Remove it again: no warning
+- [ ] `docker compose exec caddy wget -qO- http://localhost:2019/config/` fails (the admin API is off)
+- [ ] `nginx.conf` is gone from the repository and nothing mentions it but history
+
+### 49.2 HTTPS with the test subdomain
+- [ ] `SITE_DOMAIN=<test subdomain>`, `PUBLIC_ORIGIN=https://<test subdomain>`, `docker compose up -d`; Caddy gets a certificate (`docker compose logs caddy`)
+- [ ] `curl -I http://<vm address>/` answers 301 to `https://<test subdomain>/`; so does `curl -I http://<test subdomain>/some/path` (path kept)
+- [ ] `curl -I https://<test subdomain>/` carries exactly one `Strict-Transport-Security` header, and the app's other security headers
+- [ ] `docker compose stop drone-unit-manager`; `curl -I https://<test subdomain>/` answers 502 with `Strict-Transport-Security`; start it again
+- [ ] Sign in with an emailed code; the session cookie is `__Host-dum_session` and Secure
+- [ ] Uploading a file over 501 MiB to `/api/backup/import` is refused by Caddy (413) before the app sees it; a normal flight log import still works
+- [ ] `caddy-data` holds `access.log` with JSON lines; no line has a `Referer` or `Location` header, and a request to `/reset-password/abc?token=xyz` is logged with `REDACTED` in place of `abc` and `xyz`
+
+### 49.3 HTTPS from a tunnel or load balancer
+- [ ] `SITE_DOMAIN` empty, `PUBLIC_ORIGIN=https://<tunnel address>`, the tunnel pointed at the VM's port 80, `CADDY_TRUSTED_PROXIES=<the connector's address>`; the site works through the tunnel
+- [ ] Sign in once with a wrong password from a phone off Wi-Fi; the Audit Log shows the phone's public address, not the connector's
+- [ ] Remove `CADDY_TRUSTED_PROXIES` and restart Caddy; a wrong password now records the connector's address (the forwarded one is not believed)
+
+### 49.4 Closed local network
+- [ ] `SITE_DOMAIN` empty, `PUBLIC_ORIGIN=http://<vm address>`; the site answers on plain HTTP port 80 only, nothing listens on 443
+- [ ] The app log warns at start that the cookie is not Secure; the cookie is `dum_session` without Secure; signing in works
+
+### 49.5 Forged forwarding headers
+- [ ] From another machine: `curl -H 'X-Forwarded-For: 203.0.113.9' -H 'CF-Connecting-IP: 203.0.113.9' -H 'X-Real-IP: 203.0.113.9'` a wrong sign-in to `/api/auth/login`; the Audit Log records the machine's own address, not 203.0.113.9
+- [ ] From another container on Docker's default bridge (`docker run --rm curlimages/curl ...` with the same headers, aimed at the VM's address and Caddy's port): the Audit Log records that container's path (its own address or the bridge gateway as Caddy saw it), never 203.0.113.9
+- [ ] From a container attached to the `edge` network but sending straight to `drone-unit-manager:8000` with `X-Forwarded-For: 203.0.113.9`: this is the one place the header is believed, which is why the edge network holds only Caddy and the app. `docker network inspect <folder>_edge` lists only those two
+
+### 49.6 Backup, update and revert
+- [ ] Without a backup public key in Settings, `sudo scripts/backup.sh` refuses and writes nothing
+- [ ] With the key set, `sudo scripts/backup.sh` writes `/var/backups/drone-unit-manager/<date>.tar.age`, owner-only; `age -d -i <secret key file>` and `tar -t` show `drone_unit_manager.db`, `telemetry.db` and `uploads/`
+- [ ] `scripts/update.sh --dry-run` prints the current image, the target and the backup step, and changes nothing
+- [ ] Tag an older build as `:latest` on the VM, start it, add a made-up pilot, then `scripts/update.sh --image <branch image>`: it backs up first (`pre-update-*.tar.age`), writes `var/last-update` (mode 700 folder) naming the previous image and the backup, pulls, pins by digest and restarts; `docker inspect drone-unit-manager --format '{{.Image}}'` matches the new digest's image
+- [ ] Make a backup fail (for example `--backup-key` pointing at an empty file): the update stops with "nothing was changed" and the app keeps running the old image
+- [ ] After the update, add another made-up pilot, then `sudo scripts/revert.sh`; paste the secret key when asked (it is not shown). The old image runs again, the second pilot is gone, the first is there, and `backups/restore-snapshots/` in the data volume holds a snapshot with the second pilot
+- [ ] A wrong secret key for `scripts/restore.sh` or `revert.sh` stops before the app stops, and nothing changes
+- [ ] `sudo scripts/restore.sh <backup>` on a second VM with the same `.env` brings the data back, and saved email settings still work (same `SECRETS_KEY`)
+- [ ] On a cloud VM, `sudo scripts/block-imds.sh` adds one DOCKER-USER rule; `docker compose exec caddy wget -qT3 -O /dev/null http://169.254.169.254/` times out; running the script again says the rule is in place
+
+### 49.7 API token of a dormant-locked admin
+- [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and have them try to sign in; the account is locked. Their token now returns 401, and Settings, API Tokens still lists it as active (not revoked)
+- [ ] An admin resets that admin's password (which unlocks the account); the same token works again

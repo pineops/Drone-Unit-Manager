@@ -205,6 +205,50 @@ without it every visitor shares the proxy's address.
   most 100 flights. To go back, see "Roll back a release with migration 0023"
   in `ROLLBACK.md`.
 
+## 4.0.0: moving behind Caddy
+
+From 4.0.0 every install runs Caddy in front of the app, and the app
+publishes no port of its own. Caddy gets the HTTPS certificate (or serves
+plain HTTP behind a tunnel or on a closed local network), and it is the only
+thing allowed to tell the app a visitor's address. `docs/self-hosting.md`
+describes the layout and the three HTTPS modes. The steps below move an
+existing single container that published port 3014. Do the 4.0.0 steps above
+first (`PUBLIC_ORIGIN`, `SECRETS_KEY`, email, the backup key pair), and take a
+backup from the app before you start.
+
+**Docker Compose.** Your data stays in the same `dum-data` volume, as long as
+you run Compose from the same folder (it names the volume after the folder).
+
+1. Copy the release's `docker-compose.yml`, `.env.example`, `docker/caddy/`
+   and `scripts/` into the folder, over the old files. Keep `.env`.
+2. In `.env`:
+   - Remove `PORT`; nothing reads it now.
+   - Set `SITE_DOMAIN` for your own domain, or leave it empty behind a tunnel
+     or on a closed local network, and set `PUBLIC_ORIGIN` to match (see
+     "HTTPS modes" in `docs/self-hosting.md`).
+   - Remove `TRUSTED_PROXIES`, so it follows Caddy's edge network. If it named
+     your tunnel, put that address in `CADDY_TRUSTED_PROXIES` instead.
+   - If `SECRET_KEY` is `change-me-in-production`, make it empty. The app keeps
+     using the key it saved in the data folder.
+3. `docker compose up -d`. The app is recreated without its port, and Caddy
+   starts once the app is healthy.
+4. Point the tunnel, if any, at Caddy (port 80, or the port in your
+   `docker-compose.override.yml` when 80 is taken) instead of 3014.
+5. Check: `docker compose ps` shows ports only on `caddy`; the site opens at
+   `PUBLIC_ORIGIN`; signing in with a wrong password records your own address
+   in the Audit Log, not the tunnel's or `172.17.0.1`.
+
+**Unraid or plain `docker run`.** Keep the container and its appdata. Create
+the custom network, move the app onto it without its port, and add the Caddy
+container, as in "Unraid" in `docs/self-hosting.md`. Set Trusted Proxies to the
+custom network's range. An install whose Trusted Proxies is `172.17.0.1` (a
+tunnel reaching the app through Docker's default bridge) logs a startup
+warning until it moves: that address is also where every other container on
+the default bridge comes from, so any of them could set the client address.
+
+**Going back to one container.** See "Go back to the single-container layout"
+in `ROLLBACK.md`. It does not change the version or the data.
+
 ## 3.7.2: what changes on upgrade
 
 - **No new migration.** To go back to 3.7.1, change the Repository tag.

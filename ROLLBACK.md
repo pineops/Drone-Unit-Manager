@@ -170,6 +170,41 @@ an older image, so a rollback needs the data folder copied before the upgrade
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
 
+## Go back to the single-container layout
+
+4.0.0 moves every install behind Caddy (`docs/upgrading.md`, "4.0.0: moving
+behind Caddy"). Going back to one container that publishes its own port
+changes neither the version nor the data, and needs no migration step. Do it
+before a version rollback to 3.7.2 if the older release is to run the old way.
+
+**Docker Compose.**
+
+1. Put back the `docker-compose.yml` from before the move (from git, or the
+   3.7.2 release): one `drone-unit-manager` service with
+   `ports: - "${PORT:-3014}:8000"` and the same `dum-data` volume.
+2. In `.env`, set `PORT=3014` and `TRUSTED_PROXIES` back to your tunnel's
+   address, if any. `SITE_DOMAIN`, `CADDY_TRUSTED_PROXIES` and `EDGE_SUBNET`
+   can stay; nothing reads them then.
+3. `docker compose up -d --remove-orphans`. The app is recreated with its
+   port, and the Caddy container is removed. Run it from the same folder, so
+   the `dum-data` volume is the same.
+4. Point the tunnel back at port 3014.
+5. The `caddy-data` and `caddy-config` volumes and the `edge` and `backend`
+   networks are left; remove them once you are sure
+   (`docker volume rm <folder>_caddy-data <folder>_caddy-config`).
+
+**Unraid.**
+
+1. Stop and remove the Caddy container (`dum-caddy`).
+2. Edit the Drone Unit Manager container: Network Type back to `bridge`, add
+   the Web UI Port mapping back (3014 to 8000), and set Trusted Proxies back to
+   the tunnel's address. Apply.
+3. Point the tunnel back at port 3014.
+4. `docker network rm dum-edge` once nothing uses it.
+
+The app starts with the same data either way. With Trusted Proxies set to
+`172.17.0.1`, 4.0.0 logs a startup warning; that is expected in this layout.
+
 ## Roll back a release with migration 0023 (flight soft delete)
 
 4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
