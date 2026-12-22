@@ -382,13 +382,13 @@ def test_upload_at_todays_limit_still_accepted(client, admin_headers, db, tmp_pa
     assert document.json()["file_size_bytes"] == settings.MAX_UPLOAD_SIZE
 
 
-def test_report_carrying_a_large_logo_still_runs(client, admin_headers):
-    """The reports page sends the selected logo inside the JSON request."""
-    config = {"report_type": "flight_summary", "logo_base64": "data:image/png;base64," + "A" * (3 * 1024 * 1024)}
+def test_report_request_over_the_default_cap_is_refused(client, admin_headers):
+    """Reports read the logo from disk; a 2 MB report body has no reason to pass."""
+    config = {"report_type": "flight_summary", "logo_base64": "data:image/png;base64," + "A" * (2 * 1024 * 1024)}
 
     resp = client.post("/api/reports/generate", headers=admin_headers, json=config)
 
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 413
 
 
 # 7. Who may send a file is settled before any of it is read ---------------------

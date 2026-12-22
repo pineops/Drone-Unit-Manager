@@ -232,34 +232,6 @@ export default function ReportsPage() {
         localStorage.setItem('dum_report_config', JSON.stringify({ reportType, dateFrom, dateTo, selectedPilots, selectedVehicles }))
       } catch { /* ignore quota */ }
 
-      // If a manual logo is selected, convert to base64; otherwise use org logo
-      if (logoFile) {
-        const reader = new FileReader()
-        const base64 = await new Promise((resolve, reject) => {
-          reader.onload = () => resolve(reader.result)
-          reader.onerror = reject
-          reader.readAsDataURL(logoFile)
-        })
-        config.logo_base64 = base64
-      } else if (orgLogoUrl) {
-        // Fetch org logo and convert to base64
-        try {
-          const token = localStorage.getItem('token')
-          const logoRes = await fetch(orgLogoUrl, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          })
-          if (logoRes.ok) {
-            const blob = await logoRes.blob()
-            const base64 = await new Promise((resolve) => {
-              const reader = new FileReader()
-              reader.onload = () => resolve(reader.result)
-              reader.readAsDataURL(blob)
-            })
-            config.logo_base64 = base64
-          }
-        } catch { /* ignore logo fetch errors */ }
-      }
-
       const result = await api.post('/reports/generate', config, { timeout: 120000 })
       setReportRequest(config)
       setReportResult(result)
