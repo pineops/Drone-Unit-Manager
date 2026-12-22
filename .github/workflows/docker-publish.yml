@@ -101,6 +101,10 @@ jobs:
             grep -q '"status":"ok"' /tmp/health.json
             # The app (PID 1 once the entrypoint has exec'd) must never be root.
             test "$(docker exec dum-smoke stat -c %u /proc/1)" != '0'
+            # Dropped by the entrypoint, it can never gain privileges again.
+            if [ "$#" -eq 0 ]; then
+              docker exec dum-smoke grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status
+            fi
             # Backups are encrypted with age, so the image must carry it.
             docker exec dum-smoke age --version
             docker rm -f dum-smoke

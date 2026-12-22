@@ -19,7 +19,9 @@ if [[ "$(id -u)" = "0" && "$PUID" != "0" ]]; then
     # Only what is not already theirs, so a large data folder is not rewritten
     # on every start.
     find "$DATA_DIR" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
-    exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --inh-caps=-all "$0" "$@"
+    # --no-new-privs: nothing the app runs (a setuid program included) can
+    # gain privileges again, whether or not Docker was told no-new-privileges.
+    exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --inh-caps=-all --no-new-privs "$0" "$@"
 fi
 
 echo "========================================="
