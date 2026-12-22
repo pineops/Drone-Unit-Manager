@@ -59,7 +59,7 @@ def test_key_file_outside_the_data_folder_is_read(tmp_path):
     key_file.parent.mkdir()
     key_file.write_text(key + "\n")
     s = Settings(SECRETS_KEY="", SECRETS_KEY_FILE=str(key_file), DATA_DIR=tmp_path / "data")
-    assert s.secrets_key() == base64.b64decode(key)
+    assert s.load_secrets_key() == base64.b64decode(key)
 
 
 def test_key_file_inside_the_data_folder_is_refused(tmp_path):
@@ -68,7 +68,7 @@ def test_key_file_inside_the_data_folder_is_refused(tmp_path):
     (data / "secrets_key").write_text(_key())
     s = Settings(SECRETS_KEY="", SECRETS_KEY_FILE=str(data / "secrets_key"), DATA_DIR=data)
     with pytest.raises(ValueError, match="inside the data folder"):
-        s.secrets_key()
+        s.load_secrets_key()
 
 
 # The format --------------------------------------------------------------------
@@ -171,7 +171,7 @@ def test_migration_encrypts_plain_secrets_and_the_downgrade_decrypts(tmp_path, m
 # The key change ----------------------------------------------------------------
 
 def test_rotate_moves_every_secret_to_the_new_key(db, monkeypatch):
-    old, new = settings.secrets_key(), os.urandom(32)
+    old, new = settings.load_secrets_key(), os.urandom(32)
     db.add_all([Setting(key="smtp_password", value=secrets.encrypt("pw", "smtp_password")),
                 Setting(key="skydio_api_token", value="plain-from-before")])
     db.commit()
@@ -188,7 +188,7 @@ def test_rotate_moves_every_secret_to_the_new_key(db, monkeypatch):
 
 
 def test_rotate_saves_nothing_when_a_value_opens_with_neither_key(db, monkeypatch, capsys):
-    old, new = settings.secrets_key(), os.urandom(32)
+    old, new = settings.load_secrets_key(), os.urandom(32)
     db.add_all([Setting(key="smtp_password", value=secrets.encrypt("pw", "smtp_password")),
                 Setting(key="skydio_token_id", value=secrets.encrypt_with(os.urandom(32), "x", "skydio_token_id"))])
     db.commit()

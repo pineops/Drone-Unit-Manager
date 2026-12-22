@@ -117,7 +117,7 @@ def check_secrets_key() -> None:
     """Refuse to start without a usable SECRETS_KEY: secret settings are
     encrypted under it, and there is no safe key to make up."""
     try:
-        settings.secrets_key()
+        settings.load_secrets_key()
     except ValueError as e:
         raise RuntimeError(str(e)) from None
 

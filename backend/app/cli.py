@@ -61,7 +61,7 @@ def _old_key() -> bytes:
 def rotate_secrets_key() -> int:
     from app.services import secrets
     try:
-        old_key, new_key = _old_key(), settings.secrets_key()
+        old_key, new_key = _old_key(), settings.load_secrets_key()
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 1

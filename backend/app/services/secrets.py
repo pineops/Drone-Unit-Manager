@@ -64,11 +64,11 @@ def decrypt_with(key: bytes, enc: str, purpose: str) -> str:
 
 
 def encrypt(plain: str, purpose: str) -> str:
-    return encrypt_with(settings.secrets_key(), plain, purpose)
+    return encrypt_with(settings.load_secrets_key(), plain, purpose)
 
 
 def decrypt(enc: str, purpose: str) -> str:
-    return decrypt_with(settings.secrets_key(), enc, purpose)
+    return decrypt_with(settings.load_secrets_key(), enc, purpose)
 
 
 def stored_value(key: str, value: str) -> str:
@@ -94,7 +94,7 @@ def read_secret(db: Session, key: str) -> str:
 
 def unreadable_secrets(db: Session) -> list[str]:
     """Names of stored secret settings that SECRETS_KEY does not open."""
-    key = settings.secrets_key()
+    key = settings.load_secrets_key()
     names = []
     for row in db.query(Setting).filter(Setting.key.in_(SECRET_KEYS)).all():
         if not is_encrypted(row.value):

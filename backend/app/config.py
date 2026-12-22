@@ -114,7 +114,7 @@ class Settings(BaseSettings):
         """The cookie of a trusted device, which skips the emailed code."""
         return "__Host-dum_trust" if self.secure_cookies else "dum_trust"
 
-    def secrets_key(self) -> bytes:
+    def load_secrets_key(self) -> bytes:
         """The 32-byte key for secret settings. Raises ValueError, with a message
         that says what to set, when it is missing, malformed or kept in the data
         folder (a copy of the data folder must not carry its own key)."""
