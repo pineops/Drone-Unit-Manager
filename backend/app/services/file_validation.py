@@ -10,9 +10,20 @@ from pathlib import Path
 
 from PIL import Image as PILImage
 
-# Between its pixel limit and twice it, Pillow only warns and goes on to decode.
-# Counted as an error, the warning stops the decode as the limit intends.
-warnings.simplefilter("error", PILImage.DecompressionBombWarning)
+# Largest images accepted, in pixels. Drone cameras shoot 48 to 64 megapixels and
+# panoramas run larger; a logo has no reason to come near either.
+PHOTO_MAX_PIXELS = 120_000_000
+LOGO_MAX_PIXELS = 50_000_000
+# Pillow's own guard sits at the largest limit, so it never refuses an image
+# before the check above has had its say.
+PILImage.MAX_IMAGE_PIXELS = PHOTO_MAX_PIXELS
+
+
+def enable_decompression_bomb_errors() -> None:
+    """Count Pillow's DecompressionBombWarning as an error for the whole process.
+    Between its limit and twice it, Pillow only warns and goes on to decode.
+    Called once at app startup."""
+    warnings.simplefilter("error", PILImage.DecompressionBombWarning)
 
 IMAGE_TYPES = frozenset({"jpeg", "png", "gif", "webp", "bmp", "tiff"})
 EXECUTABLE_TYPES = frozenset({"exe", "elf"})
@@ -122,25 +133,25 @@ def is_executable(head: bytes) -> bool:
     return sniff_type(head) in EXECUTABLE_TYPES
 
 
-def check_pixel_limit(img: PILImage.Image) -> None:
-    """Refuse an opened image whose header claims more pixels than Pillow's
-    limit, before any pixel data is decoded.
+def check_pixel_limit(img: PILImage.Image, limit: int) -> None:
+    """Refuse an opened image whose header claims more than ``limit`` pixels,
+    before any pixel data is decoded.
 
     Raises:
         PILImage.DecompressionBombError: the image is over the limit.
     """
     width, height = img.size
-    if width * height > PILImage.MAX_IMAGE_PIXELS:
+    if width * height > limit:
         raise PILImage.DecompressionBombError(f"{width}x{height} image is over the pixel limit")
 
 
-def exceeds_pixel_limit(source) -> bool:
-    """True if the image at ``source`` (a path or file object) is over Pillow's
-    pixel limit. Reads the header only. A file Pillow cannot read is left to the
+def exceeds_pixel_limit(source, limit: int) -> bool:
+    """True if the image at ``source`` (a path or file object) has more than
+    ``limit`` pixels. Reads the header only. A file Pillow cannot read is left to the
     decoder to refuse."""
     try:
         with PILImage.open(source) as img:
-            check_pixel_limit(img)
+            check_pixel_limit(img, limit)
     except (PILImage.DecompressionBombError, PILImage.DecompressionBombWarning):
         return True
     except (OSError, ValueError):

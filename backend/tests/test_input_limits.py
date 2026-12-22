@@ -43,6 +43,9 @@ from app.models.setting import Setting
 from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
 from app.services import excel_import, jobs
+from app.services.file_validation import (
+    LOGO_MAX_PIXELS, PHOTO_MAX_PIXELS, enable_decompression_bomb_errors, exceeds_pixel_limit,
+)
 from tests.conftest import ADMIN_PASSWORD
 
 LOGIN_URL = "/api/auth/login"
@@ -94,7 +97,9 @@ def _png_claiming(width: int, height: int) -> bytes:
             + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b""))
 
 
-# 99 megapixels: over the 50 megapixel limit, under the 100 at which Pillow itself refuses.
+# 121 megapixels: over the 120 megapixel photo limit, under the 240 at which Pillow itself refuses.
+HUGE_PNG = _png_claiming(11000, 11000)
+# 99 megapixels: a large panorama, within the photo limit and over the 50 megapixel logo limit.
 BIG_PNG = _png_claiming(9950, 9950)
 
 
@@ -129,17 +134,26 @@ def bomb_warning_ignored():
         yield
 
 
-def test_pillow_bomb_warning_is_an_error(monkeypatch):
+def test_startup_setup_makes_the_bomb_warning_an_error(monkeypatch):
     monkeypatch.setattr(PILImage, "MAX_IMAGE_PIXELS", 10)
 
-    with pytest.raises(PILImage.DecompressionBombWarning):
-        PILImage.open(io.BytesIO(_small_png()))
+    with warnings.catch_warnings():
+        warnings.resetwarnings()  # drop the pytest.ini filter, so only the setup counts
+        enable_decompression_bomb_errors()
+        with pytest.raises(PILImage.DecompressionBombWarning):
+            PILImage.open(io.BytesIO(_small_png()))
+
+
+def test_photos_and_logos_have_their_own_pixel_limits():
+    assert exceeds_pixel_limit(io.BytesIO(BIG_PNG), PHOTO_MAX_PIXELS) is False
+    assert exceeds_pixel_limit(io.BytesIO(BIG_PNG), LOGO_MAX_PIXELS) is True
+    assert exceeds_pixel_limit(io.BytesIO(HUGE_PNG), PHOTO_MAX_PIXELS) is True
 
 
 def test_oversized_photo_is_refused_before_decode(client, db, admin_headers, photo_dir, no_decode,
                                                   bomb_warning_ignored):
     resp = client.post("/api/photos/upload", headers=admin_headers,
-                       files={"file": ("big.png", BIG_PNG, "image/png")})
+                       files={"file": ("big.png", HUGE_PNG, "image/png")})
 
     assert resp.status_code == 400
     assert "megapixels" in resp.json()["detail"]
@@ -149,7 +163,7 @@ def test_oversized_photo_is_refused_before_decode(client, db, admin_headers, pho
 
 def test_request_time_thumbnail_skips_an_oversized_image(tmp_path, no_decode, bomb_warning_ignored):
     source = tmp_path / "big.png"
-    source.write_bytes(BIG_PNG)
+    source.write_bytes(HUGE_PNG)
 
     assert photos_router._render_thumbnail(str(source)) is None
 
@@ -182,7 +196,7 @@ def test_upload_thumbnail_waits_for_the_shared_decode_slot(client, admin_headers
     assert held == [True]
 
 
-def test_oversized_logo_is_refused(client, admin_headers, tmp_path, monkeypatch, no_decode, bomb_warning_ignored):
+def test_oversized_logo_is_refused(client, admin_headers, tmp_path, monkeypatch, no_decode):
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
 
     resp = client.post("/api/settings/logo", headers=admin_headers,
@@ -192,7 +206,7 @@ def test_oversized_logo_is_refused(client, admin_headers, tmp_path, monkeypatch,
     assert not (tmp_path / "org" / "logo.png").exists()
 
 
-def test_report_logo_over_the_limit_is_not_decoded(tmp_path, no_decode, bomb_warning_ignored):
+def test_report_logo_over_the_limit_is_not_decoded(tmp_path, no_decode):
     from app.routers.reports import _logo_image
     source = tmp_path / "logo.png"
     source.write_bytes(BIG_PNG)

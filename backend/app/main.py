@@ -96,6 +96,8 @@ def seed_defaults():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
+    from app.services.file_validation import enable_decompression_bomb_errors
+    enable_decompression_bomb_errors()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
