@@ -670,7 +670,7 @@ Setup: `PUBLIC_ORIGIN` set to the staging https address, an admin login, a pilot
 
 ### 45.4 Account changes
 - [ ] Change the pilot's own password in browser A; A stays signed in, B is signed out
-- [ ] Change the pilot's own email in A; A stays signed in, B is signed out
+- [ ] Change the pilot's own email in A and open the confirmation link in A; A stays signed in, B is signed out
 - [ ] As the admin, change the pilot's role, then deactivate and reactivate the account; each time the pilot's browsers are signed out
 
 ### 45.5 Idle limit on the server
@@ -695,3 +695,73 @@ Setup: `PUBLIC_ORIGIN` set to the staging https address, an admin login, a pilot
 - [ ] On Signed-in Devices, every control is reachable with Tab, shows a visible focus ring, and each Sign out button names its device to a screen reader
 - [ ] After signing out a device, focus moves to the card heading and the result is announced
 - [ ] At 320 px wide, the card and the Email Readiness card reflow without sideways scrolling
+
+## 46. Security Redesign Phase 4: Sign-in Codes, Limits, Password Reset and the Dormant Lock (4.0.0)
+
+Setup: staging upgraded from 3.7.2 with a copy of production data, a working mail server under Email Settings (a test mailbox you can read), an admin, a supervisor, a pilot and a viewer login, each with an address in that mailbox, two browsers and a phone. Use a second network (the phone off Wi-Fi) for the address checks.
+
+### 46.1 Upgrade
+- [ ] Before upgrading, note any active user with no email address; after the upgrade the log shows migration 0020 ran
+- [ ] Settings, General, Email Readiness lists exactly those users, says a mail server is set up, and counts the unconfirmed addresses
+- [ ] Nobody is locked on the first day: every account signs in (the dormant count starts at the upgrade)
+- [ ] Clear the mail server host and reload; Email Readiness says no mail server is set up and shows the `admin-signin` command. Put the host back
+
+### 46.2 The emailed code
+- [ ] Sign in as the admin; the code step appears, focus is in the Sign-in code field, and the status line says where the code went
+- [ ] The email arrives within a minute; paste the code (with a space in the middle) and choose Verify Code; you land on the dashboard
+- [ ] The admin's address now shows as confirmed under My Profile
+- [ ] A wrong code says "That code is not right" in words; after five wrong codes the sign-in must start again
+- [ ] Choose Send a new code; the older code no longer works and the newest does
+- [ ] Enter the password in browser A and the code from that email in browser B; it is refused
+- [ ] Wait 11 minutes before entering a code; it is refused as expired
+- [ ] The supervisor also needs a code; the pilot and viewer too while their switches are on
+- [ ] Turn off Pilots enter a code under Sign-in Security; the pilot signs in with the password alone, the admin still needs a code
+- [ ] A user with no email address is told to ask an administrator, and the Audit Log shows the blocked sign-in
+
+### 46.3 Trusted devices
+- [ ] Tick Trust this device for 30 days and verify; sign out and in again on that browser with no code
+- [ ] Close the browser fully and reopen; the trusted browser is still signed in
+- [ ] In another browser choose Sign out other devices; the trusted browser needs a code at its next sign-in
+- [ ] Trust again, then as the admin choose Sign out of all devices for that user; the next sign-in needs a code
+- [ ] Set Trust a device for (days) to 0; the box no longer appears on the code step
+
+### 46.4 Wrong passwords and address blocks
+- [ ] From the phone network, five wrong passwords for the pilot; the sixth try, even with the right password, says how long to wait. From the office network the pilot signs in at once
+- [ ] Ten wrong passwords for the viewer spread over two networks, then the right one on a trusted device; it still asks for a code
+- [ ] Fifteen wrong passwords from the phone network within 15 minutes (any usernames); further sign-ins from it are refused for 15 minutes, and the Audit Log shows the block by System
+- [ ] Sign-in Security lists the block; choose Lift and sign in from the phone network at once; the Audit Log shows the lift
+- [ ] Trust the phone network's address under Trusted addresses; fifteen more wrong passwords from it start no block. Remove it again
+- [ ] Trying to trust `10.0.0.0/16` or a range wider than /16 is refused with a message in words
+
+### 46.5 Forgot your password
+- [ ] On the sign-in page choose Forgot your password?, enter the pilot's username; the answer is the same as for a made-up username
+- [ ] The reset email arrives with a link that works once, within 1 hour; the address bar no longer shows the token after it opens
+- [ ] Setting the new password signs the pilot out in every browser and forgets trusted devices; the new password works
+- [ ] Ask twice; only the newest link works
+- [ ] A user whose address is not confirmed gets no email
+
+### 46.6 Email address changes
+- [ ] The pilot changes their email under My Profile; the new address gets a confirmation link, the old one a notice, and the profile shows the address it is waiting for
+- [ ] Until the link is opened, codes still go to the old address; opening it (Confirm This Address) switches it and signs out the pilot's other browsers
+- [ ] As the admin, change the email of a user with a confirmed address; the Users list shows "Waiting for" and nothing changes until the link is opened
+- [ ] As the admin, fix the email of a user whose address was never confirmed; it changes at once
+- [ ] As the supervisor, set Send to another address under Email Digest; that address gets a confirmation link, and the digest goes there only after it is opened
+- [ ] A pilot whose account address is not confirmed gets no requirement emails and no digest until it is
+
+### 46.7 Dormant lock
+- [ ] Set Lock accounts not used for (days) to 1 and wait a day without signing in as the viewer; the right password then says the account is locked and to reset the password
+- [ ] The Users list shows Locked: not used; the Audit Log shows the lock by System
+- [ ] Reset the viewer's password with Forgot your password?; the viewer signs in again and the badge is gone
+- [ ] The sign-in page states the rule; at 0 days the notice is gone. Set it back to 90
+
+### 46.8 Break-glass sign-in
+- [ ] On the server run `docker exec -it <container> python -m app.cli admin-signin <admin username>`; it prints a link
+- [ ] Open it in a private window and choose Sign In; you are signed in without a code, and the Audit Log shows both the link being made and the sign-in
+- [ ] Opening the same link again is refused; a link older than 15 minutes is refused
+- [ ] The command refuses a pilot's username and an unknown one
+
+### 46.9 Accessibility
+- [ ] Sign in, the code step, Forgot your password, Choose a new password, Confirm your email address and the one-time link page work with the keyboard alone, with a visible focus ring
+- [ ] With a screen reader, moving to the code step announces where the code went; a wrong code is announced as an error
+- [ ] A password manager fills the username and password, and the phone offers the emailed code from its keyboard
+- [ ] At 320 px wide every sign-in screen and the Sign-in Security card reflow without sideways scrolling

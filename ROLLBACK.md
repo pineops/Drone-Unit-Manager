@@ -170,6 +170,33 @@ an older image, so a rollback needs the data folder copied before the upgrade
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
 
+## Roll back a release with migration 0020 (sign-in codes and limits)
+
+4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
+Going back to 3.7.2 also needs the 0019 steps below, after these.
+
+Migration 0020 adds the sign-in tables (`auth_throttle`, `ip_blocks`,
+`trusted_addresses`, `email_codes`, `trusted_devices`, `email_changes`,
+`password_resets`, `sign_in_links`, `rate_limits`), five columns on `users`
+(`email_confirmed_at`, `last_sign_in_at`, `password_set_at`, `locked_at`,
+`lock_reason`) and `notification_preferences.email_override_confirmed_at`.
+An older image cannot undo it, so run the downgrade inside the new image:
+
+1. In the app, take a backup first (Settings, General, Backup & Restore,
+   Export Backup), and copy the data folder as well.
+2. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0019_sessions
+
+3. Check it reported `Running downgrade 0020_sign_in -> 0019_sessions`.
+4. Continue with "Roll back a release with migration 0019 (sessions)".
+
+The downgrade loses: waiting codes, reset links and address confirmations,
+trusted devices, address blocks, trusted addresses, every "confirmed" mark on
+an email address, the last sign-in times and any dormant lock. Email
+addresses themselves stay. Address changes waiting for their link are lost;
+the account keeps its current address.
+
 ## Roll back a release with migration 0019 (sessions)
 
 4.0.0 is the first release with this migration, so its rollback target is 3.7.2.

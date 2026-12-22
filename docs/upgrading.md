@@ -37,8 +37,8 @@ without it every visitor shares the proxy's address.
 - **Log out signs out this browser only.** Other devices stay signed in.
   Settings, General has a **Signed-in Devices** card to see and sign out the
   others. Admins can sign a user out everywhere from **Edit user**. Changing a
-  password, role, email or active status still signs that person out
-  everywhere.
+  password, role or active status, or confirming a new email address, still
+  signs that person out everywhere.
 - **Changes must come from the app's own address.** A change made with the
   sign-in cookie from any other origin is refused with 403. API tokens are
   not affected.
@@ -46,9 +46,50 @@ without it every visitor shares the proxy's address.
   same permission checks as the rest of the app; the signed, expiring links
   are gone. A copied photo link does nothing for someone who is not signed in.
 - **Backups never hold sessions.** Restoring a backup signs everyone out.
-- **Email Readiness.** Admins see, on Settings, General, which active users
-  have no email address. A coming update sends sign-in codes by email, so add
-  the missing addresses now.
+- **Before upgrading: give every user an email address and make email work.**
+  Signing in now needs a 6-digit code emailed to the account's address, for
+  every role by default. Before upgrading, check on the Users tab that every
+  active user has an address, and that **Email Settings** sends a test email.
+  After the upgrade, Settings, General, **Email Readiness** lists anyone still
+  missing one. A user without an address cannot sign in after the upgrade until an
+  admin adds one. Pilots and viewers can be let in with the password alone
+  (Settings, General, **Sign-in Security**); admins and supervisors always
+  need the code.
+- **If email is not working, use a one-time sign-in link.** On the server,
+  run `docker exec -it <container> python -m app.cli admin-signin <username>`
+  for an active administrator. It prints a link that works once, within 15
+  minutes, skips the code and is recorded in the audit log. Fix email from
+  Settings once signed in.
+- **Migration 0020 runs on start.** It adds the sign-in tables and columns.
+  To go back, see "Roll back a release with migration 0020" in `ROLLBACK.md`.
+- **Addresses start unconfirmed.** The first sign-in code an address receives
+  confirms it. A changed address takes effect only when the new address opens
+  the confirmation link sent to it; the old address is told. Digests and
+  flight requirement emails go only to confirmed addresses, so they pause for
+  anyone who has not signed in since the upgrade. A digest address set under
+  Email Digest also needs its link opened.
+- **Pilots without a login get no requirement emails.** Requirement emails go
+  to the confirmed address of the pilot's linked, active user account. The
+  email on a pilot record is no longer used for them.
+- **Trusted devices.** After entering a code, a person can tick "Trust this
+  device" to skip the code there for 30 days (Settings can change it, 0 turns
+  it off). Sign out other devices, an admin's Sign out of all devices, and a
+  password change or reset all forget every trusted device.
+- **Accounts not used for 90 days lock.** The count starts at the upgrade, so
+  nobody is locked by it on the first day. A locked account is unlocked by a
+  password reset (Forgot your password, or an admin's reset). The days are in
+  Settings, General, **Sign-in Security**; 0 turns the lock off.
+- **Forgot your password.** The sign-in page links to it. A reset link goes
+  only to a confirmed address and works once, within 1 hour.
+- **Sign-in limits are kept in the database.** Five wrong passwords for one
+  account from one address refuse that address for 15 minutes. Ten wrong
+  passwords for an account from anywhere make its next sign-in need the code,
+  whatever its role; they never lock the owner out. An address with 15 wrong
+  passwords in 15 minutes is blocked for 15 minutes, then 1 hour, then 24
+  hours. Private and local addresses are never blocked; an admin can trust an
+  office's public address and lift a block early under **Sign-in Security**.
+  Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
+  proxy's address.
 
 ## 3.7.2: what changes on upgrade
 
