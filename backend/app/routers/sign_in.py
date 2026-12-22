@@ -50,7 +50,7 @@ def _send_reset_links(user_ids: list[int]) -> None:
             log_action(db, None, "System", "password_reset_requested", "user", user.id, user.username,
                        details="Reset link emailed to the account's confirmed address")
             db.commit()
-            auth_mail.send_reset_link(db, user.email, token)
+            auth_mail.send_reset_link(db, user.email, token, user.username)
     finally:
         db.close()
 

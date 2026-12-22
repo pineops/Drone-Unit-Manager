@@ -360,6 +360,20 @@ def test_a_reset_link_works_once_and_ends_every_session(client, db, ready, pilot
     assert "expired or was already used" in again.json()["detail"]
 
 
+def test_each_reset_email_names_its_account(client, db, ready, pilot_user, supervisor_user, mail):
+    """Two accounts on one confirmed address get one link each, and each email
+    says which account its link resets."""
+    for user in (pilot_user, supervisor_user):
+        user.email = "shared@example.test"
+        user.email_confirmed_at = _now()
+    db.commit()
+    client.post(FORGOT, json={"identifier": "shared@example.test"})
+    resets = [m for m in mail.sent if "reset" in m["subject"].lower()]
+    assert sorted(m["to"] for m in resets) == ["shared@example.test", "shared@example.test"]
+    assert any("account pilot." in m["text"] for m in resets)
+    assert any("account supervisor." in m["text"] for m in resets)
+
+
 def test_asking_again_keeps_the_first_link_and_its_end(client, db, ready, pilot_user, mail):
     """Nobody can cancel the owner's link, or stretch one, by asking for more."""
     _confirmed(db, pilot_user)
