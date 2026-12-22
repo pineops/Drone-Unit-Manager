@@ -21,6 +21,7 @@ from app.models.user import User
 from app.models.setting import Setting
 from app.models.notification_preference import NotificationPreference
 from app.services.permissions import can
+from app.services.secrets import read_secret
 
 logger = logging.getLogger(__name__)
 
@@ -44,15 +45,14 @@ def _is_category_enabled(enabled_categories: list | None, category: str) -> bool
 
 
 def digest_address(db: Session, user: User, pref: NotificationPreference) -> str | None:
-    """Where this user's digest goes: the stored override while the role holds
-    digest.redirect, otherwise the account address, otherwise the linked pilot's
-    email. The override stays stored."""
-    if pref.email_override and can(db, user, "digest.redirect"):
+    """Where this user's digest goes: the override, once its link was opened,
+    while the role holds digest.redirect; otherwise the account address once it
+    is confirmed; otherwise nowhere. The override stays stored."""
+    if pref.email_override and pref.email_override_confirmed_at and can(db, user, "digest.redirect"):
         return pref.email_override
-    if user.email:
+    if user.email and user.email_confirmed_at:
         return user.email
-    pilot = db.get(Pilot, user.pilot_id) if user.pilot_id else None
-    return pilot.email if pilot else None
+    return None
 
 
 def _build_pending_approvals(db: Session) -> list[dict] | None:
@@ -367,7 +367,7 @@ def render_digest_html(sections: dict, user: User, org_name: str) -> str:
 SMTP_TIMEOUT = 30  # seconds
 
 
-def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bool:
+def send_email(to_address: str, subject: str, html_body: str, db: Session, text_body: str | None = None) -> bool:
     """Send an HTML email via the configured SMTP server.
 
     Args:
@@ -375,6 +375,7 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bo
         subject: Email subject line.
         html_body: HTML content of the email.
         db: Database session for reading SMTP settings.
+        text_body: The plain text part; the digest's fallback line when not given.
 
     Returns:
         True if the email was sent successfully, False otherwise.
@@ -382,7 +383,7 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bo
     smtp_host = _get_setting(db, "smtp_host")
     smtp_port = int(_get_setting(db, "smtp_port") or "587")
     smtp_user = _get_setting(db, "smtp_username")
-    smtp_pass = _get_setting(db, "smtp_password")
+    smtp_pass = read_secret(db, "smtp_password")
     smtp_from = _get_setting(db, "smtp_from_address")
     smtp_from_name = _get_setting(db, "smtp_from_name", APP_TITLE)
     smtp_tls = _get_setting(db, "smtp_tls", "true").lower() == "true"
@@ -391,13 +392,19 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bo
         logger.warning("SMTP not configured — cannot send email")
         return False
 
+    encrypted = smtp_port == 465 or smtp_tls
+    if smtp_user and smtp_pass and not encrypted:
+        # The password would cross the network in the clear. Never fall back.
+        logger.warning("SMTP login refused: the connection is not encrypted. Turn on TLS, or use port 465.")
+        return False
+
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = f"{smtp_from_name} <{smtp_from}>"
     msg["To"] = to_address
 
     # Plain text fallback
-    plain = "Daily Digest for Drone Unit Manager. View the full digest in the app."
+    plain = text_body or "Daily Digest for Drone Unit Manager. View the full digest in the app."
     msg.attach(MIMEText(plain, "plain"))
     msg.attach(MIMEText(html_body, "html"))
 
@@ -411,7 +418,8 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bo
             # Port 465 = implicit SSL (Gmail, Yahoo, etc.)
             server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=SMTP_TIMEOUT, context=tls)
         elif smtp_tls:
-            # Port 587 = STARTTLS
+            # Port 587 = STARTTLS. A server that does not offer it raises here;
+            # the mail is not sent rather than sent in the clear.
             server = smtplib.SMTP(smtp_host, smtp_port, timeout=SMTP_TIMEOUT)
             server.starttls(context=tls)
         else:

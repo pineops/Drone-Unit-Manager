@@ -19,12 +19,18 @@ without entering it as a context manager, and the schema is built here with
 ``create_all``. Schema parity (create_all == alembic head) is verified elsewhere.
 """
 
+import base64
 import os
+import re
+import shutil
+import subprocess
 
 # Before any app import: the settings object reads it once. An https origin,
 # as in production, so the session cookie is the Secure __Host- one and the
 # test client (below) runs on https to send it.
 os.environ.setdefault("PUBLIC_ORIGIN", "https://testserver")
+# A fresh secrets key for each run, so no key lives in the repository.
+os.environ.setdefault("SECRETS_KEY", base64.b64encode(os.urandom(32)).decode())
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +46,7 @@ from app.models.user import User
 from app.main import app
 from app.routers.auth import hash_password
 from tests.session_auth import session_headers
-from app.services import audit_capture
+from app.services import audit_capture, restore_snapshot
 
 
 def _make_engine(path):
@@ -56,6 +62,7 @@ def _make_engine(path):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=30000")
         cursor.close()
 
     return engine
@@ -231,20 +238,11 @@ def viewer_headers(viewer_user):
 
 
 @pytest.fixture(autouse=True)
-def _reset_login_rate_limiter():
-    """Clear the auth module's in-memory login rate limiter before each test.
+def _reset_test_send_limits():
+    """Clear the in-memory test-email limits before each test. The sign-in
+    limits live in the database, which every test gets fresh."""
+    from app.routers import notifications
 
-    ``app.routers.auth`` keeps a process-global per-IP login attempt counter
-    (``_login_attempts``, limit 5 per 60s window, plus a ``_last_sweep``
-    timestamp). TestClient sends every request from the same host, so without
-    a reset the 6th login POST suite-wide would 429 and poison later modules.
-    """
-    from app.routers import auth, notifications
-
-    auth._login_attempts.clear()
-    auth._failed_by_user_ip.clear()
-    auth._failed_by_account.clear()
-    auth._last_sweep = 0.0
     notifications._test_sends.clear()
     notifications._smtp_test_sends.clear()
 
@@ -325,3 +323,29 @@ def patch_httpx_get(monkeypatch):
         monkeypatch.setattr(httpx, "get", fake_get)
 
     return install
+
+
+@pytest.fixture(autouse=True)
+def _restore_snapshots_in_tmp(tmp_path, monkeypatch):
+    """Snapshots a restore writes go to the test's own folder."""
+    monkeypatch.setattr(restore_snapshot, "snapshot_dir", lambda: str(tmp_path / "restore-snapshots"))
+
+
+@pytest.fixture(scope="session")
+def age_keys():
+    """A fresh age key pair, (public, secret), made with age-keygen."""
+    keygen = shutil.which("age-keygen")
+    assert keygen, "age-keygen is not installed; the backup tests need it (apt-get install age)"
+    out = subprocess.run([keygen], capture_output=True, text=True, check=True).stdout
+    public = re.search(r"^# public key: (age1\S+)$", out, re.M).group(1)
+    secret = re.search(r"^(AGE-SECRET-KEY-1\S+)$", out, re.M).group(1)
+    return public, secret
+
+
+@pytest.fixture
+def backup_key(db, age_keys):
+    """Set the backup public key; returns the (public, secret) pair."""
+    from app.models.setting import Setting
+    db.add(Setting(key="backup_public_key", value=age_keys[0]))
+    db.commit()
+    return age_keys

@@ -55,6 +55,7 @@ from app.routers import permissions as permissions_router
 from app.routers import import_router
 from app.routers import requirements as requirements_router
 from app.routers import sessions as sessions_router
+from app.routers import sign_in as sign_in_router
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.models.user import User
 from app.models.flight import FlightPurpose
@@ -112,12 +113,22 @@ def check_public_origin() -> None:
             settings.PUBLIC_ORIGIN)
 
 
+def check_secrets_key() -> None:
+    """Refuse to start without a usable SECRETS_KEY: secret settings are
+    encrypted under it, and there is no safe key to make up."""
+    try:
+        settings.load_secrets_key()
+    except ValueError as e:
+        raise RuntimeError(str(e)) from None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
     from app.services.file_validation import enable_decompression_bomb_errors
     enable_decompression_bomb_errors()
     check_public_origin()
+    check_secrets_key()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
@@ -130,6 +141,13 @@ async def lifespan(app: FastAPI):
     # migrations, including the fresh-install backup token.
     cfg.attributes["configure_logging"] = False
     command.upgrade(cfg, "head")
+    # Entries a crash left open are sealed before anything else writes.
+    from app.database import engine
+    from app.services.audit_capture import seal_all
+    with engine.begin() as conn:
+        sealed = seal_all(conn)
+    if sealed:
+        logging.getLogger(__name__).info("Sealed %d audit entries left open by an earlier run", sealed)
     # Telemetry DB (unchanged): single table, separate metadata, not under Alembic
     TelemetryBase.metadata.create_all(bind=telemetry_engine)
     seed_defaults()
@@ -256,6 +274,7 @@ async def data_folder_not_writable(request: Request, exc: PermissionError):
 # Register routers
 app.include_router(auth.router)
 app.include_router(sessions_router.router)
+app.include_router(sign_in_router.router)
 app.include_router(api_tokens_router.router)
 app.include_router(pilots.router)
 app.include_router(vehicles.router)
@@ -323,21 +342,41 @@ def _unwritable_upload_folders() -> int:
 def _health_warnings(db) -> list[str]:
     """Things an operator should look at that do not make the app unusable."""
     from app.models.setting import Setting
-    from app.services.backup_jobs import get_backup_enabled
+    from app.services.backup_jobs import get_backup_enabled, get_backup_public_key
     from app.services.scheduler import scheduler_running
+    from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
-        Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token"])).all()}
+        Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token", "smtp_username",
+                         "smtp_password", "smtp_port", "smtp_tls"])).all()}
     warnings = []
     if not scheduler_running():
         warnings.append("The background scheduler is not running")
     if get_backup_enabled(db) and _older_than(values.get("last_backup_at"), STALE_AFTER):
         warnings.append("No backup in the last 26 hours")
+    if get_backup_enabled(db) and not get_backup_public_key(db):
+        warnings.append("Scheduled backups refuse to run until a backup public key is set "
+                        "(Settings, General, Backup & Restore)")
     if values.get("skydio_api_token") and _older_than(values.get("last_sync_timestamp"), STALE_AFTER):
         warnings.append("No successful Skydio sync in the last 26 hours")
+    if _smtp_login_refused(values):
+        warnings.append("Email cannot sign in: a username and password are set but Use TLS is off and the port "
+                        "is not 465, so the app refuses to send them. Turn on Use TLS, or use port 465")
+    unreadable = unreadable_secrets(db)
+    if unreadable:
+        warnings.append(f"SECRETS_KEY does not open these settings; enter them again: {', '.join(unreadable)}")
     unwritable = _unwritable_upload_folders()
     if unwritable:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")
     return warnings
+
+
+def _smtp_login_refused(values: dict) -> bool:
+    """Whether the mail settings ask for a login over a plain connection, which
+    email_digest refuses (so sign-in codes and digests do not go out)."""
+    if not (values.get("smtp_username") and values.get("smtp_password")):
+        return False
+    tls = (values.get("smtp_tls") or "true").lower() == "true"
+    return not tls and (values.get("smtp_port") or "587").strip() != "465"
 
 
 def _safe_health_warnings(db) -> list[str]:

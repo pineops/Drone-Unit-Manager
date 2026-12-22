@@ -170,10 +170,10 @@ def test_non_admin_cannot_change_own_display_name(client, db, pilot_user, pilot_
     assert resp.status_code == 403
 
     resp = client.patch("/api/auth/me", headers=pilot_headers,
-                        json={"display_name": pilot_user.display_name, "theme": "light", "email": "p@example.org"})
+                        json={"display_name": pilot_user.display_name, "theme": "light"})
     assert resp.status_code == 200, resp.text
     db.refresh(pilot_user)
-    assert (pilot_user.theme, pilot_user.email) == ("light", "p@example.org")
+    assert pilot_user.theme == "light"
 
 
 def test_admin_can_change_any_display_name(client, db, admin_user, pilot_user, admin_headers):

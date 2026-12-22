@@ -28,6 +28,9 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 // The scheduler sends during the chosen hour, so whole hours are offered.
 const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
 
+// The server's answer to a save that sent no confirmation link.
+const SAVED_MESSAGE = 'Notification preferences updated'
+
 const STATUS_LABEL = { sent: 'Sent', failed: 'Failed', skipped: 'Skipped', test: 'Test' }
 
 const inputClass = 'w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring'
@@ -48,6 +51,8 @@ export default function DigestPreferencesCard() {
   const [log, setLog] = useState([])
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState('')
+  // The saved digest address, and whether its confirmation link was opened.
+  const [savedOverride, setSavedOverride] = useState({ email: '', confirmed: false })
 
   const loadLog = useCallback(() => {
     api.get('/notifications/log?limit=10&mine=true')
@@ -57,14 +62,17 @@ export default function DigestPreferencesCard() {
 
   useEffect(() => {
     api.get('/notifications/preferences')
-      .then(p => setForm({
+      .then(p => {
+        setForm({
         enabled: p.enabled !== false,
         frequency: p.frequency || 'daily',
         send_time: p.send_time || '07:00',
         send_day: p.send_day ?? 0,
         categories: Array.isArray(p.categories) ? p.categories : DEFAULT_ON,
         email_override: p.email_override || '',
-      }))
+        })
+        setSavedOverride({ email: p.email_override || '', confirmed: Boolean(p.email_override_confirmed) })
+      })
       .catch(err => toast.error(`Could not load digest preferences: ${err.message}`))
     loadLog()
   }, [loadLog]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -89,8 +97,19 @@ export default function DigestPreferencesCard() {
         categories: form.categories,
       }
       if (canRedirect) payload.email_override = form.email_override.trim()
-      await api.put('/notifications/preferences', payload)
-      toast.success('Digest preferences saved')
+      const res = await api.put('/notifications/preferences', payload)
+      // Saving a digest address that is not confirmed yet sends it a link; the
+      // server's answer says so, or that the link could not be sent.
+      const sentLink = Boolean(res?.message) && res.message !== SAVED_MESSAGE
+      if (canRedirect) {
+        setSavedOverride(s => ({
+          email: payload.email_override,
+          confirmed: !sentLink && s.confirmed && s.email === payload.email_override,
+        }))
+      }
+      if (!sentLink) toast.success('Digest preferences saved')
+      else if (res.message.includes('could not')) toast.warning(res.message)
+      else toast.success(res.message)
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -184,9 +203,18 @@ export default function DigestPreferencesCard() {
         {canRedirect && (
           <div>
             <label htmlFor="digest-override" className="block text-sm font-medium text-foreground mb-1">Send to another address</label>
-            <p className="text-xs text-muted-foreground mb-1.5">Leave blank to use the email on your account or linked pilot.</p>
+            <p className="text-xs text-muted-foreground mb-1.5">
+              Leave blank to use the email on your account once it is confirmed. Another address is used once it opens
+              the confirmation link sent to it.
+            </p>
             <input id="digest-override" type="email" value={form.email_override}
-              onChange={e => set({ email_override: e.target.value })} className={inputClass} />
+              onChange={e => set({ email_override: e.target.value })} className={inputClass}
+              aria-describedby="digest-override-status" />
+            <p id="digest-override-status" className="text-xs text-muted-foreground mt-1.5">
+              {savedOverride.email && savedOverride.email === form.email_override.trim()
+                ? (savedOverride.confirmed ? 'Confirmed.' : 'Waiting for confirmation. Save again to send a new link.')
+                : ''}
+            </p>
           </div>
         )}
 

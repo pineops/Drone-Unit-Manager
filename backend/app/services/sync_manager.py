@@ -114,8 +114,9 @@ def _log_sync_failure(label: str, exc: Exception) -> None:
 
 def _build_creds(db: Session, provider_name: str) -> ProviderCredentials:
     """Build credentials from the settings table."""
-    api_token = _get_setting(db, f"{provider_name}_api_token")
-    token_id = _get_setting(db, f"{provider_name}_token_id")
+    from app.services.secrets import read_secret
+    api_token = read_secret(db, f"{provider_name}_api_token")
+    token_id = read_secret(db, f"{provider_name}_token_id")
     return ProviderCredentials(api_token=api_token, token_id=token_id)
 
 

@@ -24,6 +24,7 @@ describe('SetupPage', () => {
   it('advances to the admin-account step', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     expect(screen.getByRole('heading', { name: 'Create Admin Account' })).toBeInTheDocument()
   })
@@ -31,6 +32,7 @@ describe('SetupPage', () => {
   it('blocks a weak password with an inline validation error', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
 
     await user.type(screen.getByLabelText('Username'), 'admin')
@@ -45,6 +47,7 @@ describe('SetupPage', () => {
   it('keeps Create Account disabled on a fresh install until the install token is entered', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     await user.type(screen.getByLabelText('Username'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'Password1234')
@@ -66,6 +69,7 @@ describe('SetupPage', () => {
 
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
 
     await user.type(screen.getByLabelText('Username'), 'admin')
@@ -152,6 +156,7 @@ describe('SetupPage', () => {
     const { user } = renderWithProviders(<SetupPage />)
 
     await user.type(screen.getByLabelText('Your Name'), 'Admin User')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.selectOptions(await screen.findByLabelText('Time Zone'), 'America/New_York')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     await user.type(screen.getByLabelText('Username'), 'admin')
@@ -181,7 +186,7 @@ describe('SetupPage', () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
     const file = new File(['PK'], 'backup.zip', { type: 'application/zip' })
-    await user.upload(document.querySelector('input[type="file"][accept=".zip"]'), file)
+    await user.upload(document.querySelector('input[type="file"][accept=".age,.zip"]'), file)
     await user.type(screen.getByLabelText('Install Token'), 'tok')
     await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
 
@@ -202,7 +207,7 @@ describe('SetupPage', () => {
     }, { status: 409 })))
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
-    const input = document.querySelector('input[type="file"][accept=".zip"]')
+    const input = document.querySelector('input[type="file"][accept=".age,.zip"]')
     await user.upload(input, new File(['PK'], 'one.zip', { type: 'application/zip' }))
     await user.type(screen.getByLabelText('Install Token'), 'tok')
     await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
@@ -212,5 +217,31 @@ describe('SetupPage', () => {
 
     expect(screen.queryByText(/Scene photo/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Type/)).not.toBeInTheDocument()
+  })
+  it('sends the backup secret key with an encrypted backup, and only in the form', async () => {
+    let body = ''
+    let url = ''
+    server.use(http.post('/api/backup/import', async ({ request }) => {
+      url = request.url
+      body = await request.text()
+      return HttpResponse.json({ ok: true, rows_imported: 3, tables_imported: 1, files_restored: 0 })
+    }))
+    const secret = 'AGE-SECRET-KEY-1' + 'Q'.repeat(58)
+    const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
+    await user.click(screen.getByRole('button', { name: /Restore from a backup instead/ }))
+    const file = new File(['age-encryption.org/v1'], 'backup.zip.age', { type: 'application/octet-stream' })
+    await user.upload(document.querySelector('input[type="file"][accept=".age,.zip"]'), file)
+    const keyInput = screen.getByLabelText('Backup secret key')
+    expect(keyInput).toHaveAttribute('type', 'password')
+    expect(keyInput).toHaveAccessibleDescription(/never stored/)
+    await user.click(keyInput)
+    await user.paste(secret)
+    await user.type(screen.getByLabelText('Install Token'), 'tok')
+    await user.click(screen.getByRole('button', { name: 'Restore Backup' }))
+
+    expect(await screen.findByText('Restore complete!')).toBeInTheDocument()
+    expect(body).toContain('name="backup_secret_key"')
+    expect(body).toContain(secret)
+    expect(url).not.toContain(secret)
   })
 })

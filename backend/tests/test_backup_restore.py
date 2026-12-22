@@ -35,7 +35,10 @@ from app.models.flight_requirement import (
     FlightRequirementPurpose, FlightRequirementResult, FlightRequirementTemplate,
 )
 
-from tests.session_auth import cookie_headers, response_cookie
+from app.constants import SECRET_KEYS
+from app.services.secrets import is_encrypted, read_secret
+from tests.audit_helpers import clear_audit_log
+from tests.session_auth import cookie_headers, response_cookie, sign_in
 
 IMPORT_URL = "/api/backup/import"
 
@@ -89,9 +92,11 @@ def test_parse_rows_revives_iso_time():
 def _clear_all(db, telemetry_db):
     """Empty every backed-up table so the restore has a clean target (the
     restore inserts with explicit ids and would otherwise hit PK conflicts)."""
+    clear_audit_log(db)  # sealed entries need the triggers lifted
     db.execute(text("PRAGMA foreign_keys=OFF"))
-    for _name, model in EXPORT_ORDER:
-        db.execute(model.__table__.delete())
+    for name, model in EXPORT_ORDER:
+        if name != "audit_logs":
+            db.execute(model.__table__.delete())
     db.commit()
     db.execute(text("PRAGMA foreign_keys=ON"))
     telemetry_db.query(TelemetryPoint).delete()
@@ -217,16 +222,17 @@ def test_restore_round_trips_logins_api_tokens_and_secrets(
     assert restored["integration"].last_used_at is not None
     assert restored["integration"].user_id == admin_user.id
     assert restored["old"].revoked_at is not None
-    secrets_ = {s.key: s.value for s in db.query(Setting).all()}
-    assert secrets_["smtp_password"] == "smtp-secret"
-    assert secrets_["skydio_api_token"] == "skydio-secret"
-    assert secrets_["skydio_token_id"] == "skydio-id"
+    # Restored, and encrypted under this install's SECRETS_KEY on the way in.
+    assert read_secret(db, "smtp_password") == "smtp-secret"
+    assert read_secret(db, "skydio_api_token") == "skydio-secret"
+    assert read_secret(db, "skydio_token_id") == "skydio-id"
+    assert all(is_encrypted(s.value) for s in db.query(Setting).filter(Setting.key.in_(SECRET_KEYS)))
 
     # A usable login exists again, so no recovery and no install token.
     assert client.get("/api/auth/setup-required").json() == {"setup_required": False, "recovery": False}
     assert not (tmp_path / "install_token.txt").exists()
 
-    login = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    login = sign_in(client, "admin", ADMIN_PASSWORD)
     assert login.status_code == 200, login.text
     assert client.get("/api/auth/me", headers=cookie_headers(response_cookie(login))).status_code == 200
 
@@ -305,9 +311,11 @@ def test_restore_round_trips_the_flight_requirement_tables(client, db, telemetry
 def test_backup_import_rejects_a_non_zip(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(app_settings, "DATA_DIR", tmp_path)
     # No users -> install-token path; write a matching token.
+    clear_audit_log(db)  # sealed entries need the triggers lifted
     db.execute(text("PRAGMA foreign_keys=OFF"))
-    for _name, model in EXPORT_ORDER:
-        db.execute(model.__table__.delete())
+    for name, model in EXPORT_ORDER:
+        if name != "audit_logs":
+            db.execute(model.__table__.delete())
     db.commit()
     token = "tok"
     with open(_install_token_path(), "w") as f:

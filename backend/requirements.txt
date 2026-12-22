@@ -18,3 +18,5 @@ matplotlib==3.9.3
 reportlab==4.2.5
 # civil twilight for night requirements
 astral==3.2
+# AES-256-GCM for secret settings (SECRETS_KEY)
+cryptography==51.0.1

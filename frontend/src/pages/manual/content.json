@@ -31,10 +31,10 @@
         "summary": "The first time Drone Unit Manager starts, it asks you to set up your unit and create the first administrator. This happens once.",
         "steps": [
           "Open the app address in your browser. The setup screen appears.",
-          "On the **Organization** step, enter **Organization Name**, pick your **Time Zone**, enter **Your Name** and **Email Address**. Only your name is required. Then choose **Continue**.",
+          "On the **Organization** step, enter **Organization Name**, pick your **Time Zone**, enter **Your Name** and **Email Address**. Your name and email address are required: sign-in codes go to the address, so you need it to sign in again. Then choose **Continue**.",
           "On the **Create Admin Account** step, choose a **Username** and a **Password**, and type the password again in **Confirm Password**.",
           "Enter the **Install Token** (see the notes below), then choose **Create Account & Start**.",
-          "On the next screen, set up any of the optional items you want: **Organization Logo**, **Skydio Integration**, email sending, and **Initial Flight Log Import**. Each one is separate, so skip what you do not need.",
+          "On the next screen, set up any of the optional items you want: **Organization Logo**, **Skydio Integration**, email sending, and **Initial Flight Log Import**. Each one is separate, so skip what you do not need. Set up email sending before you sign out, or the next sign-in needs the command in **Sign-in security**.",
           "Choose **Go to Dashboard**."
         ],
         "notes": [
@@ -51,12 +51,14 @@
         "summary": "If you are moving to a new install and have a backup file from the old one, restore it from the setup screen instead of starting empty.",
         "steps": [
           "On the setup screen, choose **Restore from a backup instead?**.",
-          "Choose the backup file (a ZIP file) from the old install.",
+          "Choose the backup file from the old install. It ends in .zip.age; a backup made before version 4 ends in .zip.",
+          "Paste the **Backup secret key**, the secret key from the key pair the backup was made with (it starts with AGE-SECRET-KEY-1). Leave it empty for a .zip from before version 4.",
           "Enter the **Install Token** (see First-time setup for where to find it).",
           "Choose **Restore Backup**. When it finishes, you are sent to the sign-in screen."
         ],
         "notes": [
-          "A backup holds everything, including passwords and keys. Store backup files as carefully as you store passwords.",
+          "The secret key is used for this restore only. It is never saved, and a wrong key changes nothing.",
+          "Before anything is replaced, the app saves a snapshot of the install's own data, keeping the newest three. See **Restoring a backup** under Backup & Restore.",
           "If the restore would remove or change items under legal hold, the screen lists them. You must type RESTORE HELD ITEMS before it continues.",
           "If the backup was made before passwords were included, the setup screen shows **Reactivate Administrator** instead. Enter the username of an administrator from the restored data, a new password and the install token, then choose **Reactivate & Sign In**. After you sign in, reset the other users' passwords and re-enter any saved keys and email passwords."
         ]
@@ -142,30 +144,78 @@
       {
         "id": "signing-in",
         "title": "Signing in",
-        "summary": "Sign in with the username and password an admin gave you. Your account is created by an admin, not by you.",
+        "summary": "Sign in with the username and password an admin gave you, then the code the app emails you. Your account is created by an admin, not by you.",
         "steps": [
           "Open the app address in your browser.",
           "Enter your **Username** and **Password**. Both are case-sensitive.",
-          "Choose **Sign In**."
+          "Choose **Sign In**.",
+          "If the app asks for a **Sign-in code**, open the email it sent to the address on your account, enter the 6 digits (you can paste them) and choose **Verify Code**."
         ],
         "notes": [
           "If you do not have an account, ask an admin to add you.",
           "An account that an admin has disabled cannot sign in. The screen says \"Invalid credentials\", the same as for a wrong password.",
-          "A session lasts up to 12 hours, then you sign in again.",
-          "If you try more than five times in one minute from the same device, sign-in pauses for a short while. Wait a minute and try again."
+          "A session lasts up to 12 hours, then you sign in again. A trusted device stays signed in for as long as it is trusted.",
+          "The sign-in screen says how long an account may go unused before it locks. See **Accounts not used for a while**.",
+          "If you forget your password, choose **Forgot your password?** on the sign-in screen. See **Forgot your password**."
+        ]
+      },
+      {
+        "id": "sign-in-codes",
+        "title": "Sign-in codes and trusted devices",
+        "summary": "After your password, the app emails you a 6-digit code, so a stolen password alone is not enough to get in.",
+        "steps": [
+          "After **Sign In**, check the email on your account for the message with your sign-in code.",
+          "Enter the code under **Sign-in code** and choose **Verify Code**.",
+          "On your own computer or phone, you can tick **Trust this device** first. That device then skips the code for the number of days shown.",
+          "If the email does not arrive, choose **Send a new code**. Only the newest code works. **Start over** goes back to the password."
+        ],
+        "notes": [
+          "A code works for 10 minutes, only in the browser where you entered your password, and for up to 5 tries.",
+          "Admins and supervisors always enter a code. Pilots and viewers do too, unless an admin turned that off.",
+          "Do not tick **Trust this device** on a shared or public computer.",
+          "**Sign out other devices**, an admin choosing **Sign out of all devices**, and a password change or reset make every device enter a code again. **Sign out other devices** also ends this browser's trust: it stays signed in for the normal 12 hours at most.",
+          "If your account has no email address, the screen says so. Ask an admin to add one.",
+          "The first code you enter also confirms that your email address is yours. A confirmation link does the same."
         ]
       },
       {
         "id": "login-lock",
-        "title": "Locked out after wrong passwords",
-        "summary": "If you enter the wrong password too many times, the app locks sign-in for a while. This protects accounts from people guessing passwords.",
+        "title": "Too many wrong passwords",
+        "summary": "Wrong passwords slow down anyone guessing, without locking the real person out.",
         "notes": [
-          "Ten wrong passwords for one account within 15 minutes, from the same device or network address, lock that address out of that account. Other addresses can still sign in.",
-          "Fifty wrong passwords for one account within 15 minutes, counted across all addresses, lock the account for everyone.",
-          "While locked, the screen says \"Too many failed attempts for this account. Try again later.\" Even the right password is refused until the lock ends.",
-          "The lock ends by itself 15 minutes after the failed tries. There is nothing to reset and no admin step.",
-          "A successful sign-in clears the count for the address you signed in from.",
-          "One other address cannot lock you out from your own address. But many wrong passwords from several addresses can lock the account for everyone, for up to 15 minutes."
+          "Five password attempts for one account from the same network address within 15 minutes, right or wrong, pause sign-in to that account from that address. The screen says how long to wait. Other addresses are not affected. Entering your current password to change your password or email counts too.",
+          "Ten wrong passwords for one account, from anywhere, never lock the owner out. They mark the account: its next sign-in asks for the emailed code, even on a trusted device or for a role that normally skips it. The mark stays until someone signs in to the account with a code, or its password is reset.",
+          "An address with 15 wrong passwords within 15 minutes, for any accounts, is blocked from signing in for 15 minutes. Blocks in a row last 1 hour, then 24 hours. Private and local network addresses are never blocked.",
+          "A successful sign-in clears the counts for your account and address.",
+          "An admin can lift a block early, and can trust an office address so it is never blocked. See **Sign-in security** under Settings."
+        ]
+      },
+      {
+        "id": "forgot-password",
+        "title": "Forgot your password",
+        "summary": "Get a link by email to choose a new password, without asking an admin.",
+        "steps": [
+          "On the sign-in screen, choose **Forgot your password?**.",
+          "Enter your username or the email address on your account, then choose **Send Reset Link**.",
+          "Open the email and its link. Enter a **New password** twice and choose **Set Password**.",
+          "Sign in with the new password."
+        ],
+        "notes": [
+          "The screen gives the same answer whether or not an account matched, so it cannot be used to find out who has an account.",
+          "A link goes only to a confirmed address, works once and lasts 1 hour. Asking again sends another link that ends when the first one does; any of them works, once.",
+          "Setting the password this way signs you out everywhere, makes every device enter a code again, and unlocks an account locked for not being used.",
+          "No email address on your account? Ask an admin to reset your password."
+        ]
+      },
+      {
+        "id": "dormant-lock",
+        "title": "Accounts not used for a while",
+        "summary": "An account nobody has signed in to for a long time locks, so a forgotten account cannot be used by someone else.",
+        "notes": [
+          "The default is 90 days without a sign-in. The sign-in screen states the current rule.",
+          "A locked account is refused after the right password, with a message to reset the password.",
+          "A password reset unlocks it: **Forgot your password?** on the sign-in screen, or an admin's reset.",
+          "Admins set the number of days, or turn the lock off with 0, under **Sign-in security** in Settings."
         ]
       },
       {
@@ -179,7 +229,7 @@
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
           "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
-          "Changing a password, changing a role, changing an email address or disabling an account signs that person out everywhere. When you change your own email or password, this device stays signed in."
+          "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own password, this device stays signed in. When you confirm a new email address, the browser where you open the link stays signed in if you are signed in there; every other one is signed out."
         ]
       },
       {
@@ -204,14 +254,16 @@
         "summary": "Keep your email up to date and change your own password. Everyone can do both.",
         "steps": [
           "Open **Settings**. On the **General** tab, find the **My Profile** card.",
-          "Change your **Email** and choose **Save Profile**.",
+          "Change your **Email**, enter your **Current password** in the box that appears, and choose **Save Profile**. The app emails a link to the new address; open it to make the change. Until then, codes go to the current address.",
           "To change your password, find the **Change Password** card just below **My Profile**. Enter **Current Password**, **New Password** and **Confirm New Password**, then choose **Change Password**."
         ],
         "notes": [
           "A password needs at least 12 characters, one capital letter and one number.",
           "You need your current password to set a new one. After the change, the app keeps you signed in on this device and signs you out everywhere else.",
           "Only an admin can change a display name. Everyone can change their own email.",
-          "If you forget your password, ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
+          "The old address is told about the change. Opening the link signs you out everywhere except the browser where you open it, if you are signed in there.",
+          "Under the **Email** field the card says whether your address is confirmed. **Send a confirmation link** confirms it without waiting for a sign-in code.",
+          "If you forget your password, choose **Forgot your password?** on the sign-in screen, or ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
           "Changing or resetting a password signs that person out on every other device."
         ]
       },
@@ -1399,7 +1451,7 @@
           "**Miss**: when a period is saved as **Missed**, the pilot and every user who can manage requirements are emailed.",
           "**Rolling**: a current pilot is reminded the set number of days before they would lapse. When a lapse begins, the pilot and every user who can manage requirements are emailed. Nothing is sent when the pilot is current again.",
           "**Digest**: the **Flight Requirements** section holds progress, periods pending review, recent misses and the pilots lapsed now. It does not depend on the **Send requirement emails** switch, and only people who ticked it receive it.",
-          "A person without an email address on file is skipped. Nothing is sent when **Send requirement emails** is off or email is not set up."
+          "Pilot emails go to the confirmed address of the user account linked to the pilot. A pilot without a linked, active account, or whose address is not confirmed, is skipped; so is a manager without a confirmed address. Nothing is sent when **Send requirement emails** is off or email is not set up."
         ]
       },
       {
@@ -2614,7 +2666,7 @@
         "steps": [
           "Open **Settings**, then the **Users** tab.",
           "In **User Management**, choose **Add User**.",
-          "Fill in **Username**, **Display Name** and **Password**. The password needs at least 12 characters.",
+          "Fill in **Username**, **Display Name**, **Email** and **Password**. The email is required: sign-in codes and reset links go to it. The password needs at least 12 characters.",
           "Pick the **Role**: Admin, Supervisor, Pilot or Viewer.",
           "Under **Link to Pilot**, pick the pilot record that belongs to this person, then choose **Create User**.",
           "To change a role later, use the menu in the **Role** column.",
@@ -2628,16 +2680,39 @@
           "Usernames and passwords are case-sensitive.",
           "Link a person to their pilot record so that the \"own records\" rules work for them. A badge on the row warns when no pilot is linked.",
           "You cannot change your own role or status, or delete yourself. The last active admin cannot be demoted, disabled or deleted.",
-          "Resetting a password, or changing a role, email or status, signs that person out on every device.",
-          "The **Email Readiness** card on the **General** tab lists active users with no email address. A coming update sends sign-in codes by email, so give each of them one.",
+          "Resetting a password, or changing a role or status, signs that person out on every device. Resetting a password also unlocks an account locked for not being used.",
+          "Every user needs an email address to receive sign-in codes. The **Email Readiness** card on the **General** tab lists active users with none, and says whether email sending is set up.",
+          "Changing the email of a user whose address is confirmed sends a link to the new address; the change happens when it is opened. A badge shows the address it is waiting for. An address that was never confirmed changes at once.",
+          "Badges on a row show **Email not confirmed** and **Locked: not used**.",
+          "For an address that is not confirmed yet, **Edit user** has **Send a confirmation link**. The address is confirmed by the first sign-in code entered, or when that link is opened.",
           "What each role can do is set in **Role Permissions**, below the user list. See **Changing what each role can do** under Signing In and Your Account.",
           "Your own password and profile are covered under **Your profile and password**."
         ]
       },
       {
+        "id": "sign-in-security",
+        "title": "Sign-in security",
+        "summary": "Choose who enters an emailed code, how long a device stays trusted and when unused accounts lock, and manage blocked and trusted network addresses. Admins only.",
+        "steps": [
+          "Open **Settings**. On the **General** tab, find **Sign-in Security**.",
+          "Under **Emailed sign-in code**, tick or untick **Pilots enter a code** and **Viewers enter a code**.",
+          "Set **Trust a device for (days)**. 0 removes the **Trust this device** choice.",
+          "Set **Lock accounts not used for (days)**. 0 turns the lock off.",
+          "Choose **Save Sign-in Settings**.",
+          "Under **Blocked addresses**, choose **Lift** to end a block early.",
+          "Under **Trusted addresses**, enter an office address or range and a **Name**, then choose **Trust Address**. **Remove** stops trusting it."
+        ],
+        "notes": [
+          "Admins and supervisors always enter a code; the switches cover pilots and viewers only.",
+          "Trust an address only when many people share one public address, such as an office behind one internet connection. Ranges wider than /16 are refused.",
+          "Lifting a block and adding or removing a trusted address are recorded in the **Audit Log**.",
+          "If email stops working and no admin can sign in, someone with access to the server runs `python -m app.cli admin-signin <username>` inside the container. It prints a link that signs that admin in once, within 15 minutes, without a code. Making and using it are recorded in the **Audit Log**."
+        ]
+      },
+      {
         "id": "smtp-email",
         "title": "Setting up email sending",
-        "summary": "The app sends emails, such as digests, through an email server. SMTP is the name of the standard way programs send email. You need the details from your email provider. Admins only.",
+        "summary": "The app sends emails, such as sign-in codes, password reset links and digests, through an email server. SMTP is the name of the standard way programs send email. You need the details from your email provider. Admins only.",
         "steps": [
           "Open **Settings**, then the **Integrations** tab, and find **Email (SMTP)**.",
           "Tick **Enable Email Notifications**.",
@@ -2648,7 +2723,11 @@
         "notes": [
           "The card says **Not configured** until it is set up.",
           "The saved password is never shown again. To change it, type a new one.",
-          "Until email is set up, **Email Digest** cannot send anything."
+          "Changing **SMTP Host** or **Username** without typing a new password clears the saved one, because it belonged to the old server or account. The card says so before you save.",
+          "The app always checks the email server's certificate. With **Use TLS** off it will not send the username and password: use port 465, or turn TLS on.",
+          "Until email is set up, **Email Digest** cannot send anything.",
+          "Sign-in codes and reset links need only **SMTP Host** and **From Address**; **Enable Email Notifications** covers digests and other notices.",
+          "If email stops working, people who need a code cannot sign in. See **Sign-in security** for the way in from the server."
         ]
       },
       {
@@ -2672,7 +2751,7 @@
         "notes": [
           "An admin must set up email sending first. See **Setting up email sending**.",
           "The digest lists only what your role can see.",
-          "By default it goes to the email on your account or your linked pilot. Admins and supervisors can type another address under **Send to another address**.",
+          "It goes to the email on your account once that address is confirmed. Admins and supervisors can type another address under **Send to another address**; the app emails it a link, and the digest goes there once the link is opened. Until then the card says **Waiting for confirmation**; saving again sends a new link.",
           "**Preview** and **Send Test** use your saved choices, so save first. A test can be sent only a few times in ten minutes. A test does not replace the scheduled digest.",
           "The card lists your recent sends, with the date, the status and the number of items."
         ]
@@ -2799,6 +2878,22 @@
     "title": "Backup & Restore",
     "topics": [
       {
+        "id": "backup-key-pair",
+        "title": "The backup key pair",
+        "summary": "Every backup is locked so only a key you keep opens it. You make the key pair once, give the app the public half, and keep the secret half safe away from the server. Admins only.",
+        "steps": [
+          "On a computer other than the server, install the free age tool (age-encryption.org).",
+          "Run **age-keygen -o dum-backup-key.txt**. It prints the public key, which starts with age1.",
+          "In **Settings**, on the **General** tab, find **Backup & Restore**. Paste the public key into **Backup public key** and choose **Save Key**.",
+          "Keep dum-backup-key.txt where you keep other important passwords, not on the server. It holds the secret key, which starts with AGE-SECRET-KEY-1."
+        ],
+        "notes": [
+          "Without the secret key no backup can be restored, and nobody can recover it for you.",
+          "The app holds only the public key. It can lock backups but cannot open them, so a copy of the server does not open them either.",
+          "Until a public key is saved, **Export Backup** stays off and daily backups do not run."
+        ]
+      },
+      {
         "id": "in-app-backup",
         "title": "Making a backup",
         "summary": "Download a copy of everything in the app, so you can recover from a lost server or move to a new one. Admins only.",
@@ -2806,7 +2901,7 @@
           "Open **Settings** and stay on the **General** tab.",
           "Find **Backup & Restore**.",
           "Tick **Include telemetry data** to keep the flight paths too. Leave it unticked for a smaller file.",
-          "Choose **Export Backup**. A ZIP file downloads. While it builds, the button shows how much has arrived."
+          "Choose **Export Backup**. A file ending in .zip.age downloads. While it builds, the button shows how much has arrived."
         ],
         "image": {
           "src": "/manual-pictures/backup-in-app-backup.png",
@@ -2814,7 +2909,8 @@
           "caption": "The Backup & Restore card."
         },
         "notes": [
-          "A backup holds everything, including passwords and keys, and it is not locked with a password. Store backup files as carefully as you store passwords.",
+          "The backup is locked to the backup public key. See **The backup key pair** first.",
+          "A backup holds everything, including passwords and keys. Only the backup secret key opens it, so keep that key safe.",
           "Flight paths can be very large. A backup with them can take minutes.",
           "Making a backup is recorded in the audit log."
         ]
@@ -2833,7 +2929,9 @@
         "notes": [
           "A change to the on and off setting or the time starts after the app is next restarted.",
           "The card shows how many backups are stored, when the last one ran and whether it worked.",
-          "The backups are kept on the same server as the app. Copy them somewhere else too, and store them like passwords."
+          "Daily backups need the backup public key. Without it they do not run, and a critical alert and the health page say so.",
+          "Backups made before version 4 (ending in .zip) are not locked, are no longer counted and are not removed by the app. Once locked backups are running, ask the person who runs the server to delete them.",
+          "The backups are kept on the same server as the app. Copy them somewhere else too."
         ]
       },
       {
@@ -2842,13 +2940,15 @@
         "summary": "Restoring over an install that is already in use is done by the person who runs your server, not from a button in the app. You can point them to this topic. To restore onto a brand new install, see **Restoring a backup on a new install** under Getting Started.",
         "notes": [
           "They will be asked to type the exact text REPLACE ALL DATA before the restore goes ahead. Until they do, nothing changes.",
+          "They send the backup secret key with the file. It is used for that restore only and never saved. A wrong key changes nothing.",
+          "Before anything is replaced, the app saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
           "If the backup would remove or change a photo or document on legal hold, the app lists those items first. They must then type the exact text RESTORE HELD ITEMS as well.",
           "A restore brings back everything: data, files, settings, users with their passwords, API tokens, and the email password and Skydio key.",
           "Restoring over a running install replaces all of its data and signs everyone out. After that, everyone signs in again with their usual password.",
           "Each held item that is removed or changed is written to the audit log.",
           "Entries from the backup are added to the audit log and marked **Imported**.",
           "Backups made before passwords were included leave passwords out. See **Restoring a backup on a new install** for the **Reactivate Administrator** step.",
-          "Restoring is for admins and the people who run the server. Keep the backup file safe, because it holds passwords and keys."
+          "Restoring is for admins and the people who run the server. Keep the backup secret key safe, because it opens every backup."
         ]
       },
       {
@@ -2883,6 +2983,7 @@
         ],
         "notes": [
           "Everything that changes unit data is recorded, including imports, syncs and scheduled jobs.",
+          "The app cannot change or delete recorded entries; a direct database edit is refused while the protection is in place. A restore adds the backup's entries and records itself.",
           "A row shows the person's display name and their sign-in name.",
           "A bulk change or a background job is one row with counts and record numbers. It names the person who started it.",
           "Email addresses and phone numbers are hidden.",

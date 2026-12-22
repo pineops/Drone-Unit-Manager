@@ -1,10 +1,25 @@
 import { test, expect } from '@playwright/test'
+import { mailCount, waitForCode } from './helpers/mail.js'
+import { e2eEmail } from './helpers/seed.js'
 
 // Signals that the app is authenticated and showing the dashboard: the sidebar
 // Dashboard link is present and the hero greeting h2 is visible. There is no
 // literal "Dashboard" heading. The greeting lives in DashboardPage, which is
 // gated behind a dozen parallel data fetches, so it can take several seconds to
 // paint; use a generous timeout (matching the harness elsewhere).
+// Sign in through the page: the password, then the code the mail sink received.
+async function signIn(page, username, password) {
+  const before = mailCount(e2eEmail(username))
+  await page.goto('/login')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign In' }).click()
+  const code = page.getByLabel('Sign-in code')
+  await expect(code).toBeFocused({ timeout: 15_000 })
+  await code.fill(await waitForCode(e2eEmail(username), before))
+  await page.getByRole('button', { name: 'Verify Code' }).click()
+}
+
 async function expectAuthenticated(page) {
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening),/ })).toBeVisible({ timeout: 15_000 })
@@ -14,13 +29,24 @@ test.describe('auth + role gating', () => {
   test.describe('anonymous', () => {
     test.use({ storageState: { cookies: [], origins: [] } })
 
-    test('login as admin lands authenticated', async ({ page }) => {
+    test('login as admin asks for the emailed code, then lands authenticated', async ({ page }) => {
+      await signIn(page, 'e2eadmin', 'E2eAdminPass1')
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 })
+      await expectAuthenticated(page)
+    })
+
+    test('a wrong code is refused in words and keeps the code step', async ({ page }) => {
       await page.goto('/login')
       await page.getByLabel('Username').fill('e2eadmin')
       await page.getByLabel('Password', { exact: true }).fill('E2eAdminPass1')
       await page.getByRole('button', { name: 'Sign In' }).click()
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 })
-      await expectAuthenticated(page)
+      await expect(page.getByRole('status')).toContainText('We emailed a 6-digit code', { timeout: 15_000 })
+      await page.getByLabel('Sign-in code').fill('000000')
+      await page.getByRole('button', { name: 'Verify Code' }).click()
+      await expect(page.getByRole('alert')).toContainText(/not right|Too many/, { timeout: 15_000 })
+      await expect(page.getByLabel('Sign-in code')).toBeVisible()
+      const cookies = await page.context().cookies()
+      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
     })
 
     test('bad credentials show an inline error and stay on /login', async ({ page }) => {
@@ -45,10 +71,7 @@ test.describe('auth + role gating', () => {
 
     test('logout ends the session and returns to login', async ({ page }) => {
       // Its own account, so nothing here can touch the shared admin sign-in.
-      await page.goto('/login')
-      await page.getByLabel('Username').fill('e2elogout')
-      await page.getByLabel('Password', { exact: true }).fill('E2eLogoutPass1')
-      await page.getByRole('button', { name: 'Sign In' }).click()
+      await signIn(page, 'e2elogout', 'E2eLogoutPass1')
       await expectAuthenticated(page)
 
       // Real control: the sidebar user section has a button aria-label="Log out".

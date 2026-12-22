@@ -57,6 +57,28 @@ describe('login', () => {
     expect(result.current.user).toEqual({ id: 5, username: 'pat', role: 'pilot' })
     expect(returned).toEqual({ id: 5, username: 'pat', role: 'pilot' })
   })
+
+  it('stays signed out while a code is waiting, then signs in with the code', async () => {
+    let codeBody = null
+    server.use(
+      http.post('/api/auth/login', () => HttpResponse.json({ status: 'code_sent', user: null })),
+      http.post('/api/auth/login/code', async ({ request }) => {
+        codeBody = await request.json()
+        return HttpResponse.json({ status: 'signed_in', user: { id: 5, username: 'pat', role: 'admin' } })
+      }),
+    )
+    const { result } = renderAuth()
+    let returned
+    await act(async () => { returned = await result.current.login('pat', 'secret') })
+    expect(returned).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
+    expect(result.current.user).toBeNull()
+
+    await act(async () => { returned = await result.current.verifyCode('123456', true) })
+    expect(codeBody).toEqual({ code: '123456', trust_device: true })
+    expect(localStorage.getItem('signedIn')).toBeTruthy()
+    expect(result.current.user).toEqual({ id: 5, username: 'pat', role: 'admin' })
+  })
 })
 
 describe('logout', () => {

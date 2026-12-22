@@ -88,11 +88,14 @@ def test_backup_exports_every_table():
 def test_sign_ins_are_never_backed_up():
     """A backup is a file people copy around; a live session in it would let
     anyone holding the file act as that user."""
-    assert NOT_EXPORTED == {"sessions"}
-    assert "sessions" not in {name for name, _ in EXPORT_ORDER}
+    assert NOT_EXPORTED == {
+        "sessions", "auth_throttle", "ip_blocks", "email_codes", "trusted_devices", "email_changes",
+        "password_resets", "sign_in_links", "rate_limits",
+    }
+    assert not NOT_EXPORTED & {name for name, _ in EXPORT_ORDER}
 
 
-@pytest.mark.parametrize("table", ["calendar_events", "photo_flights", "photo_incidents"])
+@pytest.mark.parametrize("table", ["calendar_events", "photo_flights", "photo_incidents", "trusted_addresses"])
 def test_new_backup_tables_follow_their_parents(table):
     position = {name: i for i, (name, _) in enumerate(EXPORT_ORDER)}
     for fk in Base.metadata.tables[table].foreign_keys:

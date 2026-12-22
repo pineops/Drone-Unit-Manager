@@ -15,6 +15,7 @@ Assertions check live-app responses via ``client`` and persisted state via the
 
 from app.models.setting import Setting
 from app.routers.settings import REDACTED_MARKER
+from app.services.secrets import read_secret
 
 SETTINGS_URL = "/api/settings"
 BULK_URL = "/api/settings/bulk"
@@ -75,7 +76,8 @@ def test_bulk_save_real_new_secret_is_saved(client, db, admin_headers):
                       json=[{"key": SECRET_KEY, "value": new_secret}])
     assert resp.status_code == 200, resp.text
 
-    assert _stored(db, SECRET_KEY) == new_secret
+    db.expire_all()
+    assert read_secret(db, SECRET_KEY) == new_secret
 
 
 def test_bulk_save_non_secret_key_persists(client, db, admin_headers):

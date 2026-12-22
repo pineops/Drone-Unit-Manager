@@ -27,6 +27,7 @@ from app.services.audit_capture import (
     delete_links, delete_recorded, machine_run, record_bulk, set_actor, update_recorded,
 )
 from app.services.sync_manager import SyncManager
+from tests.audit_helpers import clear_audit_log
 from tests.test_brinc_import import _csv as brinc_csv
 from tests.test_brinc_import import _row as brinc_row
 from tests.test_data_integrity_batch5 import FakeProvider
@@ -84,6 +85,11 @@ RECORDED = "Goes through record_bulk with the record IDs and values."
 LINKS = "Hands the deleted rows' IDs and values to record_bulk, or to the route's own entry."
 SESSIONS = ("Sessions are left out of the audit log (they hold sign-in secrets); each route that ends "
             "them logs its own entry, and pruning ended ones is housekeeping.")
+SIGN_IN = ("Sign-in bookkeeping (codes, links, trusted devices, limits, blocks) is left out of the audit "
+           "log; sign-ins, blocks, lifts, resets and address changes log their own entries.")
+FORCED_CODE = "code_forced_at is bookkeeping left out of the audit log, like last_sign_in_at."
+DORMANT_LOCK = "The dormant lock logs its own entry, by the system."
+AUDIT_ENTRY = "Writes the audit entry itself."
 
 ALLOWED_WRITES = {
     ("routers/backup.py", "_restore_main_tables"): RESTORE,
@@ -95,6 +101,30 @@ ALLOWED_WRITES = {
     ("services/audit_capture.py", "_delete_rows"): LINKS,
     ("services/sessions.py", "end_sessions"): SESSIONS,
     ("services/sessions.py", "prune_sessions"): SESSIONS,
+    ("services/email_codes.py", "check"): SIGN_IN,
+    ("services/email_codes.py", "prune"): SIGN_IN,
+    ("services/email_codes.py", "end_codes"): SIGN_IN,
+    ("services/password_reset.py", "prune_links"): SIGN_IN,
+    ("services/password_reset.py", "after_password_set"): SIGN_IN,
+    ("services/password_reset.py", "issue_reset"): SIGN_IN,
+    ("services/password_reset.py", "issue_sign_in_link"): SIGN_IN,
+    ("services/email_change.py", "start"): SIGN_IN,
+    ("services/email_change.py", "confirm"): SIGN_IN,
+    ("services/one_time.py", "use_up"): SIGN_IN,
+    ("services/trusted_devices.py", "prune"): SIGN_IN,
+    ("services/trusted_devices.py", "forget"): SIGN_IN,
+    ("services/rate_limits.py", "consume"): SIGN_IN,
+    ("services/rate_limits.py", "prune"): SIGN_IN,
+    ("services/sign_in_policy.py", "take_attempt_in"): SIGN_IN,
+    ("services/sign_in_policy.py", "clear_attempts"): SIGN_IN,
+    ("services/sign_in_policy.py", "prune_throttle"): SIGN_IN,
+    ("services/sign_in_policy.py", "count_password_failure"): FORCED_CODE,
+    ("services/sign_in_policy.py", "check_dormant"): DORMANT_LOCK,
+    ("services/ip_blocks.py", "count_ip_failure"): SIGN_IN,
+    ("services/ip_blocks.py", "start_block"): SIGN_IN,
+    ("services/ip_blocks.py", "lift_block"): SIGN_IN,
+    ("services/ip_blocks.py", "prune_blocks"): SIGN_IN,
+    ("services/ip_blocks.py", "_audit"): AUDIT_ENTRY,
 }
 _WRITE_METHODS = {UPDATE, DELETE}
 _TABLE_WRITE_METHODS = {"insert", UPDATE, DELETE}
@@ -258,8 +288,7 @@ def _entries(db, **filters):
 
 
 def _clear_audit(db):
-    db.query(AuditLog).delete()
-    db.commit()
+    clear_audit_log(db)
 
 
 def _seed(db, *rows):
@@ -1115,10 +1144,10 @@ def test_maintenance_import_writes_one_summary(client, db, admin_headers):
 
 # Other jobs -----------------------------------------------------------------------
 
-def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
+def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch, backup_key):
     monkeypatch.setattr(backup_jobs, SESSION_LOCAL, _engines[0])
     monkeypatch.setattr(backup_jobs, "backup_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", lambda db, include_telemetry: (io.BytesIO(b"zip"), {}))
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", lambda db, out, include_telemetry: out.write(b"zip"))
 
     backup_jobs.run_scheduled_backup()
 
@@ -1127,13 +1156,13 @@ def test_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
     assert "dum-backup-" in entry.details
 
 
-def test_failed_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch):
-    def broken(db, include_telemetry):
+def test_failed_backup_job_writes_one_summary(db, _engines, tmp_path, monkeypatch, backup_key):
+    def broken(db, out, include_telemetry):
         raise OSError("disk full")
 
     monkeypatch.setattr(backup_jobs, SESSION_LOCAL, _engines[0])
     monkeypatch.setattr(backup_jobs, "backup_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", broken)
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", broken)
 
     backup_jobs.run_scheduled_backup()
 
@@ -1267,7 +1296,8 @@ def test_a_run_counts_each_commit_with_one_audit_write(session, db, statements):
             session.commit()
     session.commit()
 
-    assert len(_audit_statements(statements)) == 3
+    # One write per commit, and one that seals the row as the run ends.
+    assert len(_audit_statements(statements)) == 4
     assert _only_summary(db, IMPORT).changes[FLIGHT_MODEL][TOTAL_IDS] == 3
 
 
@@ -1293,11 +1323,11 @@ def _fail_summary_writes(monkeypatch, times=1):
     left = [times]
 
     def failing(real):
-        def write(*args):
+        def write(*args, **kwargs):
             if left[0]:
                 left[0] -= 1
                 raise RuntimeError("audit write refused")
-            return real(*args)
+            return real(*args, **kwargs)
         return write
 
     for name in ("_insert_row", "_update_row"):

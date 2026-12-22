@@ -3,11 +3,10 @@
 Covers the security-critical core of ``app.routers.backup`` and
 ``app.routers.auth.verify_password``:
 
-* GET ``/api/backup/export`` is admin-gated (pilot gets 403) and produces a ZIP
-  whose ``database.json`` carries everything a restore needs: user password
-  hashes, API token rows and the secret settings (``SECRET_KEYS``), with no
-  encryption. A backup restores everything, so the ZIP must be stored as
-  carefully as the database itself.
+* GET ``/api/backup/export`` is admin-gated (pilot gets 403), refuses (409)
+  until a backup public key is set, and produces a ZIP encrypted with age whose
+  ``database.json`` carries everything a restore needs: user password hashes,
+  API token rows and the secret settings (``SECRET_KEYS``) as stored.
 * ``verify_password`` fails closed on an empty stored hash: a blank
   ``password_hash`` (from a backup made before hashes were included) can never
   authenticate.
@@ -27,6 +26,7 @@ from app.routers.auth import hash_password, verify_password
 from app.routers.backup import DATABASE_FILE
 from app.routers.settings import SECRET_KEYS
 from app.services.api_tokens import generate_token, hash_token
+from tests.age_helpers import decrypt
 
 EXPORT_URL = "/api/backup/export"
 
@@ -49,13 +49,9 @@ def _seed_secret_settings(db):
     db.commit()
 
 
-def _read_database_blob(resp):
-    """Return the decompressed database.json from an export ZIP as (bytes, dict).
-
-    The ZIP entries are DEFLATE-compressed, so the cleartext-absence check must
-    run against the DECOMPRESSED member bytes, not the raw ZIP container.
-    """
-    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+def _read_database_blob(resp, secret_key):
+    """Return the database.json from an encrypted export as (bytes, dict)."""
+    zf = zipfile.ZipFile(io.BytesIO(decrypt(resp.content, secret_key)))
     raw = zf.read(DATABASE_FILE)
     return raw, json.loads(raw)
 
@@ -65,7 +61,22 @@ def test_export_requires_admin(client, db, pilot_user, pilot_headers):
     assert resp.status_code == 403, resp.text
 
 
-def test_export_includes_secrets_password_hashes_and_api_tokens(client, db, admin_user, admin_headers):
+def test_export_refuses_without_a_backup_public_key(client, db, admin_headers):
+    resp = client.get(EXPORT_URL, headers=admin_headers)
+    assert resp.status_code == 409, resp.text
+    assert "backup public key" in resp.json()["detail"]
+
+
+def test_export_is_encrypted_to_the_backup_public_key(client, db, admin_headers, backup_key):
+    _seed_secret_settings(db)
+    resp = client.get(EXPORT_URL, headers=admin_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.content.startswith(b"age-encryption.org/v1\n")
+    assert SMTP_PASSWORD.encode() not in resp.content
+    assert resp.headers["content-disposition"].endswith('.zip.age"')
+
+
+def test_export_includes_secrets_password_hashes_and_api_tokens(client, db, admin_user, admin_headers, backup_key):
     # Seed a known-password user, an API token and secret settings.
     extra = User(
         username="exportuser",
@@ -89,7 +100,7 @@ def test_export_includes_secrets_password_hashes_and_api_tokens(client, db, admi
     resp = client.get(EXPORT_URL, headers=admin_headers)
     assert resp.status_code == 200, resp.text
 
-    _, database = _read_database_blob(resp)
+    _, database = _read_database_blob(resp, backup_key[1])
 
     # --- Password hashes: exported as stored ---
     hashes = {r["username"]: r["password_hash"] for r in database["users"]}

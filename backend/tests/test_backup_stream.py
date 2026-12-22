@@ -15,6 +15,7 @@ from app.config import settings as app_settings
 from app.models.setting import Setting
 from app.models.telemetry import TelemetryPoint
 from app.routers import backup as backup_router
+from tests.age_helpers import decrypt
 
 
 def _seed(db, telemetry_db):
@@ -74,15 +75,16 @@ def test_a_stopped_download_ends_the_build(db, telemetry_db, tmp_path, monkeypat
         time.sleep(0.05)
 
 
-def test_export_endpoint_returns_a_valid_streamed_archive(client, db, telemetry_db, admin_headers, tmp_path, monkeypatch):
+def test_export_endpoint_returns_a_valid_streamed_archive(client, db, telemetry_db, admin_headers, tmp_path,
+                                                         monkeypatch, backup_key):
     _uploads(tmp_path, monkeypatch)
     _seed(db, telemetry_db)
 
     resp = client.get("/api/backup/export?include_telemetry=true", headers=admin_headers)
 
     assert resp.status_code == 200
-    assert resp.headers["content-type"] == "application/zip"
+    assert resp.headers["content-type"] == "application/octet-stream"
     assert "attachment" in resp.headers["content-disposition"]
-    archive = zipfile.ZipFile(io.BytesIO(resp.content))
+    archive = zipfile.ZipFile(io.BytesIO(decrypt(resp.content, backup_key[1])))
     assert archive.testzip() is None
     assert json.loads(archive.read("manifest.json"))["tables"]["telemetry_points"] == 1

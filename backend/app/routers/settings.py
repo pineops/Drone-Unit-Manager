@@ -20,6 +20,8 @@ from app.deps import AdminForm, DBSession, CurrentUser, AdminUser
 from app.models.setting import Setting
 from app.responses import responses
 from app.schemas.user import Layout
+from app.services.age_crypto import valid_recipient
+from app.services.secrets import SecretUnreadable, decrypt, is_encrypted, stored_value
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -37,11 +39,12 @@ ALLOWED_SETTING_KEYS = {
     "weather_thresholds",
     "drone_location_places",
     "org_default_lat", "org_default_lon", "org_location_name",
-    "backup_enabled", "backup_retention", "backup_hour",
+    "backup_enabled", "backup_retention", "backup_hour", "backup_public_key",
     "idle_lock_minutes",
     "sidebar_show_groups",
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
+    "sign_in_code_pilot", "sign_in_code_viewer", "trusted_device_days", "dormant_lock_days",
 }
 
 # Minutes of no input before a browser locks. One value for every role.
@@ -85,9 +88,10 @@ PUBLIC_KEYS = {
 }
 
 
-# Skydio credentials pasted from a browser often carry a trailing space or
-# newline. Mail credentials are kept as typed.
-TRIMMED_KEYS = {"skydio_api_token", "skydio_token_id"}
+# Skydio credentials and the backup public key, pasted from a browser or a
+# terminal, often carry a trailing space or newline. Mail credentials are kept
+# as typed.
+TRIMMED_KEYS = {"skydio_api_token", "skydio_token_id", "backup_public_key"}
 
 
 def _trimmed(key: str, value: str) -> str:
@@ -102,7 +106,9 @@ def _check_idle_lock(key: str, value: str) -> None:
 
 
 # Settings stored as the text "true" or "false".
-BOOLEAN_KEYS = {"sidebar_show_groups", "requirements_emails_enabled"}
+BOOLEAN_KEYS = {
+    "sidebar_show_groups", "requirements_emails_enabled", "sign_in_code_pilot", "sign_in_code_viewer",
+}
 
 
 # Each GO limit against its CAUTION limit: (go key, caution key, label, go must be
@@ -149,6 +155,8 @@ INTEGER_RANGES = {
     "requirements_grace_days": (0, 60, "Grace days must be a whole number from 0 to 60"),
     "fiscal_year_start_month": (1, 12, "Fiscal year start month must be a whole number from 1 to 12"),
     "smtp_port": (1, 65535, "SMTP port must be a whole number from 1 to 65535"),
+    "trusted_device_days": (0, 365, "Trusted device days must be a whole number from 0 to 365"),
+    "dormant_lock_days": (0, 3650, "Dormant lock days must be a whole number from 0 to 3650"),
 }
 BLANK_ALLOWED = {"smtp_port"}
 
@@ -191,6 +199,36 @@ def _check_value(key: str, value: str) -> None:
         _check_weather_thresholds(value)
     if key == "org_name" and not value.strip():
         raise HTTPException(422, "Organization name is required")
+    if key == "backup_public_key" and value.strip() and not valid_recipient(value.strip()):
+        raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
+                                 "and digits")
+
+
+def _plain_value(setting: Setting) -> str | None:
+    """A stored setting as typed: a secret one decrypted (None when the key
+    does not open it, which counts as a change)."""
+    if setting.key not in SECRET_KEYS or not is_encrypted(setting.value):
+        return setting.value
+    try:
+        return decrypt(setting.value, setting.key)
+    except SecretUnreadable:
+        return None
+
+
+# Changing where mail goes, or who signs in there, clears the stored SMTP
+# password: it was entered for the old server and account.
+SMTP_SERVER_KEYS = {"smtp_host", "smtp_username"}
+
+
+def _clear_smtp_password_if_server_changed(db, changed: list[str]) -> None:
+    """Clear the SMTP password when the host or user changed and the same save
+    did not also set a new password. Adds smtp_password to ``changed``."""
+    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed:
+        return
+    stored = db.query(Setting).filter(Setting.key == "smtp_password").first()
+    if stored and stored.value:
+        stored.value = ""
+        changed.append("smtp_password")
 
 
 def _redact_value(key: str, value: str | None) -> str:
@@ -238,11 +276,15 @@ def set_setting(data: SettingValue, db: DBSession, admin: AdminUser):
     data.value = _trimmed(data.key, data.value)
     from app.services.audit import log_action
     setting = db.query(Setting).filter(Setting.key == data.key).first()
+    changed = setting is None or _plain_value(setting) != data.value
     if setting:
-        setting.value = data.value
+        if changed:
+            setting.value = stored_value(data.key, data.value)
     else:
-        setting = Setting(key=data.key, value=data.value)
+        setting = Setting(key=data.key, value=stored_value(data.key, data.value))
         db.add(setting)
+    if changed:
+        _clear_smtp_password_if_server_changed(db, [data.key])
     log_action(db, admin.id, admin.display_name, "update", "setting", entity_name=data.key,
                details=f"Updated setting '{data.key}'")
     db.commit()
@@ -316,12 +358,13 @@ def _upsert_settings(db, data) -> list[str]:
             continue
         setting = db.query(Setting).filter(Setting.key == item.key).first()
         if setting:
-            if setting.value != item.value:
+            if _plain_value(setting) != item.value:
                 changed.append(item.key)
-            setting.value = item.value
+                setting.value = stored_value(item.key, item.value)
         else:
             changed.append(item.key)
-            db.add(Setting(key=item.key, value=item.value))
+            db.add(Setting(key=item.key, value=stored_value(item.key, item.value)))
+    _clear_smtp_password_if_server_changed(db, changed)
     return changed
 
 

@@ -17,6 +17,7 @@ from app.models.flight_requirement import (
 from app.models.notification_preference import NotificationPreference
 from app.models.pilot import Pilot
 from app.models.setting import Setting
+from app.models.user import User
 from app.routers import requirements as requirements_router
 from app.services import email_digest, local_time, requirement_notify, requirement_standing
 from app.services.email_digest import build_digest
@@ -69,6 +70,8 @@ def managers(db, admin_user, supervisor_user, viewer_user):
     admin_user.email = "admin@example.test"
     supervisor_user.email = "supervisor@example.test"
     viewer_user.email = "viewer@example.test"
+    for user in (admin_user, supervisor_user, viewer_user):
+        user.email_confirmed_at = LONG_AGO
     db.commit()
 
 
@@ -87,6 +90,11 @@ def _pilot(db, email="pilot@example.test", created_at=LONG_AGO):
     pilot = Pilot(first_name="Test", last_name="Pilot", status="active", email=email, created_at=created_at)
     db.add(pilot)
     db.commit()
+    if email:
+        # Requirement emails go to the confirmed address of the pilot's account.
+        db.add(User(username=f"pilot{pilot.id}", password_hash="x", display_name=pilot.full_name, role="viewer",
+                    pilot_id=pilot.id, email=email, email_confirmed_at=LONG_AGO))
+        db.commit()
     return pilot
 
 

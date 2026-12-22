@@ -718,12 +718,12 @@ def test_brinc_row_error_is_fixed(db, monkeypatch, caplog):
     assert SECRET in caplog.text
 
 
-def test_failed_scheduled_backup_stores_a_fixed_error(db, tmp_path, monkeypatch, caplog):
+def test_failed_scheduled_backup_stores_a_fixed_error(db, tmp_path, monkeypatch, caplog, backup_key):
     monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
     (tmp_path / "uploads").mkdir()
     monkeypatch.setattr(backup_jobs, "SessionLocal", lambda: db)
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", _raise_secret)
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", _raise_secret)
 
     backup_jobs.run_scheduled_backup()
 

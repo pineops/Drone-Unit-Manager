@@ -207,15 +207,22 @@ def _run_track_fill():
 
 
 def run_session_prune():
-    """Delete sessions past their end or their idle limit (scheduled hourly).
-    Resolved per call, so a test's engine is used."""
+    """Delete sessions past their end or their idle limit, and sign-in
+    bookkeeping that has run out: counted attempts, old address blocks, codes,
+    trusted devices and links (scheduled hourly). Resolved per call, so a
+    test's engine is used."""
     from app import database
+    from app.services import email_codes, ip_blocks, password_reset, rate_limits, trusted_devices
     from app.services.sessions import prune_sessions
+    from app.services.sign_in_policy import prune_throttle
     db = database.SessionLocal()
     try:
         ended = prune_sessions(db)
         if ended:
             logger.info("Removed %d ended sessions", ended)
+        for prune in (prune_throttle, ip_blocks.prune_blocks, rate_limits.prune, email_codes.prune,
+                      trusted_devices.prune, password_reset.prune_links):
+            prune(db)
     except Exception:
         logger.exception("Session prune failed")
     finally:

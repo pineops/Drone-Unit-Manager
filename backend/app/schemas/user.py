@@ -17,6 +17,14 @@ def _validate_optional_email(value: Optional[str]) -> Optional[str]:
     return value
 
 
+def _validate_required_email(value: str) -> str:
+    """Trimmed and required: sign-in codes and reset links go to it."""
+    value = value.strip()
+    if not value:
+        raise ValueError("an email address is required: sign-in codes go to it")
+    return _validate_optional_email(value)
+
+
 def _validate_display_name(value: Optional[str]) -> Optional[str]:
     """Trimmed; a blank name would show as nothing in lists and the audit log."""
     if value is None:
@@ -45,9 +53,9 @@ class UserCreate(BaseModel):
     display_name: str = Field(max_length=255)
     role: Role = "viewer"
     pilot_id: Optional[int] = None
-    email: Optional[str] = Field(default=None, max_length=255)
+    email: str = Field(max_length=255)
 
-    _validate_email = field_validator("email")(_validate_optional_email)
+    _validate_email = field_validator("email")(_validate_required_email)
     _validate_name = field_validator("display_name")(_validate_display_name)
 
 
@@ -88,6 +96,9 @@ class ProfileUpdate(UserUpdate):
     accepted here, so no one can arrange another user's pages."""
     dashboard_layout: Optional[Layout] = None
     analytics_layout: Optional[Layout] = None
+    # Needed with a new email address: the address receives sign-in codes and
+    # reset links, so changing it is as strong as changing the password.
+    current_password: Optional[str] = Field(default=None, max_length=255)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -108,6 +119,13 @@ class UserOut(BaseModel):
     theme: str
     pilot_id: Optional[int] = None
     email: Optional[str] = None
+    # Set once a link or sign-in code sent to the address was used.
+    email_confirmed_at: Optional[datetime] = None
+    # A new address waiting for its confirmation link (filled in where it matters).
+    pending_email: Optional[str] = None
+    last_sign_in_at: Optional[datetime] = None
+    # Set while the account is locked for not being used; a password reset clears it.
+    locked_at: Optional[datetime] = None
     created_at: datetime
     dashboard_layout: Optional[dict] = None
     analytics_layout: Optional[dict] = None
@@ -134,4 +152,33 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    user: UserOut
+    """"signed_in" with the user, or "code_sent" when the emailed code is next."""
+    status: Literal["signed_in", "code_sent"] = "signed_in"
+    user: Optional[UserOut] = None
+
+
+class CodeRequest(BaseModel):
+    code: str = Field(max_length=20)
+    trust_device: bool = False
+
+
+class ForgotPasswordRequest(BaseModel):
+    """A username or an email address."""
+    identifier: str = Field(max_length=320)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(max_length=200)
+    new_password: str = Field(min_length=8, max_length=255)
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class EmailChangeRequest(BaseModel):
+    email: str = Field(max_length=255)
+    # Needed for an address other than the current one (see ProfileUpdate).
+    current_password: Optional[str] = Field(default=None, max_length=255)
+
+    _validate_email = field_validator("email")(_validate_optional_email)

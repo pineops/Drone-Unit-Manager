@@ -20,8 +20,12 @@ const INLINE_SAFE_TYPES = new Set([
 const CREDENTIALS = 'same-origin'
 
 /** Requests whose 401 means something other than an ended session: a wrong
- *  password at sign-in, and signing out of a session that already ended. */
-const NO_REDIRECT_ON_401 = new Set(['/auth/login', '/auth/logout'])
+ *  password or a turned-off account at sign-in and its later steps, and
+ *  signing out of a session that already ended. */
+const NO_REDIRECT_ON_401 = new Set([
+  '/auth/login', '/auth/logout', '/auth/login/code', '/auth/login/resend', '/auth/sign-in-link',
+  '/auth/forgot-password', '/auth/reset-password', '/auth/email-change/confirm',
+])
 
 /** localStorage key that says this browser is signed in. Not a credential: the
  *  session is the HttpOnly cookie. Each sign-in writes a new value, so other

@@ -37,8 +37,8 @@ without it every visitor shares the proxy's address.
 - **Log out signs out this browser only.** Other devices stay signed in.
   Settings, General has a **Signed-in Devices** card to see and sign out the
   others. Admins can sign a user out everywhere from **Edit user**. Changing a
-  password, role, email or active status still signs that person out
-  everywhere.
+  password, role or active status, or confirming a new email address, still
+  signs that person out everywhere.
 - **Changes must come from the app's own address.** A change made with the
   sign-in cookie from any other origin is refused with 403. API tokens are
   not affected.
@@ -46,9 +46,137 @@ without it every visitor shares the proxy's address.
   same permission checks as the rest of the app; the signed, expiring links
   are gone. A copied photo link does nothing for someone who is not signed in.
 - **Backups never hold sessions.** Restoring a backup signs everyone out.
-- **Email Readiness.** Admins see, on Settings, General, which active users
-  have no email address. A coming update sends sign-in codes by email, so add
-  the missing addresses now.
+- **Before upgrading: give every user an email address and make email work.**
+  Signing in now needs a 6-digit code emailed to the account's address, for
+  every role by default. Before upgrading, check on the Users tab that every
+  active user has an address, and that **Email Settings** sends a test email.
+  After the upgrade, Settings, General, **Email Readiness** lists anyone still
+  missing one. A user without an address cannot sign in after the upgrade until
+  an admin adds one. From now on, setup and **Add User** require an address.
+  Pilots and viewers can be let in with the password alone (Settings,
+  General, **Sign-in Security**); admins and supervisors always need the code.
+- **If email is not working, use a one-time sign-in link.** On the server,
+  run `docker exec -it <container> python -m app.cli admin-signin <username>`
+  for an active administrator. It prints a link that works once, within 15
+  minutes, skips the code and is recorded in the audit log. Fix email from
+  Settings once signed in.
+- **Migration 0020 runs on start.** It adds the sign-in tables and columns.
+  To go back, see "Roll back a release with migration 0020" in `ROLLBACK.md`.
+- **Addresses start unconfirmed.** The first sign-in code entered confirms the
+  address, and so does a confirmation link (an admin can send one from
+  **Edit user**). A changed address takes effect only when the new address
+  opens the confirmation link sent to it; the old address is told. Changing
+  your own address needs your current password. Digests and flight
+  requirement emails go only to confirmed addresses, so they pause for anyone
+  who has not signed in since the upgrade.
+- **Supervisors and admins: save the digest address again.** An address set
+  under Email Digest, **Send to another address**, starts unconfirmed and gets
+  no digest until it opens its link. Open Settings, General, Email Digest and
+  choose **Save Preferences**: a link goes to that address. The card shows
+  **Waiting for confirmation** until it is opened.
+- **Pilots without a login get no requirement emails.** Requirement emails go
+  to the confirmed address of the pilot's linked, active user account. The
+  email on a pilot record is no longer used for them.
+- **Trusted devices.** After entering a code, a person can tick "Trust this
+  device" to skip the code there for 30 days (Settings can change it, 0 turns
+  it off). Sign out other devices, an admin's Sign out of all devices, and a
+  password change or reset all forget every trusted device. Sign out other
+  devices also limits the browser it is chosen on to the normal 12 hours.
+- **Accounts not used for 90 days lock.** The count starts at the upgrade, so
+  nobody is locked by it on the first day. A locked account is unlocked by a
+  password reset (Forgot your password, or an admin's reset). The days are in
+  Settings, General, **Sign-in Security**; 0 turns the lock off.
+- **Forgot your password.** The sign-in page links to it. A reset link goes
+  only to a confirmed address and works once, within 1 hour. Asking again sends
+  another link that ends when the first does, so nobody can cancel a link by
+  asking for more. Links carry their code after "#", so it never reaches a
+  server or proxy log.
+- **Sign-in limits are kept in the database.** Five password attempts for one
+  account from one address, right or wrong, refuse that address for 15
+  minutes. Ten wrong passwords for an account from anywhere mark it: its next
+  sign-in needs the code, whatever its role or device, until a sign-in with a
+  code or a password reset; they never lock the owner out. An address with 15 wrong
+  passwords in 15 minutes is blocked for 15 minutes, then 1 hour, then 24
+  hours. Private and local addresses are never blocked; an admin can trust an
+  office's public address and lift a block early under **Sign-in Security**.
+  Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
+  proxy's address.
+- **Before upgrading: make sure mail does not need a plain-text login.** From
+  4.0.0 the app will not send the SMTP username and password over an
+  unencrypted connection, and sign-in codes go by email. In Integrations,
+  Email (SMTP), turn on **Use TLS**, or use port 465, and choose **Send Test
+  Email** before upgrading. If email stops after the upgrade, the health page
+  says why, and `docker exec -it <container> python -m app.cli admin-signin
+  <username>` prints a one-time sign-in link to get in and fix it.
+- **Before upgrading: set `SECRETS_KEY`.** The app will not start without it.
+  It encrypts the SMTP password and the Skydio token in the database. Make
+  one with `openssl rand -base64 32` and set it as `SECRETS_KEY` (on Unraid,
+  the new masked **Secrets Key** field), or put it in a file outside the data
+  folder and set `SECRETS_KEY_FILE` to that file's path. Keep a copy where
+  you keep other passwords: without it, those settings cannot be read and
+  must be entered again. Staging and production use different keys.
+- **Migration 0021 runs on start.** It encrypts the stored SMTP password and
+  Skydio token with `SECRETS_KEY`. To go back, see "Roll back a release with
+  migration 0021" in `ROLLBACK.md`; it needs the same key.
+- **Changing the key.** Stop the app. Put both keys in a file readable only
+  by you, for example `rotate.env` with the lines `SECRETS_KEY=<new key>` and
+  `SECRETS_KEY_OLD=<old key>`, and run the command once in a throwaway
+  container on the same data folder, as the user that owns it (99:100 on
+  Unraid):
+
+        docker run --rm --user 99:100 -v <data folder>:/app/data \
+          --env-file rotate.env --entrypoint python <image> \
+          -m app.cli rotate-secrets-key
+
+  With Docker Compose, put the new key in `.env` as `SECRETS_KEY`, then
+  `SECRETS_KEY_OLD=<old key> docker compose run --rm -e SECRETS_KEY_OLD
+  --entrypoint python drone-unit-manager -m app.cli rotate-secrets-key`.
+  It moves every secret setting to the new key, or changes nothing if one
+  will not open. Then start the app with `SECRETS_KEY` set to the new key,
+  and delete `rotate.env`. If the key is lost, the health page names the
+  settings to enter again.
+- **Mail certificates are checked, and passwords need TLS.** The SMTP
+  server's certificate must be valid for its host name. With **Use TLS** off,
+  the app will not send the username and password over an unencrypted
+  connection: use port 465, or turn TLS on. A server that offers no STARTTLS
+  is refused, never used in plain text. Changing the SMTP host or username
+  without entering a new password clears the saved one.
+- **Before upgrading: make a backup key pair.** Backups are now always
+  encrypted with [age](https://age-encryption.org). On another computer, run
+  `age-keygen -o dum-backup-key.txt`. The file holds the secret key; the
+  public key (it starts with `age1`) is printed. After the upgrade, paste the
+  public key in Settings, General, Backup & Restore, **Backup public key**.
+  Keep the secret key file off the server, somewhere you can reach if the
+  server is lost: without it no backup can be restored.
+- **Scheduled backups stop until the key is set.** With no backup public key
+  they refuse to run, raise a critical alert and show on the health page.
+  Export Backup stays off until the key is saved. New backups are named
+  `dum-backup-*.zip.age` (scheduled) and `drone_unit_manager_backup_*.zip.age`
+  (downloads).
+- **Existing backups.** Unencrypted `.zip` backups made before the upgrade
+  still restore. Scheduled ones stay in `/app/data/backups/app` and are no
+  longer counted or rotated: once encrypted backups are running, delete the
+  old `.zip` files, since they hold every setting and password hash in the
+  clear. Downloaded `.zip` backups elsewhere should be deleted or kept
+  somewhere as safe as the database.
+- **Restoring takes the secret key.** The restore form (Setup page) and
+  `POST /api/backup/import` take the encrypted file and the secret key
+  (`AGE-SECRET-KEY-1...`, form field `backup_secret_key`) together. The key
+  is used for that request only and is never stored or logged. A wrong key
+  changes nothing.
+- **A restore saves a snapshot first.** Before replacing anything, a restore
+  writes both databases and the upload folder to
+  `/app/data/backups/restore-snapshots/restore-snapshot-*.tar`; the newest 3
+  are kept. If the snapshot cannot be written, nothing is restored. To go back
+  to a snapshot, stop the container, extract the tar, put
+  `drone_unit_manager.db`, `telemetry.db` and `uploads` back in the data
+  folder (removing any `-wal` and `-shm` files beside the databases), and
+  start it.
+- **The audit log is append-only.** Migration 0022 adds database triggers
+  that refuse any change to or deletion of a recorded audit entry. Only a
+  restore lifts them, inside its own transaction, to detach this install's
+  entries from the user ids it replaces; they are back before it commits.
+  To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
 
 ## 3.7.2: what changes on upgrade
 
@@ -184,8 +312,10 @@ items. Each held item the restore removed or changed gets its own audit entry.
 A held item the backup carries unchanged needs no confirmation.
 
 The audit entries in a backup are added to this install's own, marked as
-imported, and one summary entry records the backup date, how many were added,
-and what was restored, including a telemetry or file step that failed. Backups from before the audit log recorded usernames restore the same
+imported. One summary entry records the backup date, how many were added,
+what was restored and the snapshot written first; a second entry
+(`import_finish`) records the telemetry and file steps, including one that
+failed. Backups from before the audit log recorded usernames restore the same
 way.
 
 ## 3.1.10: the container fixes its data folder's ownership

@@ -75,6 +75,11 @@ def _pilot(db, name="Test", email="pilot@example.test"):
     pilot = Pilot(first_name=name, last_name="Pilot", status="active", email=email, created_at=LONG_AGO)
     db.add(pilot)
     db.commit()
+    if email:
+        # Requirement emails go to the confirmed address of the pilot's account.
+        db.add(User(username=f"pilot{pilot.id}", password_hash="x", display_name=pilot.full_name, role="viewer",
+                    pilot_id=pilot.id, email=email, email_confirmed_at=LONG_AGO))
+        db.commit()
     return pilot
 
 
@@ -235,6 +240,8 @@ def managers(db, admin_user, supervisor_user, viewer_user):
     admin_user.email = "admin@example.test"
     supervisor_user.email = "supervisor@example.test"
     viewer_user.email = "viewer@example.test"
+    for user in (admin_user, supervisor_user, viewer_user):
+        user.email_confirmed_at = LONG_AGO
     db.add(User(username="former", password_hash="x", display_name="Former", role="supervisor",
                 is_active=False, email="former@example.test"))
     db.commit()
@@ -372,7 +379,9 @@ def test_adding_a_pilot_emails_only_the_new_one(client, db, admin_headers, smtp,
 PILOTS_URL = "/api/pilots"
 
 
-def test_a_new_active_pilot_is_emailed_each_all_active_requirement(client, db, admin_headers, smtp, sent):
+# Requirement emails go to the confirmed address of a linked login; a pilot
+# record just created has none, so its own email gets nothing.
+def test_a_new_pilot_without_a_login_is_not_emailed(client, db, admin_headers, smtp, sent):
     selected = _pilot(db, "Picked", "picked@example.test")
     _req(db, name="Everyone")
     _req(db, pilots=[selected], name="Only picked")
@@ -380,8 +389,7 @@ def test_a_new_active_pilot_is_emailed_each_all_active_requirement(client, db, a
     response = client.post(PILOTS_URL, headers=admin_headers,
                            json={"first_name": "New", "last_name": "Pilot", "email": "new@example.test"})
     assert response.status_code == 200, response.text
-    assert [(email["to"], email["subject"]) for email in sent] == [
-        ("new@example.test", "Flight requirement assigned: Everyone")]
+    assert sent == []
 
 
 def test_a_new_inactive_pilot_is_not_emailed(client, db, admin_headers, smtp, sent):

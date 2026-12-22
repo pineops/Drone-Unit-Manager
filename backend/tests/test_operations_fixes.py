@@ -177,6 +177,7 @@ def test_restore_of_an_old_backup_with_geofences_succeeds(client, db, telemetry_
     from app.config import settings as app_settings
     from app.models.pilot import Pilot
     from app.routers.backup import DATABASE_FILE, EXPORT_ORDER, _install_token_path, build_backup_archive
+    from tests.audit_helpers import clear_audit_log
 
     monkeypatch.setattr(app_settings, "UPLOAD_DIR", tmp_path / "uploads")
     (tmp_path / "uploads").mkdir()
@@ -200,9 +201,11 @@ def test_restore_of_an_old_backup_with_geofences_succeeds(client, db, telemetry_
                 data = json.dumps(tables)
             dst.writestr(name, data)
 
+    clear_audit_log(db)  # sealed entries need the triggers lifted
     db.execute(text("PRAGMA foreign_keys=OFF"))
-    for _name, model in EXPORT_ORDER:
-        db.execute(model.__table__.delete())
+    for name, model in EXPORT_ORDER:
+        if name != "audit_logs":
+            db.execute(model.__table__.delete())
     db.commit()
     db.execute(text("PRAGMA foreign_keys=ON"))
     token = "geofence-restore-token"

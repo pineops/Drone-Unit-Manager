@@ -17,6 +17,7 @@ from app.models.document import Document
 from app.models.user import User
 from app.routers import backup as backup_router
 from app.routers.backup import build_backup_archive
+from tests.audit_helpers import clear_audit_log
 
 IMPORT_URL = "/api/backup/import"
 CONFIRM = "RESTORE HELD ITEMS"
@@ -147,8 +148,7 @@ def test_restored_audit_rows_marked_imported(
                     entity_id=7, entity_name="Seven"))
     db.commit()
     archive = _archive(db)
-    db.query(AuditLog).delete()
-    db.commit()
+    clear_audit_log(db)
 
     resp = _post(client, admin_headers, archive)
 
@@ -167,8 +167,7 @@ def test_restore_writes_one_summary_entry(
     archive = _archive(db)
     with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         backup_date = json.loads(zf.read("manifest.json"))["export_date"][:10]
-    db.query(AuditLog).delete()
-    db.commit()
+    clear_audit_log(db)
 
     assert _post(client, admin_headers, archive).status_code == 200
 
@@ -315,6 +314,14 @@ def _summary(db):
     return summaries[0]
 
 
+def _finish(db):
+    """The entry for the steps after the main tables. The summary is sealed
+    with them, so these get an entry of their own."""
+    entries = _audit(db, action="import_finish", entity_type="backup")
+    assert len(entries) == 1
+    return entries[0]
+
+
 def test_restore_summary_says_what_was_restored(
         client, db, admin_user, admin_headers, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
@@ -325,9 +332,10 @@ def test_restore_summary_says_what_was_restored(
     details = _summary(db).details
     assert "tables=" in details
     assert "rows=" in details
-    assert "telemetry_points=0" in details
-    assert "files=0" in details
-    assert "pending" not in details
+    finish = _finish(db)
+    assert "telemetry_points=0" in finish.details
+    assert "files=0" in finish.details
+    assert finish.user_username == _summary(db).user_username
 
 
 def test_truncated_telemetry_still_leaves_the_summary(
@@ -339,7 +347,7 @@ def test_truncated_telemetry_still_leaves_the_summary(
     archive = _with_telemetry(_archive(db), b'[{"id": 1, "flight_id"')
     with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         backup_date = json.loads(zf.read("manifest.json"))["export_date"][:10]
-    db.query(AuditLog).delete()
+    clear_audit_log(db)
     db.query(Pilot).filter(Pilot.first_name == "In").delete()
     db.commit()
 
@@ -354,20 +362,21 @@ def test_truncated_telemetry_still_leaves_the_summary(
     assert "audit_rows=1" in summary.details
     assert "tables=" in summary.details
     assert "rows=" in summary.details
-    assert "telemetry=failed" in summary.details
-    assert "files=not restored" in summary.details
+    assert "telemetry=failed" in _finish(db).details
+    assert "files=not restored" in _finish(db).details
 
 
 def test_restore_failing_after_the_main_tables_leaves_a_working_login(
         client, db, admin_user, admin_headers, tmp_path, monkeypatch):
     from tests.conftest import ADMIN_PASSWORD
+    from tests.session_auth import sign_in
     _env(tmp_path, monkeypatch)
     archive = _with_telemetry(_archive(db), b'[{"id": 1, "flight_id"')
 
     resp = _post(client, admin_headers, archive)
 
     assert resp.status_code == 500
-    login = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    login = sign_in(client, "admin", ADMIN_PASSWORD)
     assert login.status_code == 200
 
 
@@ -411,7 +420,7 @@ def test_uploads_failing_still_leaves_the_summary(
     with pytest.raises(RuntimeError):
         _post(client, admin_headers, archive)
 
-    assert "files=failed" in _summary(db).details
+    assert "files=failed" in _finish(db).details
 
 
 def test_restore_that_cannot_write_its_summary_changes_nothing(

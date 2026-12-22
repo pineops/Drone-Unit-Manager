@@ -82,9 +82,10 @@ jobs:
           set -euo pipefail
           TAG=$(echo '${{ steps.meta.outputs.tags }}' | head -n1)
           DATA=$(mktemp -d)
+          SECRETS_KEY=$(openssl rand -base64 32)
           start_and_check() {
             docker run -d --name dum-smoke -p 18000:8000 -v "$DATA":/app/data \
-              -e PUBLIC_ORIGIN=http://localhost:18000 "$@" "$TAG"
+              -e PUBLIC_ORIGIN=http://localhost:18000 -e SECRETS_KEY="$SECRETS_KEY" "$@" "$TAG"
             for i in $(seq 1 60); do
               if curl -fsS http://localhost:18000/api/health > /tmp/health.json 2>/dev/null; then
                 break
@@ -100,6 +101,8 @@ jobs:
             grep -q '"status":"ok"' /tmp/health.json
             # The app (PID 1 once the entrypoint has exec'd) must never be root.
             test "$(docker exec dum-smoke stat -c %u /proc/1)" != '0'
+            # Backups are encrypted with age, so the image must carry it.
+            docker exec dum-smoke age --version
             docker rm -f dum-smoke
           }
           # A root-owned folder, as Docker leaves a recreated bind mount: started

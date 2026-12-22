@@ -9,6 +9,7 @@ import RolePermissionsGrid from '@/components/settings/RolePermissionsGrid'
 import DigestPreferencesCard from '@/components/settings/DigestPreferencesCard'
 import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
 import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
+import SignInSecurityCard from '@/components/settings/SignInSecurityCard'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { DEFAULT_ORG_LOCATION } from '@/lib/location'
@@ -77,6 +78,65 @@ function NoLinkedPilotBadge({ user }) {
   )
 }
 
+/** Under the profile email: where sign-in codes go, and what is waiting. */
+function EmailStatus({ user }) {
+  const toast = useToast()
+  const { updateUser } = useAuth()
+  const [sending, setSending] = useState(false)
+  const sendLink = async () => {
+    setSending(true)
+    try {
+      updateUser(await api.post('/auth/email-change', { email: user.email }))
+      toast.success(`A confirmation link was sent to ${user.email}`)
+    } catch (err) { toast.error(err.message) }
+    finally { setSending(false) }
+  }
+  let text = 'No email address yet. Sign-in codes and password reset links need one.'
+  if (user?.pending_email) {
+    text = `Waiting for ${user.pending_email} to open its confirmation link. Until then codes go to the current address.`
+  } else if (user?.email && user.email_confirmed_at) {
+    text = 'Confirmed. Sign-in codes and password reset links go here.'
+  } else if (user?.email) {
+    text = 'Not confirmed yet. The first sign-in code you enter confirms it, or a confirmation link.'
+  }
+  return (
+    <div className="mt-1.5">
+      <p id="profile-email-hint" className="text-xs text-muted-foreground">{text}</p>
+      {user?.email && !user.email_confirmed_at && !user.pending_email && (
+        <button type="button" onClick={sendLink} disabled={sending}
+          className="mt-1 text-xs text-primary underline-offset-2 hover:underline disabled:opacity-50">
+          {sending ? 'Sending...' : 'Send a confirmation link'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** On a user row: a dormant lock, or an address not yet confirmed. */
+function SignInBadges({ user }) {
+  return (
+    <>
+      {user.locked_at && (
+        <span title="Not signed in for the set number of days. A password reset unlocks it."
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-400">
+          Locked: not used
+        </span>
+      )}
+      {user.email && !user.email_confirmed_at && (
+        <span title="Confirmed by the first sign-in code entered, or a confirmation link"
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
+          Email not confirmed
+        </span>
+      )}
+      {user.pending_email && (
+        <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-secondary text-muted-foreground">
+          Waiting for {user.pending_email}
+        </span>
+      )}
+    </>
+  )
+}
+
 export default function SettingsPage() {
   const [searchParams] = useSearchParams()
   // Flight Requirements was a Settings tab before it moved to Compliance; old links still land there.
@@ -101,6 +161,9 @@ function SettingsTabs() {
   const [backupStatus, setBackupStatus] = useState(null)
   const [backupForm, setBackupForm] = useState({ enabled: true, retention: 7, hour: 3 })
   const [savingBackup, setSavingBackup] = useState(false)
+  const [backupKey, setBackupKey] = useState('')
+  const [backupKeyError, setBackupKeyError] = useState('')
+  const [savingBackupKey, setSavingBackupKey] = useState(false)
   const { isAdmin, can, user: currentUser, updateUser } = useAuth()
   const toast = useToast()
   const [confirmProps, requestConfirm] = useConfirm()
@@ -109,6 +172,9 @@ function SettingsTabs() {
   const [profile, setProfile] = useState({
     display_name: currentUser?.display_name || '', email: currentUser?.email || '',
   })
+  const [profilePassword, setProfilePassword] = useState('')
+  const typedEmail = profile.email.trim()
+  const emailChanging = typedEmail !== '' && typedEmail !== (currentUser?.email || '')
   // The signed-in user is fetched again on focus, so take up values that
   // changed on the server since the card was filled.
   const profileSource = [currentUser?.id, currentUser?.display_name, currentUser?.email].join('\n')
@@ -123,7 +189,7 @@ function SettingsTabs() {
   const [users, setUsers] = useState([])
   const [pilots, setPilots] = useState([])
   const [showAddUser, setShowAddUser] = useState(false)
-  const [newUser, setNewUser] = useState({ username: '', password: '', display_name: '', role: 'pilot', pilot_id: '' })
+  const [newUser, setNewUser] = useState({ username: '', password: '', display_name: '', email: '', role: 'pilot', pilot_id: '' })
   const [addingUser, setAddingUser] = useState(false)
 
   // The running version, and whether the API docs exist (only when the server
@@ -259,9 +325,21 @@ function SettingsTabs() {
       const updated = await api.patch(`/auth/users/${editUser.id}`, payload)
       setUsers(users.map(x => x.id === editUser.id ? updated : x))
       setEditUser(null)
-      toast.success('User updated')
+      // A confirmed address changes only when the new one opens its link.
+      toast.success(updated.pending_email && updated.pending_email !== editUser.pending_email
+        ? `User updated. The new address takes effect when ${updated.pending_email} opens its confirmation link.`
+        : 'User updated')
     } catch (err) { toast.error(err.message) }
     finally { setSavingEditUser(false) }
+  }
+
+  const handleSendUserConfirmLink = async (u) => {
+    try {
+      const updated = await api.post(`/auth/users/${u.id}/confirm-link`)
+      setUsers(users.map(x => x.id === u.id ? updated : x))
+      setEditUser(updated)
+      toast.success(`A confirmation link was sent to ${u.email}`)
+    } catch (err) { toast.error(err.message) }
   }
 
   // Closes the edit window first, so the confirmation is not a dialog on a dialog.
@@ -287,11 +365,18 @@ function SettingsTabs() {
     setSavingProfile(true)
     try {
       const payload = isAdmin ? { display_name: displayName, email: profile.email } : { email: profile.email }
-      // A new email address signs the other devices out, so their list reloads.
-      const emailChanged = (profile.email || '') !== (currentUser?.email || '')
-      updateUser(await api.patch('/auth/me', payload))
-      if (emailChanged) setDevicesVersion(v => v + 1)
-      toast.success('Profile saved')
+      // A new address needs the current password, and is not used until it
+      // opens the link the server sent it.
+      if (emailChanging) payload.current_password = profilePassword
+      const updated = await api.patch('/auth/me', payload)
+      updateUser(updated)
+      setProfile(p => ({ ...p, email: updated.email || '' }))
+      setProfilePassword('')
+      if (updated.pending_email && updated.pending_email !== currentUser?.pending_email) {
+        toast.success(`Profile saved. Open the link sent to ${updated.pending_email} to start using it.`)
+      } else {
+        toast.success('Profile saved')
+      }
     } catch (err) { toast.error(err.message) }
     finally { setSavingProfile(false) }
   }
@@ -316,6 +401,7 @@ function SettingsTabs() {
     if (!isAdmin) return
     api.get('/backup/status').then(status => {
       setBackupStatus(status)
+      setBackupKey(status.public_key || '')
       setBackupForm({
         enabled: status.enabled !== false,
         retention: status.retention ?? 7,
@@ -325,6 +411,20 @@ function SettingsTabs() {
   }
 
   useEffect(() => { loadBackupStatus() }, [isAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSaveBackupKey = async () => {
+    setSavingBackupKey(true)
+    setBackupKeyError('')
+    try {
+      await api.put('/settings', { key: 'backup_public_key', value: backupKey.trim() })
+      toast.success('Backup public key saved')
+      loadBackupStatus()
+    } catch (err) {
+      setBackupKeyError(err.message)
+    } finally {
+      setSavingBackupKey(false)
+    }
+  }
 
   const handleSaveBackupSettings = async () => {
     setSavingBackup(true)
@@ -437,7 +537,7 @@ function SettingsTabs() {
       }
       const created = await api.post('/auth/users', payload)
       setUsers([...users, created])
-      setNewUser({ username: '', password: '', display_name: '', role: 'pilot', pilot_id: '' })
+      setNewUser({ username: '', password: '', display_name: '', email: '', role: 'pilot', pilot_id: '' })
       setShowAddUser(false)
     } catch (err) { toast.error(err.message) }
     finally { setAddingUser(false) }
@@ -618,6 +718,13 @@ function SettingsTabs() {
                     <input id="display-name" type="text" value={newUser.display_name} onChange={e => setNewUser({...newUser, display_name: e.target.value})} required
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
                   </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="new-user-email" className="block text-sm font-medium text-foreground mb-1">Email</label>
+                    <input id="new-user-email" type="email" value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} required
+                      aria-describedby="new-user-email-hint"
+                      className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <p id="new-user-email-hint" className="text-xs text-muted-foreground mt-2">Sign-in codes and password reset links go here.</p>
+                  </div>
                   <div>
                     <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1">Password</label>
                     <input id="password" type="password" value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} required minLength={12}
@@ -676,6 +783,7 @@ function SettingsTabs() {
                         <div className="font-medium text-foreground">{u.display_name}</div>
                         <div className="text-xs text-muted-foreground">{u.username}</div>
                         <NoLinkedPilotBadge user={u} />
+                        <SignInBadges user={u} />
                       </td>
                       <td className="px-3 py-2">
                         <select value={u.role} onChange={e => handleChangeRole(u, e.target.value)}
@@ -1002,8 +1110,40 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Backup & Restore</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Download a complete backup of your database, settings, and uploaded files as a ZIP archive. The backup includes password hashes, API tokens, and the SMTP password and Skydio token, unencrypted, so store it securely. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for a typed confirmation).
+            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for the secret key and a typed confirmation).
           </p>
+          <div className="mb-4">
+            <label htmlFor="backup-public-key" className="block text-sm font-medium text-foreground mb-1">Backup public key</label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="backup-public-key"
+                type="text"
+                autoComplete="off"
+                spellCheck="false"
+                value={backupKey}
+                onChange={e => { setBackupKey(e.target.value); setBackupKeyError('') }}
+                placeholder="age1..."
+                aria-describedby={backupKeyError ? 'backup-public-key-help backup-public-key-error' : 'backup-public-key-help'}
+                aria-invalid={backupKeyError ? 'true' : undefined}
+                className="flex-1 min-w-0 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              <button
+                type="button"
+                onClick={handleSaveBackupKey}
+                disabled={savingBackupKey}
+                className="flex items-center justify-center gap-2 min-h-[24px] px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
+              >
+                {savingBackupKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                Save Key
+              </button>
+            </div>
+            <p id="backup-public-key-help" className="text-xs text-muted-foreground mt-1">
+              Make a key pair on another computer with <code className="text-foreground">age-keygen</code> and paste the public key (it starts with age1) here. Scheduled backups do not run until a key is set.
+            </p>
+            {backupKeyError && (
+              <p id="backup-public-key-error" role="alert" className="text-xs text-destructive mt-1">{backupKeyError}</p>
+            )}
+          </div>
           <label className="flex items-center gap-2 mb-4 cursor-pointer">
             <input type="checkbox" checked={includeTelemetry} onChange={e => setIncludeTelemetry(e.target.checked)} className="rounded border-border" />
             <span className="text-sm text-foreground">Include telemetry data</span>
@@ -1024,12 +1164,16 @@ function SettingsTabs() {
               } catch (err) { toast.error(err.message) }
               finally { setExporting(false) }
             }}
-            disabled={exporting}
+            disabled={exporting || !backupStatus?.public_key}
+            aria-describedby={backupStatus?.public_key ? undefined : 'backup-export-needs-key'}
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
             {exporting ? `Exporting... ${(exportedBytes / (1024 * 1024)).toFixed(1)} MB` : 'Export Backup'}
           </button>
+          {backupStatus && !backupStatus.public_key && (
+            <p id="backup-export-needs-key" className="text-xs text-muted-foreground mt-2">Set and save the backup public key first.</p>
+          )}
         </div>
     )
   }
@@ -1040,7 +1184,7 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Automated Backups</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Keeps the last N full backups (DB + uploads) under /app/data/backups.
+            Keeps the last N full backups (DB + uploads), encrypted to the backup public key, under /app/data/backups.
             Schedule changes (enable/time) take effect after the next app restart.
           </p>
 
@@ -1180,8 +1324,24 @@ function SettingsTabs() {
           <label htmlFor="profile-email" className="block text-sm font-medium text-foreground mb-1">Email</label>
           <input id="profile-email" type="email" value={profile.email}
             onChange={e => setProfile({ ...profile, email: e.target.value })}
+            aria-describedby="profile-email-hint"
             className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+          <EmailStatus user={currentUser} />
         </div>
+        {emailChanging && (
+          <div>
+            <label htmlFor="profile-current-password" className="block text-sm font-medium text-foreground mb-1">
+              Current password
+            </label>
+            <input id="profile-current-password" type="password" autoComplete="current-password"
+              value={profilePassword} onChange={e => setProfilePassword(e.target.value)}
+              aria-describedby="profile-current-password-hint"
+              className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+            <p id="profile-current-password-hint" className="text-xs text-muted-foreground mt-1.5">
+              Needed to change your email address: sign-in codes and reset links go to it.
+            </p>
+          </div>
+        )}
         <button onClick={handleSaveProfile} disabled={savingProfile}
           className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium disabled:opacity-50">
           {savingProfile ? 'Saving...' : 'Save Profile'}
@@ -1440,6 +1600,17 @@ function SettingsTabs() {
                 <label htmlFor="email-1" className="block text-sm font-medium text-foreground mb-1">Email</label>
                 <input id="email-1" type="email" value={editUserForm.email} onChange={e => setEditUserForm({...editUserForm, email: e.target.value})}
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {editUser.email && !editUser.email_confirmed_at && (
+                  <div className="mt-1.5">
+                    <p className="text-xs text-muted-foreground">
+                      Not confirmed yet. The first sign-in code entered, or a confirmation link, confirms it.
+                    </p>
+                    <button type="button" onClick={() => handleSendUserConfirmLink(editUser)}
+                      className="mt-1 text-xs text-primary underline-offset-2 hover:underline">
+                      Send a confirmation link
+                    </button>
+                  </div>
+                )}
               </div>
               <div>
                 <label htmlFor="role-1" className="block text-sm font-medium text-foreground mb-1">Role</label>
@@ -1529,6 +1700,7 @@ function SettingsTabs() {
       {renderChangePassword()}
       <SignedInDevicesCard key={devicesVersion} />
       {isAdmin && <EmailReadinessCard />}
+      {isAdmin && <SignInSecurityCard />}
       <DigestPreferencesCard />
       {renderOrganization()}
       {renderCertLabels()}

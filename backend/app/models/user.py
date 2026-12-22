@@ -23,6 +23,20 @@ class User(Base):
     # Carried in every login token. Bumping it (password change or reset, role
     # change, deactivation, logout) invalidates every token issued before.
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Set when a link or sign-in code sent to the address was used. Digests,
+    # requirement emails and password reset links go only to a confirmed address.
+    email_confirmed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    last_sign_in_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # When the password was last set; a reset after a dormant lock counts as use.
+    password_set_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # Set when the account is locked for not being used (lock_reason "inactivity").
+    # A password reset clears it.
+    locked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    lock_reason: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Set when the account reaches its failed-password limit: from then on the
+    # right password needs the emailed code, whatever the role or device, until
+    # a sign-in completes or the password is set again.
+    code_forced_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), onupdate=func.now())
     # The user's own dashboard and analytics arrangement; NULL = use the default.

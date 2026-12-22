@@ -143,6 +143,18 @@ describe('DigestPreferencesCard', () => {
     expect(sent.email_override).toBe('desk@example.test')
   })
 
+  it('shows the server answer and waits for the new address to be confirmed', async () => {
+    const answer = 'Preferences saved. Open the link sent to the digest address to start using it.'
+    mockMount()
+    server.use(http.put('/api/notifications/preferences', () => HttpResponse.json({ ok: true, message: answer })))
+    const { user } = renderWithProviders(<DigestPreferencesCard />, { role: 'supervisor' })
+    await user.type(await screen.findByLabelText('Send to another address'), 'desk@example.test')
+    await user.click(screen.getByRole('button', { name: 'Save Preferences' }))
+
+    expect(await screen.findByText(answer)).toBeInTheDocument()
+    expect(screen.getByText(/Waiting for confirmation/)).toBeInTheDocument()
+  })
+
   it('previews the digest by section', async () => {
     mockMount()
     server.use(http.get('/api/notifications/preview', () => HttpResponse.json({

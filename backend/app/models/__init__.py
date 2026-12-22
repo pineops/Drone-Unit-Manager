@@ -43,6 +43,10 @@ from app.models.battery_reading import BatteryReading
 from app.models.calendar_event import CalendarEvent
 from app.models.role_permission import RolePermission  # noqa: F401
 from app.models.user_session import UserSession
+from app.models.sign_in import (  # noqa: F401
+    AuthThrottle, EmailChange, EmailCode, IpBlock, PasswordReset, RateLimit, SignInLink, TrustedAddress,
+    TrustedDevice,
+)
 
 __all__ = [
     "User",

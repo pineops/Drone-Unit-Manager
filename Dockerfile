@@ -28,6 +28,8 @@ LABEL org.opencontainers.image.source="https://github.com/pineops/Drone-Unit-Man
 
 WORKDIR /app
 
+# age encrypts backups to the backup public key and decrypts a restore with
+# the secret key given for it (app/services/age_crypto.py).
 # curl is for the HEALTHCHECK below. Reports are drawn with ReportLab and
 # matplotlib's Agg backend, which need no system graphics libraries.
 # zlib1g is named so the security update is pulled in while the base image
@@ -38,6 +40,7 @@ WORKDIR /app
 # fixed in 3.5.10-1~deb13u1) and shadow (CVE-2026-150246, fixed in
 # 1:4.17.5-0+deb13u1).
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    age \
     curl \
     libc-bin \
     libc6 \

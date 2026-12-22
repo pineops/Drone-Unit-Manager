@@ -1,7 +1,9 @@
 """Scheduled full-backup job and settings helpers.
 
-Writes a full backup ZIP (DB + uploads) to DATA_DIR/backups/app/ on a daily
-cron, rotates old files keeping the newest `backup_retention`, and records the
+Writes a full backup ZIP (DB + uploads), encrypted with age to the backup
+public key set in Settings, to DATA_DIR/backups/app/ on a daily cron. With no
+key set it refuses to run and raises an admin alert: there are no unencrypted
+backups. It rotates old files keeping the newest `backup_retention`, and records the
 last-run time and result as Settings rows. Exceptions are caught and logged so
 a failed backup never crashes the scheduler.
 """
@@ -15,7 +17,9 @@ from datetime import datetime, timedelta, timezone
 from app.config import settings as app_settings
 from app.database import SessionLocal
 from app.models.setting import Setting
-from app.routers.backup import build_backup_archive
+from app.models.alert import Alert
+from app.routers.backup import write_backup_archive
+from app.services.age_crypto import encrypting_to
 from app.services.audit import log_action
 from app.services.sync_lock import restore_active
 
@@ -30,7 +34,13 @@ DEFAULT_BACKUP_RETENTION = 7
 DEFAULT_BACKUP_HOUR = 3
 
 BACKUP_FILE_PREFIX = "dum-backup-"
-BACKUP_FILE_GLOB = BACKUP_FILE_PREFIX + "*.zip"
+BACKUP_FILE_GLOB = BACKUP_FILE_PREFIX + "*.zip.age"
+
+# The age public key backups are encrypted to. The secret key stays off the server.
+BACKUP_KEY_SETTING = "backup_public_key"
+NO_BACKUP_KEY = ("No backup public key is set, so the backup did not run. "
+                 "Set one in Settings, General, Backup & Restore.")
+BACKUP_KEY_ALERT = "backup_key_missing"
 
 # A backup older than this at startup means the daily run was missed (the
 # container was down at backup time), so one runs shortly after boot.
@@ -78,6 +88,23 @@ def get_backup_hour(db) -> int:
     return DEFAULT_BACKUP_HOUR
 
 
+def get_backup_public_key(db) -> str:
+    return (_get_setting(db, BACKUP_KEY_SETTING) or "").strip()
+
+
+def _raise_key_alert(db) -> None:
+    """One open alert while scheduled backups are refused for want of a key."""
+    if db.query(Alert).filter(Alert.type == BACKUP_KEY_ALERT, Alert.is_dismissed.is_(False)).first():
+        return
+    db.add(Alert(type=BACKUP_KEY_ALERT, severity="critical", title="Scheduled backups are not running",
+                 message=NO_BACKUP_KEY))
+
+
+def _clear_key_alert(db) -> None:
+    for alert in db.query(Alert).filter(Alert.type == BACKUP_KEY_ALERT, Alert.is_dismissed.is_(False)).all():
+        alert.is_dismissed = True
+
+
 def _set_setting(db, key: str, value: str) -> None:
     row = db.query(Setting).filter(Setting.key == key).first()
     if row:
@@ -123,35 +150,38 @@ def run_scheduled_backup() -> None:
     db = SessionLocal()
     partial = None
     try:
+        recipient = get_backup_public_key(db)
+        if not recipient:
+            logger.error("Scheduled backup refused: no backup public key is set")
+            now_iso = datetime.now(timezone.utc).isoformat()
+            _raise_key_alert(db)
+            _record_result(db, now_iso, {"at": now_iso, "ok": False, "error": NO_BACKUP_KEY},
+                           "Scheduled backup refused: no backup public key")
+            return
+
         directory = backup_dir()
         os.makedirs(directory, exist_ok=True)
         retention = get_backup_retention(db)
 
         ts = datetime.now()
-        filename = f"{BACKUP_FILE_PREFIX}{ts.strftime('%Y%m%d-%H%M%S')}.zip"
+        filename = f"{BACKUP_FILE_PREFIX}{ts.strftime('%Y%m%d-%H%M%S')}.zip.age"
         path = os.path.join(directory, filename)
         # Written under a name rotation ignores, then renamed: a run cut short
         # leaves a .part file, never a truncated ZIP that counts as a backup
         # and pushes a good one out of the rotation.
         partial = path + ".part"
 
-        spooled, _ = build_backup_archive(db, include_telemetry=True)
-        try:
-            size = 0
-            with open(partial, "wb") as out:
-                while True:
-                    chunk = spooled.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    size += len(chunk)
-        finally:
-            spooled.close()
+        # Streamed through age straight to disk, so memory stays flat.
+        with open(partial, "wb") as out:
+            with encrypting_to(recipient, out) as encrypted:
+                write_backup_archive(db, encrypted, include_telemetry=True)
+        size = os.path.getsize(partial)
         os.replace(partial, path)
         partial = None
 
         _rotate(directory, retention)
 
+        _clear_key_alert(db)
         now_iso = datetime.now(timezone.utc).isoformat()
         result = {"at": now_iso, "file": filename, "bytes": size, "ok": True}
         _record_result(db, now_iso, result, f"Scheduled backup {filename}")

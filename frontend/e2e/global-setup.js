@@ -2,8 +2,9 @@ import { chromium, request as playwrightRequest } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { SMTP_SINK, mailCount, waitForCode } from './helpers/mail.js'
 import {
-  api, apiLogin, createUser, createVehicle, createPilotRecord,
+  api, createUser, e2eEmail, createVehicle, createPilotRecord,
   createFlight, createCertType, createPilotCertification,
 } from './helpers/seed.js'
 
@@ -32,10 +33,10 @@ export default async function globalSetup() {
   const page = await (await browser.newContext()).newPage()
   await page.goto(APP)
 
-  // Step 1: Organization. "Continue" enables only once "Your Name" is filled.
+  // Step 1: Organization. "Continue" enables once "Your Name" and "Email Address" are filled.
   await page.getByLabel('Your Name').fill(ADMIN.display)
   await page.getByLabel('Organization Name').fill(ADMIN.org)
-  await page.getByLabel('Email Address').fill('e2eadmin@example.com')
+  await page.getByLabel('Email Address').fill(e2eEmail(ADMIN.username))
   await page.getByRole('button', { name: /Continue/ }).click()
 
   // Step 2: Create Admin Account. Creating the first admin needs the install
@@ -53,14 +54,24 @@ export default async function globalSetup() {
   // Landed authenticated on the dashboard: the sidebar nav is present.
   await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
 
-  // 2) The server, and the page's idle lock, end a session after the idle
-  //    limit without use. The saved sign-ins must outlast a long serial run, so
-  //    set the longest limit over the API, then reload so the page reads it and
-  //    the saved state carries it.
+  // 2) Setup signed the admin in; its session cookie drives the API from here,
+  //    so no sign-in code is spent. Point the app's mail at the sink
+  //    start-backend.mjs runs, so sign-in codes reach helpers/mail.js. The
+  //    server, and the page's idle lock, end a session after the idle limit
+  //    without use; the saved sign-ins must outlast a long serial run, so set
+  //    the longest limit, then reload so the page reads it and the saved state
+  //    carries it.
   const reqCtx = await playwrightRequest.newContext()
-  const adminToken = await apiLogin(reqCtx, ADMIN.username, ADMIN.password)
-  const idle = await api(reqCtx, adminToken).put('/settings', { key: 'idle_lock_minutes', value: '720' })
-  if (!idle.ok()) throw new Error(`idle limit: ${idle.status()} ${await idle.text()}`)
+  const adminToken = (await page.context().cookies()).find(c => c.name === 'dum_session')?.value
+  if (!adminToken) throw new Error('setup left no dum_session cookie')
+  const settings = await api(reqCtx, adminToken).put('/settings/bulk', [
+    { key: 'idle_lock_minutes', value: '720' },
+    { key: 'smtp_host', value: SMTP_SINK.host },
+    { key: 'smtp_port', value: SMTP_SINK.port },
+    { key: 'smtp_tls', value: 'false' },
+    { key: 'smtp_from_address', value: 'dum@example.com' },
+  ])
+  if (!settings.ok()) throw new Error(`settings: ${settings.status()} ${await settings.text()}`)
   await page.reload()
   await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
   await page.waitForFunction(() => localStorage.getItem('idleLockMinutes') === '720', null, { timeout: 15_000 })
@@ -99,12 +110,16 @@ export default async function globalSetup() {
     status: 'complete', issue_date: '2020-01-01', expiration_date: '2022-01-01',
   })
 
-  // 4) Save the pilot storageState by logging in through the real UI.
+  // 4) Save the pilot storageState by signing in through the real UI: the
+  //    password, then the code the mail sink received.
   const pilotPage = await (await browser.newContext()).newPage()
+  const before = mailCount(e2eEmail(PILOT.username))
   await pilotPage.goto(`${APP}/login`)
   await pilotPage.getByLabel('Username').fill(PILOT.username)
   await pilotPage.getByLabel('Password', { exact: true }).fill(PILOT.password)
   await pilotPage.getByRole('button', { name: 'Sign In' }).click()
+  await pilotPage.getByLabel('Sign-in code').fill(await waitForCode(e2eEmail(PILOT.username), before))
+  await pilotPage.getByRole('button', { name: 'Verify Code' }).click()
   await pilotPage.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
   await pilotPage.context().storageState({ path: 'e2e/.auth/pilot.json' })
   await pilotPage.close()

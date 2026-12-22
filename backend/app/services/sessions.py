@@ -75,15 +75,17 @@ def idle_limit(db: Session) -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def create_session(db: Session, user_id: int, user_agent: str | None) -> str:
-    """Add a session for the user and return the raw value for its cookie. The
+def create_session(db: Session, user_id: int, user_agent: str | None,
+                   trusted_until: datetime | None = None) -> str:
+    """Add a session for the user and return the raw value for its cookie. On a
+    trusted device it lasts as long as the trust; otherwise 12 hours. The
     caller commits."""
     now = _now()
     raw = secrets.token_urlsafe(32)
+    expires = trusted_until or now + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES)
     db.add(UserSession(
         token_hash=hash_session_token(raw), user_id=user_id, created_at=now, last_seen_at=now,
-        expires_at=now + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES), trusted=False,
-        label=device_label(user_agent),
+        expires_at=expires, trusted=trusted_until is not None, label=device_label(user_agent),
     ))
     return raw
 
@@ -114,6 +116,16 @@ def resolve_session(db: Session, raw: str | None) -> UserSession | None:
         row.last_seen_at = now
         db.commit()
     return row
+
+
+def end_trust(db: Session, session_id: int | None, now: datetime | None = None) -> None:
+    """Make a trusted session an ordinary one: no longer marked trusted, and
+    ending within the normal lifetime from now. The caller commits."""
+    row = db.get(UserSession, session_id) if session_id is not None else None
+    if row is None or not row.trusted:
+        return
+    row.trusted = False
+    row.expires_at = min(row.expires_at, (now or _now()) + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES))
 
 
 def end_sessions(db: Session, user_id: int, keep_id: int | None = None) -> int:

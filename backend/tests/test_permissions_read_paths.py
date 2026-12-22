@@ -493,9 +493,12 @@ def sent(monkeypatch):
 
 
 def _with_account_and_override(db, user, account=ACCOUNT_ADDRESS):
+    # Both addresses confirmed: the digest goes only to a confirmed address.
     user.email = account
+    user.email_confirmed_at = datetime.now(timezone.utc)
     db.commit()
-    pref = _add(db, NotificationPreference(user_id=user.id, email_override=OVERRIDE_ADDRESS))
+    pref = _add(db, NotificationPreference(user_id=user.id, email_override=OVERRIDE_ADDRESS,
+                                           email_override_confirmed_at=datetime.now(timezone.utc)))
     _seed_digest_data(db, user)
     return pref
 
@@ -520,11 +523,12 @@ def test_scheduled_digest_with_no_permitted_address_is_not_sent(db, pilot_user, 
     assert _stored_override(db, pilot_user) == OVERRIDE_ADDRESS
 
 
-def test_scheduled_digest_falls_back_to_the_linked_pilot_email(db, pilot_user, linked_pilot, sent):
+# The pilot record's email was never confirmed by anyone, so it gets no digest.
+def test_scheduled_digest_never_falls_back_to_the_linked_pilot_email(db, pilot_user, linked_pilot, sent):
     linked_pilot.email = PILOT_ADDRESS
     pref = _with_account_and_override(db, pilot_user, account=None)
     scheduler._send_user_digest(pref, db)
-    assert sent == [PILOT_ADDRESS]
+    assert sent == []
     assert _stored_override(db, pilot_user) == OVERRIDE_ADDRESS
 
 
@@ -535,12 +539,12 @@ def test_scheduled_digest_prefers_the_account_address_to_the_pilot_email(db, pil
     assert sent == [ACCOUNT_ADDRESS]
 
 
-def test_send_test_uses_the_same_fallback_and_never_the_override(client, db, pilot_user, linked_pilot, pilot_headers, sent):
+def test_send_test_never_uses_the_pilot_email_or_the_override(client, db, pilot_user, linked_pilot, pilot_headers, sent):
     linked_pilot.email = PILOT_ADDRESS
     _with_account_and_override(db, pilot_user, account=None)
     resp = client.post(SEND_TEST_URL, headers=pilot_headers)
-    assert resp.status_code == 200, resp.text
-    assert sent == [PILOT_ADDRESS]
+    assert resp.status_code == 400
+    assert sent == []
 
 
 def test_send_test_ignores_override_without_permission(client, db, pilot_user, pilot_headers, sent):
@@ -565,14 +569,14 @@ def test_send_test_with_no_permitted_address_keeps_no_address_error(client, db, 
     assert sent == []
 
 
-def test_send_test_falls_back_to_linked_pilot_address(client, db, pilot_user, pilot_headers, sent):
+def test_send_test_does_not_fall_back_to_a_linked_pilot_address(client, db, pilot_user, pilot_headers, sent):
     _with_account_and_override(db, pilot_user, account=None)
     linked = _pilot(db, first_name="Linked", email="linked@example.com")
     pilot_user.pilot_id = linked.id
     db.commit()
     resp = client.post(SEND_TEST_URL, headers=pilot_headers)
-    assert resp.status_code == 200, resp.text
-    assert sent == ["linked@example.com"]
+    assert resp.status_code == 400
+    assert sent == []
 
 
 # Read paths the route mapping does not list ----------------------------------

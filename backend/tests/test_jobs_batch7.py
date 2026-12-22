@@ -15,6 +15,7 @@ from app.models.mission_log import MissionLog
 from app.models.setting import Setting
 from app.services import backup_jobs, jobs, sync_manager
 from app.services.sync_lock import restoring, sync_guard
+from tests.age_helpers import decrypt
 
 
 def _wait_for(client, headers, job_id, timeout=10):
@@ -97,7 +98,7 @@ def test_restore_is_refused_while_a_sync_runs(client, admin_headers):
 # 4. Scheduled backups ------------------------------------------------------------------
 
 @pytest.fixture
-def backup_env(db, tmp_path, monkeypatch):
+def backup_env(db, tmp_path, monkeypatch, backup_key):
     from app.config import settings
     monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
@@ -106,23 +107,22 @@ def backup_env(db, tmp_path, monkeypatch):
     return tmp_path / "backups" / "app"
 
 
-def test_scheduled_backup_includes_telemetry_and_leaves_no_partial_file(db, backup_env):
+def test_scheduled_backup_includes_telemetry_and_leaves_no_partial_file(db, backup_env, backup_key):
     backup_jobs.run_scheduled_backup()
     files = sorted(p.name for p in backup_env.iterdir())
     assert len(files) == 1
-    assert files[0].endswith(".zip")
-    with zipfile.ZipFile(backup_env / files[0]) as zf:
+    assert files[0].endswith(".zip.age")
+    plain = decrypt((backup_env / files[0]).read_bytes(), backup_key[1])
+    with zipfile.ZipFile(io.BytesIO(plain)) as zf:
         assert json.loads(zf.read("manifest.json"))["include_telemetry"] is True
 
 
 def test_failed_backup_leaves_no_file_behind(db, backup_env, monkeypatch):
-    def half_written(db, include_telemetry=False):
-        class Broken(io.BytesIO):
-            def read(self, n=-1):
-                raise OSError("disk went away")
-        return Broken(b"x"), {}
+    def half_written(db, out, include_telemetry=False):
+        out.write(b"x" * 1024)
+        raise OSError("disk went away")
 
-    monkeypatch.setattr(backup_jobs, "build_backup_archive", half_written)
+    monkeypatch.setattr(backup_jobs, "write_backup_archive", half_written)
     backup_jobs.run_scheduled_backup()
     assert list(backup_env.iterdir()) == []
     assert json.loads(db.query(Setting).filter(Setting.key == "last_backup_result").one().value)["ok"] is False

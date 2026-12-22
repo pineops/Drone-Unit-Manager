@@ -4,6 +4,7 @@ limits, and the Skydio client's handling of page links and Retry-After."""
 
 import io
 import ssl
+from datetime import datetime, timezone
 from typing import ClassVar
 
 import httpx
@@ -251,7 +252,7 @@ def test_initial_setup_is_audited(client, db, tmp_path, monkeypatch):
     with open(_install_token_path(), "w") as f:
         f.write("setup-token")
     resp = client.post("/api/auth/setup", headers={"X-Install-Token": "setup-token"},
-                       json={"username": "founder", "password": "FounderPassw0rd!"})
+                       json={"username": "founder", "password": "FounderPassw0rd!", "email": "founder@example.test"})
     assert resp.status_code == 200
     assert _audit(db, "user", "setup")
 
@@ -266,6 +267,7 @@ def test_pilot_roster_export_is_supervisor_only_and_audited(client, db, pilot_us
 
 def test_test_digest_sends_are_rate_limited(client, db, pilot_user, monkeypatch):
     pilot_user.email = "pilot@example.org"
+    pilot_user.email_confirmed_at = datetime.now(timezone.utc)
     db.commit()
     monkeypatch.setattr(email_digest, "build_digest", lambda db, user: {"expiring_certs": [{"id": 1, "x": "y"}]})
     monkeypatch.setattr(email_digest, "send_email", lambda *a, **k: True)

@@ -18,7 +18,7 @@ function RequirementsTabProbe() {
 //   admin-only:
 //   GET /auth/users         (array)
 //   GET /pilots             (array)
-//   GET /backup/status      ({ enabled, retention, hour, count, last_backup_at })
+//   GET /backup/status      ({ enabled, retention, hour, count, last_backup_at, public_key })
 // Save: PUT /settings/bulk with [{key, value}, ...] (handleSave gathers refs).
 // Secret keys (skydio_api_token / smtp_password) come back redacted as
 // "********"; the General-tab fields() never seed a password value into an
@@ -46,6 +46,16 @@ const PILOTS = [
   { id: 10, full_name: 'Jamie Pilot', badge_number: 'B-10', is_active: true },
 ]
 
+// A made-up age public key (age1 and 58 bech32 characters).
+const PUBLIC_KEY = 'age1' + 'q'.repeat(58)
+
+// The export button, once the backup status has loaded and enabled it.
+async function exportButton() {
+  const button = await screen.findByRole('button', { name: /Export Backup/i })
+  await waitFor(() => expect(button).toBeEnabled())
+  return button
+}
+
 const PURPOSE_ROWS = [
   { id: 1, name: 'Patrol', flight_count: 12 },
   { id: 2, name: 'Search Warrant', flight_count: 3 },
@@ -56,7 +66,8 @@ function mockMount(overrides = {}) {
     settings: () => HttpResponse.json(SETTINGS),
     users: () => HttpResponse.json(USERS),
     pilots: () => HttpResponse.json(PILOTS),
-    backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 4, last_backup_at: null }),
+    backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 4, last_backup_at: null,
+      public_key: PUBLIC_KEY }),
     purposes: () => HttpResponse.json(PURPOSE_ROWS),
     ...overrides,
   }
@@ -417,7 +428,7 @@ describe('SettingsPage', () => {
       const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
       await screen.findByText('Settings')
 
-      await user.click(await screen.findByRole('button', { name: /Download Backup|Export Backup/i }))
+      await user.click(await exportButton())
 
       expect(spy).toHaveBeenCalledTimes(1)
       const [path, options] = spy.mock.calls[0]
@@ -442,7 +453,7 @@ describe('SettingsPage', () => {
       mockMount()
       const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
       await screen.findByText('Settings')
-      await user.click(await screen.findByRole('button', { name: /Download Backup|Export Backup/i }))
+      await user.click(await exportButton())
 
       act(() => report(5 * 1024 * 1024))
       expect(await screen.findByText(/5\.0 MB/)).toBeInTheDocument()
@@ -450,6 +461,46 @@ describe('SettingsPage', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  // Every backup is encrypted to the backup public key, so there is nothing
+  // to export until one is set, and the page says why rather than failing.
+  it('keeps the export off until a backup public key is set', async () => {
+    mockMount({ backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 0,
+      last_backup_at: null, public_key: '' }) })
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+
+    expect(await screen.findByText('Set and save the backup public key first.')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: /Export Backup/i })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('Set and save the backup public key first.')
+  })
+
+  it('saves a pasted backup public key and shows a refusal in words', async () => {
+    const puts = []
+    mockMount({ backup: () => HttpResponse.json({ enabled: true, retention: 7, hour: 3, count: 0,
+      last_backup_at: null, public_key: '' }) })
+    server.use(http.put('/api/settings', async ({ request }) => {
+      const body = await request.json()
+      puts.push(body)
+      return body.value === PUBLIC_KEY
+        ? HttpResponse.json({ ok: true })
+        : HttpResponse.json({ detail: 'The backup public key must be an age public key' }, { status: 422 })
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const input = await screen.findByLabelText('Backup public key')
+
+    await user.click(input)
+    await user.paste('age1notakey')
+    await user.click(screen.getByRole('button', { name: 'Save Key' }))
+    expect(await screen.findByText(/must be an age public key/)).toHaveAttribute('role', 'alert')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+
+    await user.clear(input)
+    await user.paste(`${PUBLIC_KEY}\n`)
+    await user.click(screen.getByRole('button', { name: 'Save Key' }))
+    await waitFor(() => expect(puts).toHaveLength(2))
+    expect(puts[1]).toEqual({ key: 'backup_public_key', value: PUBLIC_KEY })
   })
 
   // The rows are text inputs edited in place and removed from the middle. Keyed
@@ -586,12 +637,13 @@ describe('SettingsPage role permissions', () => {
 
     afterEach(() => { vi.restoreAllMocks() })
 
-    it('shows a non-admin their display name read-only and still saves the email', async () => {
+    it('shows a non-admin their display name read-only and changes the email with the password', async () => {
       mockMount()
       let sent = null
       server.use(http.patch('/api/auth/me', async ({ request }) => {
         sent = await request.json()
-        return HttpResponse.json(withPermissions({ ...ME, ...sent }))
+        // The address changes when the new one opens its link.
+        return HttpResponse.json(withPermissions({ ...ME, pending_email: sent.email }))
       }))
       const { user } = renderWithProviders(<SettingsPage />, { user: ME, role: 'pilot' })
 
@@ -600,10 +652,14 @@ describe('SettingsPage role permissions', () => {
       expect(name).toHaveAttribute('readonly')
       const email = screen.getByLabelText('Email')
       await user.clear(email)
+      expect(screen.queryByLabelText('Current password')).toBeNull()
       await user.type(email, 'new@example.org')
+      await user.type(screen.getByLabelText('Current password'), 'MyPassw0rd!!')
       await user.click(screen.getByRole('button', { name: 'Save Profile' }))
 
-      await waitFor(() => expect(sent).toEqual({ email: 'new@example.org' }))
+      await waitFor(() => expect(sent).toEqual({ email: 'new@example.org', current_password: 'MyPassw0rd!!' }))
+      expect(await screen.findByText('Profile saved. Open the link sent to new@example.org to start using it.'))
+        .toBeInTheDocument()
     })
 
     it('lets an admin edit their display name', async () => {
@@ -812,6 +868,30 @@ describe('SettingsPage settings fixes', () => {
       expect(await screen.findByText('Jamie Pilot was signed out of 2 devices')).toBeInTheDocument()
     })
 
+    it('sends a confirmation link for an address that is not confirmed', async () => {
+      let asked = null
+      const jamie = { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true,
+        email: 'jamie@example.test', email_confirmed_at: null }
+      mockMount({
+        users: () => HttpResponse.json([
+          { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true },
+          jamie,
+        ]),
+      })
+      server.use(
+        http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+        http.post('/api/auth/users/:id/confirm-link', ({ params }) => {
+          asked = params.id
+          return HttpResponse.json({ ...jamie, pending_email: jamie.email })
+        }),
+      )
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Jamie Pilot')
+      await user.click(within(dialog).getByRole('button', { name: 'Send a confirmation link' }))
+      await waitFor(() => expect(asked).toBe('2'))
+      expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
+    })
+
     it('does not offer an admin to sign themselves out from the user list', async () => {
       mockMount()
       server.use(http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })))
@@ -921,7 +1001,7 @@ describe('Email Readiness', () => {
     })
     renderWithProviders(<SettingsPage />, { role: 'admin' })
     const card = (await screen.findByRole('heading', { name: 'Email Readiness' })).closest('section')
-    expect(await within(card).findByText('1 active user has no email address.', { exact: false })).toBeInTheDocument()
+    expect(await within(card).findByText('1 active user has no email address and cannot sign in.', { exact: false })).toBeInTheDocument()
     expect(within(card).getByText('Jamie Pilot (jpilot)')).toBeInTheDocument()
     expect(within(card).queryByText(/Former Pilot/)).toBeNull()
     expect(within(card).queryByText(/Admin User/)).toBeNull()
@@ -935,11 +1015,67 @@ describe('Email Readiness', () => {
     expect(await screen.findByText('Every active user has an email address.')).toBeInTheDocument()
   })
 
+  it('names the server command when no mail server is set up', async () => {
+    mockMount()
+    server.use(http.get('/api/auth/sign-in-status', () => HttpResponse.json({ smtp_configured: false })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    expect(await screen.findByText('No mail server is set up, so no sign-in code can be sent.')).toBeInTheDocument()
+    expect(screen.getByText(/python -m app\.cli admin-signin/)).toBeInTheDocument()
+  })
+
   it('is not shown to a supervisor', async () => {
     mockMount()
     renderWithProviders(<SettingsPage />, { role: 'supervisor' })
     await screen.findByRole('heading', { name: 'Email Digest' })
     expect(screen.queryByRole('heading', { name: 'Email Readiness' })).toBeNull()
+  })
+})
+
+describe('Sign-in Security', () => {
+  it('saves the code switches and the day limits together', async () => {
+    mockMount()
+    let saved = null
+    server.use(http.put('/api/settings/bulk', async ({ request }) => {
+      saved = await request.json()
+      return HttpResponse.json({ ok: true })
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const pilots = await screen.findByLabelText('Pilots enter a code')
+    expect(pilots).toBeChecked()
+    await user.click(pilots)
+    const days = screen.getByLabelText('Lock accounts not used for (days)')
+    await user.clear(days)
+    await user.type(days, '180')
+    await user.click(screen.getByRole('button', { name: 'Save Sign-in Settings' }))
+    await waitFor(() => expect(saved).toEqual([
+      { key: 'sign_in_code_pilot', value: 'false' },
+      { key: 'sign_in_code_viewer', value: 'true' },
+      { key: 'trusted_device_days', value: '30' },
+      { key: 'dormant_lock_days', value: '180' },
+    ]))
+    expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument()
+  })
+
+  it('lifts a blocked address', async () => {
+    mockMount()
+    let lifted = false
+    server.use(
+      http.get('/api/auth/ip-blocks', () => HttpResponse.json(lifted ? [] : [{
+        id: 4, address: '203.0.113.5', level: 1, started_at: '2026-12-01T15:00:00Z', blocked_until: '2026-12-01T15:15:00Z',
+      }])),
+      http.post('/api/auth/ip-blocks/4/lift', () => { lifted = true; return HttpResponse.json({ ok: true }) }),
+    )
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    await user.click(await screen.findByRole('button', { name: 'Lift the block on 203.0.113.5' }))
+    expect(await screen.findByText('Lifted the block on 203.0.113.5.')).toBeInTheDocument()
+    expect(await screen.findByText('No address is blocked.')).toBeInTheDocument()
+  })
+
+  it('is not shown to a supervisor', async () => {
+    mockMount()
+    renderWithProviders(<SettingsPage />, { role: 'supervisor' })
+    await screen.findByRole('heading', { name: 'Email Digest' })
+    expect(screen.queryByRole('heading', { name: 'Sign-in Security' })).toBeNull()
   })
 })
 
