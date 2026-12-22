@@ -139,10 +139,6 @@ def test_plain_text_from_before_the_upgrade_still_reads(db):
     db.add(Setting(key="skydio_api_token", value="legacy"))
     db.commit()
     assert secrets.read_secret(db, "skydio_api_token") == "legacy"
-    assert secrets.encrypt_plain_settings(db) == 1
-    db.commit()
-    assert secrets.is_encrypted(_stored(db, "skydio_api_token"))
-    assert secrets.read_secret(db, "skydio_api_token") == "legacy"
 
 
 # The migration -----------------------------------------------------------------

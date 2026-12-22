@@ -22,6 +22,7 @@ without entering it as a context manager, and the schema is built here with
 import base64
 import os
 import re
+import shutil
 import subprocess
 
 # Before any app import: the settings object reads it once. An https origin,
@@ -333,7 +334,9 @@ def _restore_snapshots_in_tmp(tmp_path, monkeypatch):
 @pytest.fixture(scope="session")
 def age_keys():
     """A fresh age key pair, (public, secret), made with age-keygen."""
-    out = subprocess.run(["age-keygen"], capture_output=True, text=True, check=True).stdout
+    keygen = shutil.which("age-keygen")
+    assert keygen, "age-keygen is not installed; the backup tests need it (apt-get install age)"
+    out = subprocess.run([keygen], capture_output=True, text=True, check=True).stdout
     public = re.search(r"^# public key: (age1\S+)$", out, re.M).group(1)
     secret = re.search(r"^(AGE-SECRET-KEY-1\S+)$", out, re.M).group(1)
     return public, secret

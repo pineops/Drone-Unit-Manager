@@ -9,12 +9,13 @@ archive streams through age, so memory stays flat however large it is.
 
 import os
 import re
+import shutil
 import subprocess
 import threading
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from functools import cache
 
-AGE = "age"
 # The first line of every age file (the binary form, which age writes by default).
 AGE_HEADER = b"age-encryption.org/v1\n"
 _BECH32 = "[02-9ac-hj-np-z]"
@@ -25,6 +26,22 @@ CHUNK = 1024 * 1024
 
 class AgeError(Exception):
     """age refused or failed. The message is safe to show; age's own output is not kept."""
+
+
+AGE_MISSING = "The age program is not installed on this server, so backups cannot be encrypted or opened."
+
+
+@cache
+def _age_path() -> str | None:
+    return shutil.which("age")
+
+
+def age_command() -> str:
+    """The age program's absolute path, found once. Raises AgeError when it is missing."""
+    path = _age_path()
+    if not path:
+        raise AgeError(AGE_MISSING)
+    return path
 
 
 def valid_recipient(value: str) -> bool:
@@ -44,7 +61,7 @@ def is_age_file(head: bytes) -> bool:
 def _encrypt_command(recipient: str) -> list[str]:
     if not valid_recipient(recipient):
         raise AgeError("The backup public key is not an age public key.")
-    return [AGE, "--encrypt", "--recipient", recipient]
+    return [age_command(), "--encrypt", "--recipient", recipient]
 
 
 @contextmanager
@@ -75,16 +92,19 @@ def encrypt_stream(chunks: Iterable[bytes], recipient: str) -> Iterator[bytes]:
     command = _encrypt_command(recipient)
     proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
-    failure: list[BaseException] = []
+    failure: list[Exception] = []
 
     def feed():
         try:
             for chunk in chunks:
                 proc.stdin.write(chunk)
             proc.stdin.close()
-        except BaseException as exc:  # a build error, or a broken pipe after a stop
+        except Exception as exc:  # a build error, or a broken pipe after a stop
             failure.append(exc)
             proc.kill()
+        except BaseException:
+            proc.kill()
+            raise
         finally:
             close = getattr(chunks, "close", None)
             if close:
@@ -114,13 +134,14 @@ def decrypt_to(content: bytes, identity: str, out) -> None:
     disk. Raises AgeError when the key is malformed or does not open the file."""
     if not valid_identity(identity):
         raise AgeError("The backup secret key is not an age secret key (AGE-SECRET-KEY-1...).")
+    age = age_command()
     read_end, write_end = os.pipe()
     try:
         # A key is under 100 bytes, far below a pipe's buffer, so this cannot block.
         os.write(write_end, identity.encode("ascii") + b"\n")
         os.close(write_end)
         write_end = None
-        result = subprocess.run([AGE, "--decrypt", "--identity", f"/dev/fd/{read_end}"], input=content,
+        result = subprocess.run([age, "--decrypt", "--identity", f"/dev/fd/{read_end}"], input=content,
                                 stdout=out, stderr=subprocess.DEVNULL, pass_fds=(read_end,), check=False)
     finally:
         os.close(read_end)

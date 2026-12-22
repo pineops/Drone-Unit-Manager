@@ -2,14 +2,14 @@
 
 from sqlalchemy import text
 
-from app.models.audit_log import APPEND_ONLY_TRIGGERS, AuditLog
+from app.models.audit_log import APPEND_ONLY_TRIGGERS, DROP_APPEND_ONLY_TRIGGERS, AuditLog
 
 
 def clear_audit_log(db) -> None:
     """Empty the audit log for a test's setup. Its triggers refuse that to the
     app, so they are lifted for this one step and put back."""
-    for name, _sql in APPEND_ONLY_TRIGGERS:
-        db.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+    for sql in DROP_APPEND_ONLY_TRIGGERS:
+        db.execute(text(sql))
     db.execute(AuditLog.__table__.delete())
     for _name, sql in APPEND_ONLY_TRIGGERS:
         db.execute(text(sql))

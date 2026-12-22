@@ -310,3 +310,38 @@ def test_too_many_entries_are_refused(client, db, admin_headers, tmp_path, monke
 
     assert resp.status_code == 400
     assert "entries" in resp.json()["detail"]
+
+
+# Without the age program ------------------------------------------------------------
+
+@pytest.fixture
+def no_age(monkeypatch):
+    monkeypatch.setattr(age_crypto, "_age_path", lambda: None)
+
+
+def test_export_without_age_is_a_fixed_error(client, db, admin_headers, backup_key, no_age, caplog):
+    resp = client.get(EXPORT_URL, headers=admin_headers)
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Backups cannot be encrypted on this server. Details are in the server log."
+    assert age_crypto.AGE_MISSING in caplog.text
+
+
+def test_scheduled_backup_without_age_fails_and_leaves_no_file(db, scheduled, backup_key, no_age):
+    backup_jobs.run_scheduled_backup()
+    assert not scheduled.exists() or list(scheduled.iterdir()) == []
+    result = json.loads(db.query(Setting).filter(Setting.key == "last_backup_result").one().value)
+    assert result == {"at": result["at"], "ok": False, "error": backup_jobs.BACKUP_FAILED}
+
+
+def test_restore_without_age_changes_nothing(client, db, admin_headers, age_keys, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    content = _encrypted_backup(db, age_keys[0])
+    db.add(Pilot(first_name="Added", last_name="Later", status="active"))
+    db.commit()
+    monkeypatch.setattr(age_crypto, "_age_path", lambda: None)
+
+    resp = _restore(client, admin_headers, content, backup_secret_key=age_keys[1])
+
+    assert resp.status_code == 500
+    assert "cannot be opened on this server" in resp.json()["detail"]
+    assert _pilots(db) == ["Later"]

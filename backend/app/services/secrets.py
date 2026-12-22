@@ -6,8 +6,9 @@ A value is AES-256-GCM with the setting's name as additional data, written as
 copied into another setting does not decrypt there. DUM never had an earlier
 encrypted format, so a value without the mark is plain text from before the
 upgrade (or from an older backup). It reads as itself, as Signal 90 reads its
-unmarked values, and encrypt_plain_settings encrypts it at the upgrade and
-after a restore.
+unmarked values. Migration 0021 encrypts what is stored at the upgrade, a
+restore encrypts what an older backup brings (app.routers.backup), and
+rotate-secrets-key encrypts any that remain under the new key.
 """
 
 import base64
@@ -103,18 +104,6 @@ def unreadable_secrets(db: Session) -> list[str]:
         except SecretUnreadable:
             names.append(row.key)
     return sorted(names)
-
-
-def encrypt_plain_settings(db: Session) -> int:
-    """Encrypt every secret setting still stored as plain text (from before the
-    upgrade, or restored from an older backup). Does not commit. Returns how
-    many were encrypted."""
-    count = 0
-    for row in db.query(Setting).filter(Setting.key.in_(SECRET_KEYS)).all():
-        if row.value and not is_encrypted(row.value):
-            row.value = encrypt(row.value, row.key)
-            count += 1
-    return count
 
 
 def _under_new_key(value: str, purpose: str, old_key: bytes, new_key: bytes) -> str | None:

@@ -39,6 +39,10 @@ TRIGGERS = (
      "CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs WHEN OLD.sealed = 1 "
      "BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END"),
 )
+DROP_TRIGGERS = (
+    "DROP TRIGGER IF EXISTS audit_logs_no_update",
+    "DROP TRIGGER IF EXISTS audit_logs_no_delete",
+)
 
 
 def upgrade() -> None:
@@ -50,8 +54,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for name, _sql in TRIGGERS:
-        op.execute(f'DROP TRIGGER IF EXISTS {name}')
+    for sql in DROP_TRIGGERS:
+        op.execute(sql)
     op.drop_index(INDEX, table_name=TABLE)
     with op.batch_alter_table(TABLE, schema=None) as batch_op:
         batch_op.drop_column('sealed')

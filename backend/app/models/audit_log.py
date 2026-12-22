@@ -19,12 +19,17 @@ APPEND_ONLY_TRIGGERS = (
      "CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs WHEN OLD.sealed = 1 "
      "BEGIN SELECT RAISE(ABORT, 'audit_logs is append-only'); END"),
 )
+# Static statements, so nothing is built from a string at run time.
+DROP_APPEND_ONLY_TRIGGERS = (
+    "DROP TRIGGER IF EXISTS audit_logs_no_update",
+    "DROP TRIGGER IF EXISTS audit_logs_no_delete",
+)
 
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     __table_args__ = (
-        # Keeps the commit-time sealing sweep to the few rows still open.
+        # Keeps the startup sweep of rows a crash left open (seal_all) cheap.
         Index("ix_audit_logs_unsealed", "id", sqlite_where=text("sealed = 0")),
     )
     id: Mapped[int] = mapped_column(primary_key=True)

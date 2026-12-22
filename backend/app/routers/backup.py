@@ -85,7 +85,7 @@ from app.models.operating_authority import OperatingAuthority
 from app.models.photo import Photo, PhotoPilot, PhotoFlight, PhotoIncident
 from app.models.calendar_event import CalendarEvent
 from app.models.folder import Folder
-from app.models.audit_log import APPEND_ONLY_TRIGGERS, AuditLog
+from app.models.audit_log import APPEND_ONLY_TRIGGERS, DROP_APPEND_ONLY_TRIGGERS, AuditLog
 from app.models.incident import Incident
 from app.models.flight_approval import FlightPlan
 from app.models.flight_requirement import (
@@ -717,7 +717,7 @@ def _remove_uploads_not_in(upload_dir: str, keep: set[str]) -> None:
         logger.info("Removed %d uploads not in the backup", removed)
 
 
-@router.get("/export", responses=responses(409))
+@router.get("/export", responses=responses(409, 500))
 def export_backup(
     db: DBSession,
     admin: AdminUser,
@@ -731,6 +731,11 @@ def export_backup(
     if not recipient:
         raise HTTPException(409, "Set the backup public key in Settings, General, Backup & Restore first. "
                                  "Backups are always encrypted.")
+    try:
+        age_crypto.age_command()
+    except age_crypto.AgeError:
+        logger.error("Backup export refused: %s", age_crypto.AGE_MISSING)
+        raise HTTPException(500, "Backups cannot be encrypted on this server. Details are in the server log.")
     logger.info("Backup export started by user %s (include_telemetry=%s)", admin.display_name, include_telemetry)
     log_action(db, admin.id, admin.display_name, "export", "backup",
                details=f"include_telemetry={include_telemetry}")
@@ -909,8 +914,8 @@ def _drop_audit_triggers(db: Session) -> None:
     would drop them for good."""
     if not db.connection().connection.dbapi_connection.in_transaction:
         raise RuntimeError("The audit triggers are only suspended inside the restore's transaction")
-    for name, _sql in APPEND_ONLY_TRIGGERS:
-        db.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+    for sql in DROP_APPEND_ONLY_TRIGGERS:
+        db.execute(text(sql))
 
 
 def _create_audit_triggers(db: Session) -> None:
@@ -1115,6 +1120,11 @@ def _opened_backup(content: bytes, secret_key: str):
         return
     if not secret_key:
         raise HTTPException(400, RESTORE_KEY_NEEDED)
+    try:
+        age_crypto.age_command()
+    except age_crypto.AgeError:
+        logger.error("Restore refused: %s", age_crypto.AGE_MISSING)
+        raise HTTPException(500, "Encrypted backups cannot be opened on this server. Details are in the server log.")
     with tempfile.TemporaryFile() as plain:
         try:
             age_crypto.decrypt_to(content, secret_key, plain)
@@ -1242,7 +1252,7 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
     }
 
 
-@router.post("/import", responses=responses(400, 401, 403, 409, 413))
+@router.post("/import", responses=responses(400, 401, 403, 409, 413, 500))
 async def import_backup(request: Request):
     """Import a full backup from a ZIP file (multipart field ``file``).
 
