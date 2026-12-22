@@ -25,8 +25,10 @@ from app.services import restore_holds
 REPO = Path(__file__).resolve().parents[2]
 
 
-def _files(tmp_path, name):
-    main, tel = tmp_path / f"{name}.db", tmp_path / f"{name}-telemetry.db"
+def _files(folder):
+    """drone_unit_manager.db and telemetry.db with the app's schema in folder."""
+    folder.mkdir(exist_ok=True)
+    main, tel = folder / restore_holds.MAIN_DB, folder / restore_holds.TELEMETRY_DB
     engine, tel_engine = create_engine(f"sqlite:///{main}"), create_engine(f"sqlite:///{tel}")
     Base.metadata.create_all(engine)
     TelemetryBase.metadata.create_all(tel_engine)
@@ -55,8 +57,8 @@ def _point(timestamp_ms=0, flight_id=5):
 
 
 def _pair(tmp_path):
-    live = _files(tmp_path, "live")
-    new = _files(tmp_path, "new")
+    live = _files(tmp_path)
+    new = _files(tmp_path / ".restore-new")
     return live, new
 
 
@@ -75,7 +77,7 @@ def test_a_held_photo_linked_to_a_flight_the_backup_lacks_is_refused(tmp_path, c
     _add(live[0], _photo(), _flight(), PhotoFlight(photo_id=1, flight_id=5))
     _add(new[0], _photo())
 
-    assert restore_holds.main(_args(live, new)) == restore_holds.DIFFERENCES
+    assert restore_holds.main([], data_dir=str(tmp_path)) == restore_holds.DIFFERENCES
 
     assert "photo 1: Scene photo" in capsys.readouterr().out
     assert _held_entries(new[0]) == []
@@ -86,7 +88,7 @@ def test_with_the_flag_the_restore_goes_ahead_and_records_each_held_item(tmp_pat
     _add(live[0], _photo(), _flight(), PhotoFlight(photo_id=1, flight_id=5))
     _add(new[0], _photo())
 
-    assert restore_holds.main(_args(live, new) + ["--record"]) == 0
+    assert restore_holds.main(["--record"], data_dir=str(tmp_path)) == 0
 
     assert _held_entries(new[0]) == [("photo", 1, "scripts/restore.sh", True)]
 
@@ -103,7 +105,7 @@ def test_unchanged_holds_links_and_telemetry_pass(tmp_path):
              PhotoFlight(photo_id=1, flight_id=5), PhotoIncident(photo_id=1, incident_id=9))
         _add(files[1], _point())
 
-    assert restore_holds.main(_args(live, new)) == 0
+    assert restore_holds.main([], data_dir=str(tmp_path)) == 0
 
 
 def test_a_missing_or_changed_held_document_is_refused(tmp_path):
@@ -154,11 +156,14 @@ def test_points_with_a_text_flight_id_are_not_passed_over(tmp_path):
 
 
 def test_an_install_with_no_live_database_holds_nothing(tmp_path):
-    new = _files(tmp_path, "new")
-    missing = str(tmp_path / "none.db")
+    _files(tmp_path / ".restore-new")
 
-    assert restore_holds.main([missing, str(tmp_path / "none-tel.db"), new[2], new[3]]) == 0
-    assert not (tmp_path / "none.db").exists()
+    assert restore_holds.main([], data_dir=str(tmp_path)) == 0
+    assert not (tmp_path / restore_holds.MAIN_DB).exists()
+
+
+def test_it_takes_no_paths():
+    assert restore_holds.main(["/elsewhere/other.db"]) == 2
 
 
 def test_ids_are_compared_as_whole_numbers():

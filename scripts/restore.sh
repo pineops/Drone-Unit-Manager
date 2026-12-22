@@ -68,12 +68,11 @@ rm -rf "$d/.restore-new"
 mkdir "$d/.restore-new"
 cp -a /restore/. "$d/.restore-new/"
 # Sessions, trusted devices, one-time links and emailed codes in the backup end here: everyone signs in again.
-python -m app.services.restore_sign_ins "$d/.restore-new/drone_unit_manager.db"
+python -m app.services.restore_sign_ins
 # Items under legal hold that the restored files would drop or change stop the restore here, before anything is
 # replaced, unless --allow-held-changes was given; then each is recorded in the restored audit log.
 held=0
-python -m app.services.restore_holds "$d/drone_unit_manager.db" "$d/telemetry.db" \
-  "$d/.restore-new/drone_unit_manager.db" "$d/.restore-new/telemetry.db" ${ALLOW_HELD_CHANGES:+--record} || held=$?
+python -m app.services.restore_holds ${ALLOW_HELD_CHANGES:+--record} || held=$?
 # Reading the live databases as root may have left files beside them; they go back to the data folder owner.
 for f in drone_unit_manager.db drone_unit_manager.db-wal drone_unit_manager.db-shm \
          telemetry.db telemetry.db-wal telemetry.db-shm; do

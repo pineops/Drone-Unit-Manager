@@ -1,11 +1,11 @@
 """Check a script restore against the legal holds of the data it replaces.
 
-    python -m app.services.restore_holds <live db> <live telemetry db> \
-        <restored db> <restored telemetry db> [--record]
+    python -m app.services.restore_holds [--record]
 
 scripts/restore.sh (and scripts/revert.sh through it) puts whole database
-files back. Before it does, this compares the live files with the restored
-ones, ids aside, the way the in-app restore does (routers/backup.py):
+files back. Before it does, this compares the live files in the data folder with
+the restored ones it staged in .restore-new (fixed paths: it takes none), ids
+aside, the way the in-app restore does (routers/backup.py):
 
 - each held photo and document: present, with the same key fields;
 - each held photo's flight and incident links, and whether the linked flights
@@ -32,6 +32,11 @@ from collections import Counter
 from datetime import datetime, timezone
 
 DIFFERENCES = 3
+# The data folder inside the app container (scripts/restore.sh mounts it here)
+# and the files compared; restore.sh stages the restored ones in .restore-new.
+DATA_DIR = "/app/data"
+MAIN_DB = "drone_unit_manager.db"
+TELEMETRY_DB = "telemetry.db"
 
 # Fixed statements only: nothing is built from a string at run time.
 _ROWS = {
@@ -223,22 +228,21 @@ def record(new_db: str, items: list[dict]) -> None:
         conn.close()
 
 
-def main(argv: list[str]) -> int:
-    allow = "--record" in argv
-    paths = [a for a in argv if a != "--record"]
-    if len(paths) != 4:
-        print("usage: python -m app.services.restore_holds <live db> <live telemetry db> <restored db> "
-              "<restored telemetry db> [--record]", file=sys.stderr)
+def main(argv: list[str], data_dir: str = DATA_DIR) -> int:
+    if argv not in ([], ["--record"]):
+        print("usage: python -m app.services.restore_holds [--record]", file=sys.stderr)
         return 2
-    items = affected_items(*paths)
+    staged = os.path.join(data_dir, ".restore-new")
+    live_db, new_db = os.path.join(data_dir, MAIN_DB), os.path.join(staged, MAIN_DB)
+    items = affected_items(live_db, os.path.join(data_dir, TELEMETRY_DB), new_db, os.path.join(staged, TELEMETRY_DB))
     if not items:
         return 0
     print("The restore would remove or change these items under legal hold:")
     for i in items:
         print(f"  {i['type']} {i['id']}: {i['title']}")
-    if not allow:
+    if not argv:
         return DIFFERENCES
-    record(paths[2], items)
+    record(new_db, items)
     print(f"Recorded {len(items)} held item(s) in the restored audit log.")
     return 0
 

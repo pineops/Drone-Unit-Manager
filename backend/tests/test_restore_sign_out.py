@@ -91,12 +91,13 @@ def _counts(engine) -> dict:
 
 
 def test_the_script_step_empties_the_sign_in_tables_and_keeps_the_rest(tmp_path):
-    path = tmp_path / "drone_unit_manager.db"
+    (tmp_path / ".restore-new").mkdir()
+    path = tmp_path / ".restore-new" / "drone_unit_manager.db"
     engine = _database_file(path)
     assert set(_counts(engine).values()) == {1}
     engine.dispose()
 
-    assert restore_sign_ins.main([str(path)]) == 0
+    assert restore_sign_ins.main([], data_dir=str(tmp_path)) == 0
 
     assert set(_counts(engine).values()) == {0}
     with Session(engine) as session:
@@ -114,7 +115,11 @@ def test_the_script_step_skips_tables_an_older_backup_does_not_have(tmp_path):
 
 def test_restore_sh_runs_the_step_on_the_restored_file_before_it_is_moved_into_place():
     script = (REPO / "scripts" / "restore.sh").read_text()
-    step = script.index('python -m app.services.restore_sign_ins "$d/.restore-new/drone_unit_manager.db"')
+    step = script.index("python -m app.services.restore_sign_ins\n")
     assert script.index('cp -a /restore/. "$d/.restore-new/"') < step
     assert step < script.index('chown -R "$owner" "$d/.restore-new"')
     assert step < script.index('mv "$d/.restore-new/drone_unit_manager.db"')
+
+
+def test_the_script_step_takes_no_paths():
+    assert restore_sign_ins.main(["/elsewhere/other.db"]) == 2
