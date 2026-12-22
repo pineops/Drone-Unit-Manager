@@ -19,10 +19,12 @@ The app keeps everything in one Docker volume, `dum-data`, mounted at `/app/data
 (`drone_unit_manager.db`), the telemetry database (`telemetry.db`), uploaded files (`uploads/`) and the app's own
 backups (`backups/`).
 
-The two containers share a small network of their own, `edge` (a /29, `EDGE_SUBNET`). The app believes a client
-address sent in a forwarding header only from that network, so only Caddy can tell it who the visitor is. Sign-in
-limits, address blocks and the audit log all key on that address. The app is also on a second network, `backend`,
-for its own outbound traffic.
+The two containers share a small network of their own, `edge` (a /29, `EDGE_SUBNET`), and are on no other. Caddy
+has a fixed address on it (`CADDY_IP`, by default `172.30.28.2`). The app believes a client address sent in a
+forwarding header only from that one address, so only Caddy can tell it who the visitor is: not the network's gateway
+(`172.30.28.1`), which the host and anything reaching a published port connect from. Sign-in limits, address blocks
+and the audit log all key on that address. The app's own outbound traffic (email, syncs) leaves through the same
+network.
 
 Every container starts with no Linux capabilities and cannot gain any. Caddy adds back only the right to listen on
 ports 80 and 443; the app adds back only what its entrypoint needs to give `/app/data` to the app's user (99:100)
@@ -61,8 +63,9 @@ Fill in `.env`:
 | `SECRET_KEY` | Leave it empty: the app makes one and keeps it in the data folder. |
 | `TZ` | Your time zone, such as `America/Chicago`. |
 | `CADDY_TRUSTED_PROXIES` | Only when a tunnel or load balancer is in front of Caddy (section 3). |
-| `EDGE_SUBNET` | Leave it unset unless `172.30.28.0/29` clashes with your network or another install; then any other private /29. |
-| `TRUSTED_PROXIES` | Leave it unset: it follows `EDGE_SUBNET`. At startup the app logs a warning when it covers Docker's default bridge gateway (`172.17.0.1`) or a private range wider than a /24. |
+| `CADDY_CLIENT_IP_HEADERS` | Leave it unset, except for Cloudflare mode (section 3). |
+| `EDGE_SUBNET`, `CADDY_IP`, `EDGE_IP_RANGE` | Leave them unset unless `172.30.28.0/29` clashes with your network or another install. Then set all three: another private /29, its second address, and its upper half (for `192.0.2.8/29`: `192.0.2.10` and `192.0.2.12/30`). Docker picks the app's address from `EDGE_IP_RANGE`, so it never takes Caddy's. |
+| `TRUSTED_PROXIES` | Leave it unset: it follows `CADDY_IP` (as a /32). At startup the app logs a warning when it covers Docker's default bridge gateway (`172.17.0.1`), a private range wider than a /24, or a private range holding its own gateway, such as the whole edge network. |
 
 No setting holds a default key: the app will not start without `PUBLIC_ORIGIN` and `SECRETS_KEY`.
 
@@ -95,9 +98,21 @@ visitor, unless `CADDY_TRUSTED_PROXIES` lists it:
   records. Use it only when every device on that network is trusted.
 - A cloud load balancer or a proxy service with published ranges: those ranges, IPv4 and IPv6, separated by spaces.
 
-From those addresses only, Caddy takes the visitor's address from `CF-Connecting-IP`, else `X-Forwarded-For`, and
-passes it to the app as `X-Forwarded-For`. It removes any `CF-Connecting-IP` or `X-Real-IP` the visitor sent, so the
-app reads nothing else.
+From those addresses only, Caddy takes the visitor's address from `X-Forwarded-For`, read from the right past the
+trusted proxies, and passes it to the app as `X-Forwarded-For`. It always removes `CF-Connecting-IP` and `X-Real-IP`,
+so the app reads nothing else.
+
+**Cloudflare mode.** Behind a Cloudflare Tunnel or Cloudflare's proxy, the visitor's address is in
+`CF-Connecting-IP`. To read it, set both:
+
+    CADDY_TRUSTED_PROXIES=192.0.2.15/32
+    CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For
+
+where `CADDY_TRUSTED_PROXIES` lists only the `cloudflared` connector's fixed address (a tunnel) or Cloudflare's
+published IPv4 and IPv6 ranges (Cloudflare's proxy pointing at this machine). Never combine Cloudflare mode with any
+other proxy, `private_ranges` or a load balancer: they pass on a `CF-Connecting-IP` the visitor made up, and Caddy
+would believe it. Without Cloudflare mode, a Cloudflare tunnel still works; Caddy reads `X-Forwarded-For`, which
+`cloudflared` also sets. Caddy restarts to read a change (`docker compose up -d caddy`).
 
 **Closed local network.** Leave `SITE_DOMAIN` empty and set `PUBLIC_ORIGIN` to `http://` and the address people type
 (for example `http://192.0.2.10`). Passwords and the emailed sign-in codes then cross the network unencrypted, the
@@ -175,25 +190,29 @@ records policy allows. While it runs, the app needs free space in the data volum
 ## 6. Updates
 
     cd /opt/drone-unit-manager
-    scripts/update.sh --dry-run
-    scripts/update.sh
+    sudo scripts/update.sh --dry-run
+    sudo scripts/update.sh
 
-- It takes a backup with `scripts/backup.sh` first (through `sudo` when not run as root), as
+It runs as root only, like `scripts/revert.sh`.
+
+- It takes a backup with `scripts/backup.sh` first, as
   `/var/backups/drone-unit-manager/pre-update-<date>-<time>.tar.age`, and stops if that fails. `--backup-out` and
   `--backup-key` match the crontab line's `--out` and `--key`. `--no-backup` skips it; the update then cannot be
   undone with `scripts/revert.sh`.
-- It records the image the app ran before (its local id and registry digest) and the backup in `var/last-update`,
-  readable by root only.
-- It pulls `ghcr.io/pineops/drone-unit-manager:latest` (or `--image`, such as a release tag `:4.0.0`), tags that
-  exact digest with the name the Compose file runs, and restarts (`docker compose up -d --no-build --wait`). The app
-  applies any database migration as it starts.
+- It records the image the app ran before (its local id and registry digest), Caddy's image before, and the backup in
+  `var/last-update`, readable by root only.
+- It pulls `ghcr.io/pineops/drone-unit-manager:latest` (or `--image`, such as a release tag `:4.0.0`). When the app
+  already runs that image, it stops there and changes nothing: the record of the last real update stays the one
+  `scripts/revert.sh` undoes. Otherwise it pulls Caddy's image again (`docker compose pull caddy`, newer patch
+  releases of the same Caddy line), tags the app's exact digest with the name the Compose file runs, and restarts
+  (`docker compose up -d --no-build --wait`). The app applies any database migration as it starts.
 - It never changes `.env`, `docker-compose.override.yml` or any other file, never touches Docker volumes and never
   runs `docker compose down`. When a release changes `docker-compose.yml` or `docker/caddy/`, its notes say so: copy
   those files first (in a git clone, `git pull`), then run the update. After a change to `docker/caddy/`, run
   `docker compose restart caddy`.
 
-**Undoing an update.** `scripts/revert.sh` puts back the image from before the last update and the data from the
-backup that update took. Everything entered in the app since that backup is lost, so decide soon. The data as it is
+**Undoing an update.** `scripts/revert.sh` puts back the app's image from before the last update, Caddy's (when it is
+still on the machine), and the data from the backup that update took. Everything entered in the app since that backup is lost, so decide soon. The data as it is
 at the revert is kept first in `backups/restore-snapshots/` in the data volume.
 
     sudo scripts/revert.sh
@@ -233,13 +252,16 @@ the two share a custom Docker network.
 1. **The network.** In Settings, Docker, set "Preserve user defined networks" to Yes (Docker must be stopped to
    change it). Then in a terminal:
 
-       docker network create --subnet 172.30.28.0/29 dum-edge
+       docker network create --subnet 172.30.28.0/29 --ip-range 172.30.28.4/30 dum-edge
 
-   Use another private /29 if that one clashes with your network.
+   Docker gives the app an address from the upper half (`--ip-range`), and Caddy gets the fixed `172.30.28.2` below.
+   If that /29 clashes with your network, use another private /29, its second address for Caddy and its upper half
+   for `--ip-range`.
 2. **The app's container.** Edit the Drone Unit Manager container:
    - Network Type: `Custom : dum-edge`.
    - Remove the Web UI Port mapping, so the app is reached only through Caddy.
-   - Trusted Proxies: `172.30.28.0/29` (the network above).
+   - Trusted Proxies: `172.30.28.2/32` (Caddy's fixed address only, never the whole network: its gateway,
+     `172.30.28.1`, is where Unraid itself connects from).
    - Public Origin: the address people will use (section 3).
    - Extra Parameters (advanced view), for the same hardening as Compose:
      `--restart unless-stopped --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=5`
@@ -249,13 +271,13 @@ the two share a custom Docker network.
    - Paths: `/mnt/user/appdata/dum-caddy/etc` to `/etc/caddy` (read only), `/mnt/user/appdata/dum-caddy/data` to
      `/data`, `/mnt/user/appdata/dum-caddy/config` to `/config`.
    - Variables: `DUM_UPSTREAM` = `DroneUnitManager:8000` (the app container's name and port), `SITE_DOMAIN` and
-     `CADDY_TRUSTED_PROXIES` as in section 3.
+     `CADDY_TRUSTED_PROXIES` (and `CADDY_CLIENT_IP_HEADERS` for Cloudflare mode) as in section 3.
    - Ports: container port 80 (and 443 with a domain). Unraid's own web interface normally holds 80 and 443 on the
      host: either move it (Settings, Management Access) or map Caddy to other host ports, such as 8380, and follow
      "Ports 80 and 443 taken" in section 3.
    - Post Arguments: `caddy run --config /etc/caddy/Caddyfile.lan --adapter caddyfile` (use `Caddyfile.https` with a
      domain).
-   - Extra Parameters: `--restart unless-stopped --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=5`
+   - Extra Parameters: `--ip 172.30.28.2 --restart unless-stopped --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --log-opt max-size=10m --log-opt max-file=5`
    If Caddy logs "permission denied" for `/data` or `/config`, give those two folders to root:
    `chown -R 0:0 /mnt/user/appdata/dum-caddy/data /mnt/user/appdata/dum-caddy/config`.
 4. Start the app container, then Caddy. Point the tunnel, if any, at Caddy's host port instead of 3014.
@@ -271,8 +293,9 @@ tool clears Docker's rules, run
 
     sudo scripts/block-imds.sh
 
-It adds one rule to Docker's `DOCKER-USER` chain dropping traffic from `EDGE_SUBNET` to `169.254.169.254`. The app
-uses no cloud role. Cloud hosting otherwise has its own guide.
+It adds one rule to Docker's `DOCKER-USER` chain dropping traffic from `EDGE_SUBNET` to `169.254.169.254`. Both
+containers are on that network only, so the rule covers both; a service you add on another network in
+`docker-compose.override.yml` is not covered. The app uses no cloud role. Cloud hosting otherwise has its own guide.
 
 ## Troubleshooting
 
@@ -281,7 +304,7 @@ uses no cloud role. Cloud hosting otherwise has its own guide.
 | The site does not load | `docker compose ps`; `docker compose logs caddy drone-unit-manager`. |
 | The app never becomes healthy | `docker compose logs drone-unit-manager`. It names a missing `PUBLIC_ORIGIN` or `SECRETS_KEY`. |
 | No HTTPS certificate | DNS for `SITE_DOMAIN` must point here, and ports 80 and 443 must reach this machine. `docker compose logs caddy`. |
-| Everyone shares one address, or "Too many failed sign-ins from this network" for everyone | Behind a tunnel or load balancer, `CADDY_TRUSTED_PROXIES` must list it. `TRUSTED_PROXIES` must be unset or `EDGE_SUBNET`. The app logs a warning at start when `TRUSTED_PROXIES` covers `172.17.0.1` or a wide private range. |
+| Everyone shares one address, or "Too many failed sign-ins from this network" for everyone | Behind a tunnel or load balancer, `CADDY_TRUSTED_PROXIES` must list it. `TRUSTED_PROXIES` must be unset or Caddy's address as a /32. The app logs a warning at start when `TRUSTED_PROXIES` covers `172.17.0.1`, a wide private range or a range holding its own gateway. |
 | "Operation not permitted" from a container | Every service starts with no Linux capabilities; a service you added in `docker-compose.override.yml` may need its own `cap_add`. |
 | The app was killed for memory | Raise `mem_limit` for `drone-unit-manager` in `docker-compose.override.yml`. |
 | Health | `curl -fsS https://<your domain>/api/health`, or `docker compose exec drone-unit-manager curl -fsS http://localhost:8000/api/health`. |
@@ -294,6 +317,7 @@ uses no cloud role. Cloud hosting otherwise has its own guide.
    and `curl -I https://<domain>/` carries `Strict-Transport-Security` once.
 4. A forged header does not move the client address: `curl -H 'X-Forwarded-For: 203.0.113.9' -H 'CF-Connecting-IP:
    203.0.113.9' https://<domain>/api/health`, then sign in once with a wrong password; the Audit Log records your
-   real address, not 203.0.113.9.
+   real address, not 203.0.113.9. In Cloudflare mode, send the same request straight to the machine's address, not
+   through Cloudflare: the Audit Log still records the real address.
 5. `docker compose exec drone-unit-manager grep NoNewPrivs /proc/1/status` prints `NoNewPrivs: 1`.
 6. `sudo scripts/backup.sh` writes a `.tar.age` file, and `scripts/restore.sh` on a spare machine brings it back.

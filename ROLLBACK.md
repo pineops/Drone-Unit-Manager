@@ -189,8 +189,8 @@ before a version rollback to 3.7.2 if the older release is to run the old way.
    port, and the Caddy container is removed. Run it from the same folder, so
    the `dum-data` volume is the same.
 4. Point the tunnel back at port 3014.
-5. The `caddy-data` and `caddy-config` volumes and the `edge` and `backend`
-   networks are left; remove them once you are sure
+5. The `caddy-data` and `caddy-config` volumes and the `edge` network
+   are left; remove them once you are sure
    (`docker volume rm <folder>_caddy-data <folder>_caddy-config`).
 
 **Unraid.**

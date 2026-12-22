@@ -182,9 +182,10 @@ without it every visitor shares the proxy's address.
   with an audit entry for each; restoring the account does not bring them
   back. Every request also checks that the owner is still an active admin
   (401 otherwise), which covers tokens of accounts changed before the
-  upgrade. An owner locked for not being used gets 401 on every token
-  too, but the tokens are not revoked: they work again once the account is
-  unlocked. Releasing a legal hold and purging deleted flights,
+  upgrade. An owner who has not signed in within the inactivity period
+  gets 401 on every token too: the token request itself checks the dates and
+  locks the account, as a sign-in attempt would. The tokens are not revoked:
+  they work again once the account is unlocked (a password reset). Releasing a legal hold and purging deleted flights,
   documents or photos need a signed-in admin; tokens get 403. Flight imports
   (`/api/export/flights/import`, `/api/export/excel/import`) need the Flights
   area; a token with only Reports & Dashboard now gets 403 there.
@@ -216,34 +217,69 @@ existing single container that published port 3014. Do the 4.0.0 steps above
 first (`PUBLIC_ORIGIN`, `SECRETS_KEY`, email, the backup key pair), and take a
 backup from the app before you start.
 
-**Docker Compose.** Your data stays in the same `dum-data` volume, as long as
-you run Compose from the same folder (it names the volume after the folder).
+**Docker Compose.** Your data stays where it is, as long as you run Compose
+from the same folder (it names the volume after the folder) and the data
+mount carries over, as below.
 
-1. Copy the release's `docker-compose.yml`, `.env.example`, `docker/caddy/`
+1. Find where the data is. In the install folder, run `docker compose config`
+   and look at the app service's `volumes:`. The shipped file names the
+   service `drone-unit-manager` and mounts the `dum-data` volume at
+   `/app/data`. An install made from the old README example names it `app`
+   and mounts a folder, such as `./data` (shown as a full path). Note which.
+2. Stop the old app: `docker compose stop`. Nothing is removed.
+3. Copy the release's `docker-compose.yml`, `.env.example`, `docker/caddy/`
    and `scripts/` into the folder, over the old files. Keep `.env`.
-2. In `.env`:
+4. Write `docker-compose.override.yml` in the folder now, before anything
+   starts, when either applies (one file can hold both):
+   - The data is in a folder (step 1). Carry that mount over, or the app
+     starts on an empty `dum-data` volume:
+
+         services:
+           drone-unit-manager:
+             volumes: !override
+               - ./data:/app/data
+
+   - Ports 80 and 443 on this machine are taken, for example by a reverse
+     proxy on the host. Give Caddy other ports; with a proxy on the same
+     machine, publish them on 127.0.0.1 only:
+
+         services:
+           caddy:
+             ports: !override
+               - "127.0.0.1:8380:80"
+
+   Run `docker compose config` again: the app's volume and Caddy's ports must
+   be the ones you meant.
+5. In `.env`:
    - Remove `PORT`; nothing reads it now.
-   - Set `SITE_DOMAIN` for your own domain, or leave it empty behind a tunnel
-     or on a closed local network, and set `PUBLIC_ORIGIN` to match (see
-     "HTTPS modes" in `docs/self-hosting.md`).
-   - Remove `TRUSTED_PROXIES`, so it follows Caddy's edge network. If it named
-     your tunnel, put that address in `CADDY_TRUSTED_PROXIES` instead.
+   - Set `SITE_DOMAIN` for your own domain, or leave it empty behind a tunnel,
+     a host reverse proxy or on a closed local network, and set
+     `PUBLIC_ORIGIN` to match (see "HTTPS modes" in `docs/self-hosting.md`).
+   - Remove `TRUSTED_PROXIES`, so it follows Caddy's fixed address. If it
+     named your tunnel, put that address in `CADDY_TRUSTED_PROXIES` instead.
+     A reverse proxy on the host that reaches Caddy through
+     `127.0.0.1:8380` arrives from the edge network's gateway: set
+     `CADDY_TRUSTED_PROXIES=172.30.28.1/32` (Caddy's access log shows the
+     address it really connects from). That proxy must keep the browser's
+     `Host` header and add the visitor's address to `X-Forwarded-For`.
    - If `SECRET_KEY` is `change-me-in-production`, make it empty. The app keeps
      using the key it saved in the data folder.
-3. `docker compose up -d`. The app is recreated without its port, and Caddy
-   starts once the app is healthy.
-4. Point the tunnel, if any, at Caddy (port 80, or the port in your
-   `docker-compose.override.yml` when 80 is taken) instead of 3014.
-5. Check: `docker compose ps` shows ports only on `caddy`; the site opens at
-   `PUBLIC_ORIGIN`; signing in with a wrong password records your own address
-   in the Audit Log, not the tunnel's or `172.17.0.1`.
+6. `docker compose up -d --remove-orphans`. The app is recreated without its
+   port (an old `app` container is removed), and Caddy starts once the app is
+   healthy.
+7. Point the tunnel or the host reverse proxy at Caddy (port 80, or the port
+   in your override file) instead of 3014.
+8. Check: `docker compose ps` shows ports only on `caddy`; the site opens at
+   `PUBLIC_ORIGIN` with your existing data; signing in with a wrong password
+   records your own address in the Audit Log, not the tunnel's, the proxy's
+   or `172.17.0.1`.
 
 **Unraid or plain `docker run`.** Keep the container and its appdata. Create
 the custom network, move the app onto it without its port, and add the Caddy
-container, as in "Unraid" in `docs/self-hosting.md`. Set Trusted Proxies to the
-custom network's range. An install whose Trusted Proxies is `172.17.0.1` (a
-tunnel reaching the app through Docker's default bridge) logs a startup
-warning until it moves: that address is also where every other container on
+container at its fixed address, as in "Unraid" in `docs/self-hosting.md`. Set
+Trusted Proxies to Caddy's address alone (`172.30.28.2/32`). An install whose
+Trusted Proxies is `172.17.0.1` (a tunnel reaching the app through Docker's
+default bridge) logs a startup warning until it moves: that address is also where every other container on
 the default bridge comes from, so any of them could set the client address.
 
 **Going back to one container.** See "Go back to the single-container layout"

@@ -6,7 +6,7 @@ A self-hosted drone fleet management platform for law enforcement, public safety
 
 Drone Unit Manager replaces spreadsheets, AirData subscriptions, and scattered documentation with a unified platform that your organization owns and controls. Import flight data from Skydio's Cloud API, Airdata.com exports, DJI flight logs, Excel spreadsheets, and more. Manage pilot certifications and flight requirements, track equipment maintenance, generate compliance reports, and monitor fleet health — all from a modern web interface accessible on desktop and mobile.
 
-The application runs as a single Docker container with no external dependencies. Your data stays on your infrastructure.
+The application is one Docker image that runs behind a Caddy reverse proxy (two containers, started together by Docker Compose), with no other service to run: no separate database server. Your data stays on your infrastructure.
 
 ## Features
 
@@ -168,7 +168,7 @@ Open `PUBLIC_ORIGIN` and complete the setup wizard. `docker-compose.yml` starts 
 
 ### Upgrading
 
-Use `scripts/update.sh`: it takes an encrypted backup first, pulls the new image, pins it by digest and restarts, and `scripts/revert.sh` undoes it (docs/self-hosting.md, "Updates"). Upgrading from a single container that published port 3014: see "4.0.0: moving behind Caddy" in [docs/upgrading.md](docs/upgrading.md).
+Use `sudo scripts/update.sh` (it runs as root only): it takes an encrypted backup first, pulls the new image, pins it by digest and restarts, and `scripts/revert.sh` undoes it (docs/self-hosting.md, "Updates"). Upgrading from a single container that published port 3014: see "4.0.0: moving behind Caddy" in [docs/upgrading.md](docs/upgrading.md).
 
 The database schema is managed by Alembic. On startup the container runs `alembic upgrade head`, so any pending schema migrations apply automatically against your existing data volume. No manual schema steps are required. Back up the data directory before a major upgrade as a precaution.
 
@@ -190,7 +190,7 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 | `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session` without Secure, and the app logs a warning. Changes made with the cookie must come from this origin. |
 | `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | Signing key for internal values. Sign-ins are server-side sessions and do not use it. |
 | `TZ` | `UTC` | Timezone |
-| `TRUSTED_PROXIES` | none (Compose: `EDGE_SUBNET`) | Addresses or CIDR ranges whose forwarding headers are believed: Caddy's edge network. The app logs a warning at startup when it covers Docker's default bridge gateway (`172.17.0.1`) or a private range wider than a /24. |
+| `TRUSTED_PROXIES` | none (Compose: `CADDY_IP`/32) | Addresses or CIDR ranges whose forwarding headers are believed: Caddy's fixed address alone. The app logs a warning at startup when it covers Docker's default bridge gateway (`172.17.0.1`), a private range wider than a /24, or a private range holding its own gateway. |
 | `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly, and then only API-token callers benefit: a change made with the sign-in cookie from any origin other than `PUBLIC_ORIGIN` is refused. |
 
 ### First-Run Setup
@@ -276,7 +276,7 @@ Interactive API documentation (`/docs` for Swagger UI, `/redoc` for ReDoc, and t
 
 ## Reverse Proxy
 
-Caddy is the reverse proxy for every install (docs/self-hosting.md). By default the app identifies every client by the address it connects from and ignores `X-Forwarded-For` and `CF-Connecting-IP`. `TRUSTED_PROXIES` names the network Caddy reaches it from (in Compose, the edge network, by default), so only Caddy can set the client address used for sign-in limits and the audit log. A tunnel or load balancer in front of Caddy goes in `CADDY_TRUSTED_PROXIES`, never in `TRUSTED_PROXIES`.
+Caddy is the reverse proxy for every install (docs/self-hosting.md). By default the app identifies every client by the address it connects from and ignores `X-Forwarded-For` and `CF-Connecting-IP`. `TRUSTED_PROXIES` names Caddy's fixed address (in Compose, `CADDY_IP`, by default), so only Caddy can set the client address used for sign-in limits and the audit log. A tunnel or load balancer in front of Caddy goes in `CADDY_TRUSTED_PROXIES`, never in `TRUSTED_PROXIES`.
 
 Set `PUBLIC_ORIGIN` to the https address the proxy serves (for example `https://dum.example.gov`), not the container's own address. Browsers send that address as the Origin of every change, and the app refuses changes made with the sign-in cookie from any other.
 
@@ -286,13 +286,13 @@ The application has built-in backup and restore — no container stop required.
 
 ### Backup (in-app)
 
-Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The download is a ZIP containing every table as JSON plus all uploaded files.
+Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The download is a ZIP containing every table as JSON plus all uploaded files, encrypted with [age](https://age-encryption.org) to the backup public key set on that page (`.zip.age`); Export Backup stays off until a key is set. Only the matching secret key, kept off the server, can open it.
 
 The export is admin-only and audit-logged.
 
 ### Restore (fresh install)
 
-On a fresh install, the **Restore from a backup instead?** option on the setup screen accepts a backup ZIP plus the one-time install token. The install token is generated at container startup when no users exist and is available in two places:
+On a fresh install, the **Restore from a backup instead?** option on the setup screen accepts an encrypted backup (`.zip.age`), its age secret key (`AGE-SECRET-KEY-1...`, used for that request only and never stored) and the one-time install token. The install token is generated at container startup when no users exist and is available in two places:
 
 ```bash
 # Option 1: container logs
@@ -302,11 +302,11 @@ docker logs drone-unit-manager 2>&1 | grep -A1 "install token"
 cat /path/to/data/install_token.txt
 ```
 
-A backup holds everything, with no encryption: password hashes, API tokens, and the SMTP password and Skydio token included. Store it as carefully as the data volume. After a restore everyone signs in with their usual password, and the install token is retired. A backup made before passwords were included restores with blank passwords; the setup screen then reopens in recovery mode to reactivate an administrator with the install token.
+A backup holds everything, encrypted: password hashes, API tokens, and the SMTP password and Skydio token included. Anyone with the secret key can read it, so keep the key in a password manager, off the server. After a restore everyone signs in with their usual password, and the install token is retired. A backup made before passwords were included restores with blank passwords; the setup screen then reopens in recovery mode to reactivate an administrator with the install token.
 
 ### Restore (existing install)
 
-Once any user exists, the in-app restore option is no longer shown. The `POST /backup/import` endpoint still accepts a backup ZIP, but requires an Admin bearer token, so an existing-install restore is performed against the API directly (for example with `curl`) rather than through the UI. Because it replaces all data and signs everyone out, the first call returns 409 and changes nothing; send it again with the form field `confirm_restore=REPLACE ALL DATA`. The simplest path to a clean restore is a fresh data volume plus the fresh-install flow above.
+Once any user exists, the in-app restore option is no longer shown. The `POST /backup/import` endpoint still accepts an encrypted backup and its secret key (form field `backup_secret_key`), but requires an Admin bearer token, so an existing-install restore is performed against the API directly (for example with `curl`) rather than through the UI. Because it replaces all data and signs everyone out, the first call returns 409 and changes nothing; send it again with the form field `confirm_restore=REPLACE ALL DATA`. The simplest path to a clean restore is a fresh data volume plus the fresh-install flow above.
 
 ### Filesystem backup (fallback)
 

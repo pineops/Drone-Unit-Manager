@@ -78,8 +78,9 @@ Staging and production never share a key. Each has its own:
 Behind Caddy on the same Unraid server, staging also gets its own Caddy (on
 other host ports than production's) and its own custom network with another
 /29 (for example
-`docker network create --subnet 172.30.28.8/29 dum-staging-edge`), and its
-Trusted Proxies names that network. See "Unraid" in `docs/self-hosting.md`.
+`docker network create --subnet 172.30.28.8/29 --ip-range 172.30.28.12/30 dum-staging-edge`),
+with its Caddy at the fixed `--ip 172.30.28.10`, and its Trusted Proxies names
+that address alone (`172.30.28.10/32`). See "Unraid" in `docs/self-hosting.md`.
 
 ## Cutting a release
 

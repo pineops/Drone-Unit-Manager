@@ -880,8 +880,10 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 - [ ] `docker inspect drone-unit-manager --format '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Memory}}'` shows ALL dropped, only CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID added, no-new-privileges, and 2147483648; the same for `caddy` shows only NET_BIND_SERVICE added
 - [ ] `docker compose exec drone-unit-manager grep NoNewPrivs /proc/1/status` prints 1, and `stat -c %u /proc/1` is not 0
 - [ ] `docker inspect` of both containers shows the json-file log driver with max-size 10m and max-file 5
-- [ ] `docker compose exec drone-unit-manager env | grep TRUSTED_PROXIES` shows `172.30.28.0/29`, and the app log has no TRUSTED_PROXIES warning
-- [ ] Set `TRUSTED_PROXIES=172.17.0.1` in `.env`, `docker compose up -d`: the app log warns that it holds Docker's default bridge gateway. Set it to `10.0.0.0/8`: it warns about a wide private range. Remove it again: no warning
+- [ ] `docker compose exec drone-unit-manager env | grep TRUSTED_PROXIES` shows `172.30.28.2/32`, and the app log has no TRUSTED_PROXIES warning
+- [ ] `docker network inspect <folder>_edge` shows Caddy at `172.30.28.2` and the app at an address from `172.30.28.4/30`; `docker inspect drone-unit-manager --format '{{json .NetworkSettings.Networks}}'` lists the edge network only
+- [ ] Set `TRUSTED_PROXIES=172.17.0.1` in `.env`, `docker compose up -d`: the app log warns that it holds Docker's default bridge gateway. Set it to `10.0.0.0/8`: it warns about a wide private range. Set it to `172.30.28.0/29`: it warns that the range holds its gateway `172.30.28.1`. Remove it again: no warning
+- [ ] In-app restore near the size limit, under the 2 GB memory limit: make an app backup (Settings, Backup & Restore) of close to 500 MiB (add large made-up attachments), then restore it in the app. It finishes, and `docker inspect drone-unit-manager --format '{{.State.OOMKilled}}'` is false. If the app is killed for memory instead (`OOMKilled` true, or the log ends abruptly and the container restarts), raise `mem_limit` for `drone-unit-manager` in `docker-compose.override.yml` (for example `mem_limit: 4g`), `docker compose up -d`, retry, and note the size that worked for the release notes
 - [ ] `docker compose exec caddy wget -qO- http://localhost:2019/config/` fails (the admin API is off)
 - [ ] `nginx.conf` is gone from the repository and nothing mentions it but history
 
@@ -911,14 +913,15 @@ Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `
 ### 49.6 Backup, update and revert
 - [ ] Without a backup public key in Settings, `sudo scripts/backup.sh` refuses and writes nothing
 - [ ] With the key set, `sudo scripts/backup.sh` writes `/var/backups/drone-unit-manager/<date>.tar.age`, owner-only; `age -d -i <secret key file>` and `tar -t` show `drone_unit_manager.db`, `telemetry.db` and `uploads/`
-- [ ] `scripts/update.sh --dry-run` prints the current image, the target and the backup step, and changes nothing
-- [ ] Tag an older build as `:latest` on the VM, start it, add a made-up pilot, then `scripts/update.sh --image <branch image>`: it backs up first (`pre-update-*.tar.age`), writes `var/last-update` (mode 700 folder) naming the previous image and the backup, pulls, pins by digest and restarts; `docker inspect drone-unit-manager --format '{{.Image}}'` matches the new digest's image
+- [ ] `scripts/update.sh --dry-run` without sudo refuses ("run this as root"); `sudo scripts/update.sh --dry-run` prints the current image, the target, Caddy's image and the backup step, and changes nothing
+- [ ] Tag an older build as `:latest` on the VM, start it, add a made-up pilot, then `sudo scripts/update.sh --image <branch image>`: it backs up first (`pre-update-*.tar.age`), writes `var/last-update` (mode 700 folder) naming the previous image, Caddy's previous image and the backup, pulls the app and Caddy, pins the app by digest and restarts; `docker inspect drone-unit-manager --format '{{.Image}}'` matches the new digest's image
+- [ ] Run `sudo scripts/update.sh --image <branch image>` again: it says the app already runs that image, changes nothing, and `var/last-update` is the same as before (it still names the older image and the first backup)
 - [ ] Make a backup fail (for example `--backup-key` pointing at an empty file): the update stops with "nothing was changed" and the app keeps running the old image
-- [ ] After the update, add another made-up pilot, then `sudo scripts/revert.sh`; paste the secret key when asked (it is not shown). The old image runs again, the second pilot is gone, the first is there, and `backups/restore-snapshots/` in the data volume holds a snapshot with the second pilot
+- [ ] After the update, add another made-up pilot, then `sudo scripts/revert.sh`; paste the secret key when asked (it is not shown). The old image runs again, Caddy runs its image from before the update, the second pilot is gone, the first is there, and `backups/restore-snapshots/` in the data volume holds a snapshot with the second pilot
 - [ ] A wrong secret key for `scripts/restore.sh` or `revert.sh` stops before the app stops, and nothing changes
 - [ ] `sudo scripts/restore.sh <backup>` on a second VM with the same `.env` brings the data back, and saved email settings still work (same `SECRETS_KEY`)
-- [ ] On a cloud VM, `sudo scripts/block-imds.sh` adds one DOCKER-USER rule; `docker compose exec caddy wget -qT3 -O /dev/null http://169.254.169.254/` times out; running the script again says the rule is in place
+- [ ] On a cloud VM, `sudo scripts/block-imds.sh` adds one DOCKER-USER rule; `docker compose exec caddy wget -qT3 -O /dev/null http://169.254.169.254/` times out, and so does `docker compose exec drone-unit-manager curl -m3 -sS http://169.254.169.254/` from the app; running the script again says the rule is in place
 
 ### 49.7 API token of a dormant-locked admin
-- [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and have them try to sign in; the account is locked. Their token now returns 401, and Settings, API Tokens still lists it as active (not revoked)
+- [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and do not try to sign in as them. Their token's next request returns 401, the account now shows as locked for inactivity (the Audit Log has a System lock entry), and Settings, API Tokens still lists the token as active (not revoked)
 - [ ] An admin resets that admin's password (which unlocks the account); the same token works again
