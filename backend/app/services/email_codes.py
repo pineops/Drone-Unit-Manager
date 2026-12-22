@@ -61,8 +61,8 @@ def find(db: Session, challenge: str | None, now: datetime | None = None) -> Ema
 
 
 def check(db: Session, row: EmailCode, challenge: str, code: str) -> str:
-    """Count one try, then compare. USED_UP when the code had no tries left (it
-    is removed), otherwise RIGHT or WRONG. Commits."""
+    """Count one try, then compare. RIGHT, WRONG, or USED_UP when this wrong
+    try was the last one or none were left (the code is removed). Commits."""
     counted = (
         db.query(EmailCode).filter(EmailCode.id == row.id, EmailCode.attempts < MAX_TRIES)
         .update({EmailCode.attempts: EmailCode.attempts + 1}, synchronize_session=False)
@@ -75,6 +75,11 @@ def check(db: Session, row: EmailCode, challenge: str, code: str) -> str:
     digits = normalize(code)
     if digits is not None and hmac.compare_digest(_code_hash(challenge, digits).encode(), row.code_hash.encode()):
         return RIGHT
+    tries = db.query(EmailCode.attempts).filter(EmailCode.id == row.id).scalar()
+    if tries is None or tries >= MAX_TRIES:
+        db.query(EmailCode).filter(EmailCode.id == row.id).delete(synchronize_session=False)
+        db.commit()
+        return USED_UP
     return WRONG
 
 
