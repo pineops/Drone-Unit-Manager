@@ -118,3 +118,68 @@ def test_token_management_is_admin_only(client, pilot_headers):
 
 def test_garbage_dum_token_is_401(client):
     assert client.get("/api/vehicles", headers=_bearer("dum_notarealtoken")).status_code == 401
+
+
+# Phase 6: the owner is checked on every request, evidence actions need a
+# signed-in session, and the reports scope stops at the import routes.
+
+def test_token_stops_when_owner_deactivated(client, db, admin_headers, admin_user):
+    token = _create_token(client, admin_headers, scopes=["fleet"])["token"]
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+    admin_user.is_active = False
+    db.commit()
+
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 401
+
+
+def test_token_stops_when_owner_no_longer_admin(client, db, admin_headers, admin_user):
+    token = _create_token(client, admin_headers, scopes=["fleet"])["token"]
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+    admin_user.role = "supervisor"
+    db.commit()
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 401
+
+    # Checked on each request, not at issue: made admin again, it works again.
+    admin_user.role = "admin"
+    db.commit()
+    assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
+
+
+def test_evidence_purge_refuses_tokens(client, admin_headers):
+    token = _create_token(client, admin_headers, read_only=False)["token"]
+
+    for path in ("/api/documents/999/purge", "/api/photos/999/purge", "/api/flights/999/purge"):
+        resp = client.delete(path, headers=_bearer(token))
+        assert resp.status_code == 403, path
+        assert "signed-in session" in resp.json()["detail"]
+        # The same admin, signed in, gets past the check to the missing record.
+        assert client.delete(path, headers=admin_headers).status_code == 404, path
+
+
+def test_legal_hold_release_refuses_tokens(client, admin_headers):
+    token = _create_token(client, admin_headers, read_only=False)["token"]
+    body = {"legal_hold": False, "reason": "Case closed"}
+
+    for path in ("/api/documents/999/hold", "/api/photos/999/hold"):
+        resp = client.put(path, headers=_bearer(token), json=body)
+        assert resp.status_code == 403, path
+        assert client.put(path, headers=admin_headers, json=body).status_code == 404, path
+
+
+def test_reports_scope_does_not_reach_imports(client, admin_headers):
+    token = _create_token(client, admin_headers, read_only=False, scopes=["reports"])["token"]
+
+    for path in ("/api/export/flights/import", "/api/export/excel/import", "/api/export/flights/import/log"):
+        assert client.post(path, headers=_bearer(token)).status_code == 403, path
+    # The reports scope still reads exports.
+    assert client.get("/api/export/flights/csv", headers=_bearer(token)).status_code == 200
+
+
+def test_flights_scope_reaches_imports(client, admin_headers):
+    token = _create_token(client, admin_headers, read_only=False, scopes=["flights"])["token"]
+
+    # Past the scope check: refused for the missing file, not for scope.
+    resp = client.post("/api/export/flights/import", headers=_bearer(token))
+    assert resp.status_code != 403, resp.text

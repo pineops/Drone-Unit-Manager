@@ -25,6 +25,8 @@ from app.responses import responses
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
+INCIDENT_HELD = "This incident is linked to a photo on legal hold. Release the hold before deleting the incident."
+
 ViewUser = Annotated[User, Depends(require_permission("incidents.view"))]
 CreateUser = Annotated[User, Depends(require_permission("incidents.create"))]
 EditUser = Annotated[User, Depends(require_permission("incidents.edit"))]
@@ -370,13 +372,19 @@ def update_incident(incident_id: int, data: IncidentUpdate, db: DBSession, user:
     return _enrich(incident, db)
 
 
-@router.delete("/{incident_id}", responses=responses(401, 404))
+@router.delete("/{incident_id}", responses=responses(401, 404, 409))
 def delete_incident(incident_id: int, db: DBSession, user: DeleteUser):
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
     if not incident:
         raise HTTPException(status_code=404, detail=INCIDENT_NOT_FOUND)
     title = incident.title
-    from app.models.photo import PhotoIncident
+    from app.models.photo import Photo, PhotoIncident
+    # Deleting an incident removes it for good, so a hold on a linked photo
+    # protects the incident as it protects a flight from purge.
+    held = (db.query(PhotoIncident.id).join(Photo, Photo.id == PhotoIncident.photo_id)
+            .filter(PhotoIncident.incident_id == incident_id, Photo.legal_hold.is_(True)).first())
+    if held:
+        raise HTTPException(status_code=409, detail=INCIDENT_HELD)
     links = delete_links(db.query(PhotoIncident).filter(PhotoIncident.incident_id == incident_id))
     log_action(db, user.id, user.display_name, "delete", "incident", incident_id, title,
                changes=links or None, details=f"Deleted incident: {title}")

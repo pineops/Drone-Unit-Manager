@@ -12,7 +12,7 @@ from app.routers.auth import require_permission
 from app.models.flight import Flight
 from app.models.pilot import Pilot
 from app.models.user import User
-from app.services.flight_scope import counted_flight_clause
+from app.services.flight_scope import counted_flight_clause, live_flight_clause
 from app.services.local_time import local_today
 from app.services.permissions import can
 from app.services.requirement_results import requirements_score
@@ -652,7 +652,7 @@ def _open_item_counts(db, today) -> dict:
             MaintenanceSchedule.next_due < today,
         ).scalar(),
         "unreviewed_flights": db.query(func.count(Flight.id)).filter(
-            Flight.review_status == "needs_review"
+            live_flight_clause(), Flight.review_status == "needs_review"
         ).scalar(),
         "open_incidents": db.query(func.count(Incident.id)).filter(
             Incident.status.in_(["open", "investigating"])

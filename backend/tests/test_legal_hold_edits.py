@@ -46,7 +46,7 @@ def test_held_document_can_move_folders(client, db, admin_headers, held_doc):
 
 
 def test_released_document_can_be_edited(client, admin_headers, held_doc):
-    client.put(f"/api/documents/{held_doc}/hold", headers=admin_headers, json={"legal_hold": False})
+    client.put(f"/api/documents/{held_doc}/hold", headers=admin_headers, json={"legal_hold": False, "reason": "Case closed"})
 
     resp = client.patch(f"/api/documents/{held_doc}", headers=admin_headers, json={"notes": "Edited"})
 

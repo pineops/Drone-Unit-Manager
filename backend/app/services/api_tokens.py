@@ -5,7 +5,11 @@ other credentials at a glance. Only the SHA-256 hash is stored. Every request
 authenticated by a token is checked against the token's read_only flag and
 area scopes; any path outside the scope map (auth, settings, users, backup,
 sync, the token API itself) is denied to all tokens. The audit log is reachable
-only by a token that names the "audit" scope.
+only by a token that names the "audit" scope, and the import routes under
+/api/export only by a token that names the "flights" scope (or all areas).
+
+A token acts for its owner only while the owner is an active admin, checked on
+every request: deactivating or demoting the owner stops the token at once.
 """
 
 import hashlib
@@ -25,6 +29,11 @@ TOKEN_PREFIX = "dum_"
 # The audit log and its export. Only a token that names the "audit" scope
 # reaches them: all-areas tokens and the reports scope do not.
 AUDIT_PREFIXES = ["/api/audit", "/api/export/audit"]
+
+# Imports that live under /api/export. They write flights, so the reports scope
+# (exports are reads) does not reach them; the flights scope does.
+IMPORT_PREFIXES = ["/api/export/flights/import", "/api/export/excel/import"]
+IMPORT_SCOPE = "flights"
 
 # API areas selectable when creating a token, mapped to route prefixes.
 # A request path must fall under one of the token's areas to be allowed.
@@ -84,6 +93,8 @@ def _under(path: str, prefixes: list[str]) -> bool:
 def _path_allowed(path: str, scopes: list[str] | None) -> bool:
     if _under(path, AUDIT_PREFIXES):
         return scopes is not None and "audit" in scopes
+    if _under(path, IMPORT_PREFIXES):
+        return scopes is None or IMPORT_SCOPE in scopes
     areas = SCOPE_PREFIXES.keys() if scopes is None else scopes
     return any(_under(path, SCOPE_PREFIXES.get(area, [])) for area in areas)
 
@@ -105,9 +116,13 @@ def authenticate_api_token(db: Session, raw: str, method: str, path: str) -> Use
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token is read-only")
     if not _path_allowed(path, token_scopes(token)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token scope does not allow this endpoint")
-    user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True)).first()
+    # Only admins create tokens. One whose owner was deactivated or is no longer
+    # an admin stops here, on this request, without anyone revoking it.
+    user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True),
+                                 User.role == "admin").first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token owner is inactive")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Token owner is no longer an active admin")
     set_actor(db, user)
     if token.last_used_at is None or now - token.last_used_at > _LAST_USED_MIN_INTERVAL:
         token.last_used_at = now

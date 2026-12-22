@@ -170,6 +170,32 @@ an older image, so a rollback needs the data folder copied before the upgrade
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
 
+## Roll back a release with migration 0023 (flight soft delete)
+
+4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
+Going back to 3.7.2 also needs the 0022, 0021, 0020 and 0019 steps below, in
+that order, after these.
+
+Migration 0023 adds `deleted_at` and `deleted_by_id` to `flights`. A deleted
+flight keeps its row until an admin purges it. The older release does not know
+the columns, so a flight still marked deleted would come back as live there,
+in every list, total and report.
+
+1. Copy the data folder first. A 4.0.0 backup can only be restored by 4.0.0.
+2. In the new release, open Flights, then Deleted, and restore or purge every
+   flight listed. Purge refuses a flight linked to a photo on legal hold:
+   restore that one, or release the hold first. The list must be empty.
+3. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0022_audit_append_only
+
+4. Check it reported
+   `Running downgrade 0023_flight_soft_delete -> 0022_audit_append_only`.
+5. Continue with "Roll back a release with migration 0022".
+
+The downgrade drops both columns. Telemetry, photo, media and incident links
+are untouched.
+
 ## Roll back a release with migration 0022 (append-only audit log)
 
 4.0.0 is the first release with this migration, so its rollback target is 3.7.2.

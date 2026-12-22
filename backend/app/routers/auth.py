@@ -174,9 +174,11 @@ def get_current_user(
     """
     if credentials:
         if credentials.credentials.startswith(api_tokens_service.TOKEN_PREFIX):
-            return api_tokens_service.authenticate_api_token(
+            user = api_tokens_service.authenticate_api_token(
                 db, credentials.credentials, request.method, request.scope["path"]
             )
+            request.state.api_token = True
+            return user
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     return user_from_session_cookie(request, db)
 
@@ -185,6 +187,27 @@ def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
     """Dependency that restricts access to admin-role users only."""
     if user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    return user
+
+
+NEEDS_SESSION = "This action needs a signed-in session. API tokens cannot do it."
+
+
+def refuse_api_token(request: Request) -> None:
+    """Refuse a request signed in by an API token: evidence actions (purge,
+    legal hold release) need a person at a signed-in browser.
+
+    Raises:
+        HTTPException: 403 when the request used an API token.
+    """
+    if getattr(request.state, "api_token", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NEEDS_SESSION)
+
+
+def require_session_admin(request: Request, user: Annotated[User, Depends(require_admin)]) -> User:
+    """Dependency for admin actions on evidence: an admin, signed in with a
+    session rather than an API token."""
+    refuse_api_token(request)
     return user
 
 

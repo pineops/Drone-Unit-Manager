@@ -19,6 +19,7 @@ from app.models.user import User
 from app.routers.auth import require_permission
 from app.models.pilot import Pilot
 from app.models.flight import Flight
+from app.services.flight_scope import live_flight_clause
 from app.models.certification import PilotCertification, CertificationType
 from app.schemas.pilot import PilotCreate, PilotUpdate, PilotOut, PilotStats
 from app.responses import responses
@@ -93,7 +94,7 @@ def get_pilot_stats(pilot_id: int, db: DBSession, user: ViewUser, _flights: Flig
         func.count(Flight.id).label("total_flights"),
         func.coalesce(func.sum(Flight.duration_seconds), 0).label("total_seconds"),
         func.coalesce(func.avg(Flight.duration_seconds), 0).label("avg_seconds"),
-    ).filter(Flight.pilot_id == pilot_id).first()
+    ).filter(live_flight_clause(), Flight.pilot_id == pilot_id).first()
     return PilotStats(
         total_flights=stats.total_flights,
         total_flight_hours=stats.total_seconds / 3600,

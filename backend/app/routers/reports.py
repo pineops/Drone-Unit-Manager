@@ -20,7 +20,7 @@ from app.routers.auth import require_permission
 from app.services.permissions import can
 from app.models.flight import Flight
 from app.models.pilot import Pilot
-from app.services.flight_scope import counted_flight_clause, counted_only
+from app.services.flight_scope import counted_flight_clause, counted_only, live_flight_clause
 from app.services.operating_cost import estimate_operating_cost, flight_cost_sql, format_cost
 from app.services.requirement_results import overall_totals, per_model_text
 from app.models.vehicle import Vehicle
@@ -87,11 +87,14 @@ class ReportRow(BaseModel):
 
 def _flight_conds(include_all: bool, *conditions):
     """Flight conditions plus the counted-flight rule, unless overridden.
+    Deleted flights are left out either way.
 
     Spread into ``filter(*...)`` so a helper that does not take a
     ReportConfig still applies exactly the same rule as one that does.
     """
-    return list(conditions) if include_all else [counted_flight_clause(), *conditions]
+    if include_all:
+        return [live_flight_clause(), *conditions]
+    return [counted_flight_clause(), *conditions]
 
 
 def _dispatch_report(config: ReportConfig, db: Session) -> dict:
@@ -749,7 +752,7 @@ def _pilot_hours(config: ReportConfig, db: Session):
     # join, not a WHERE clause: the outer join is what keeps pilots with no
     # matching flights in the report at 0 hours, and a WHERE on a joined column
     # would drop them (NULL never satisfies a comparison).
-    join_conditions = [Flight.pilot_id == Pilot.id]
+    join_conditions = [Flight.pilot_id == Pilot.id, live_flight_clause()]
     if not config.include_non_unit:
         join_conditions.append(counted_flight_clause())
     if config.date_from:
@@ -809,7 +812,7 @@ def _equipment_utilization(config: ReportConfig, db: Session):
     # Flight-side conditions belong in the join, not a WHERE: the outer join is
     # what lets an explicitly selected aircraft still appear at 0 hours, and a
     # WHERE on a joined column would drop it (NULL never satisfies a comparison).
-    join_conditions = [Flight.vehicle_id == Vehicle.id]
+    join_conditions = [Flight.vehicle_id == Vehicle.id, live_flight_clause()]
     if not config.include_non_unit:
         join_conditions.append(counted_flight_clause())
     if config.date_from:

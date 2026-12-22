@@ -106,6 +106,7 @@ ALLOWLISTS = {
 # walk cannot see:
 #   Level checks with require_record_access:
 #     PATCH and DELETE on flights, maintenance records and calendar events
+#     restore on flights, and the Deleted flights list (own flights at Own)
 #     PATCH and cancel on flight plans
 #     PATCH on incidents and pilots
 #     PATCH, DELETE and roster add and remove on mission and training logs
@@ -168,6 +169,8 @@ EXPECTED_ROUTE_KEYS = {
     "POST /api/flights": {"flights.create"},
     "PATCH /api/flights/{flight_id}": {"flights.edit"},
     "DELETE /api/flights/{flight_id}": {"flights.delete"},
+    "GET /api/flights/deleted": {"flights.delete"},
+    "POST /api/flights/{flight_id}/restore": {"flights.delete"},
     "POST /api/flights/bulk-update": {FLIGHTS_REVIEW},
     "POST /api/flights/bulk-delete": {FLIGHTS_REVIEW, "flights.delete"},
     "PATCH /api/flights/{flight_id}/telemetry-status": {FLIGHTS_REVIEW},

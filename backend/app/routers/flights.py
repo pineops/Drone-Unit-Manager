@@ -4,7 +4,7 @@ from math import ceil
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import joinedload
 
@@ -12,14 +12,18 @@ from app.constants import FLIGHT_NOT_FOUND, UTC_OFFSET
 from app.models.flight import Flight, FlightPurpose
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
-from app.deps import DBSession, CurrentUser, AdminUser
+from app.deps import DBSession, CurrentUser, AdminUser, SessionAdmin
 from app.models.user import User
 from app.routers.auth import require_permission
 from app.responses import responses
 from app.services.audit import log_action
 from app.services.audit_capture import update_recorded
 from app.services.operating_cost import estimate_operating_cost
-from app.services.flight_delete import delete_flights, purge_flight_telemetry
+from app.services.flight_delete import (
+    BULK_DELETE_MAX, check_flight_purgeable, delete_flights, held_flight_ids, purge_flight_telemetry,
+    restore_flight, soft_delete_flights,
+)
+from app.services.flight_scope import live_flight_clause
 from app.services.flight_track import fill_track_fields
 from app.services import permissions as permissions_service
 from app.services.local_time import display_zone, local_flight_date
@@ -97,6 +101,34 @@ def _flight_to_out(flight: Flight) -> FlightOut:
     })
 
 
+def _flight_name(flight: Flight) -> str:
+    return f"Flight {flight.external_id or flight.id}"
+
+
+def _flight_or_404(db, flight_id: int) -> Flight:
+    """The flight whether deleted or not, for the restore and purge routes."""
+    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    if not flight:
+        raise HTTPException(status_code=404, detail=FLIGHT_NOT_FOUND)
+    return flight
+
+
+def _deleted_row(flight: Flight, users_by_id: dict, held: bool) -> dict:
+    """One row of the Deleted flights view."""
+    who = users_by_id.get(flight.deleted_by_id)
+    pilot = flight.pilot
+    return {
+        "id": flight.id,
+        "name": _flight_name(flight),
+        "date": flight.date.isoformat() if flight.date else None,
+        "pilot_name": f"{pilot.first_name} {pilot.last_name}".strip() if pilot else None,
+        "purpose": flight.purpose,
+        "deleted_at": flight.deleted_at.isoformat() if flight.deleted_at else None,
+        "deleted_by": who.display_name if who else None,
+        "legal_hold": held,
+    }
+
+
 def _flight_search(text: str):
     """Flights whose pilot, vehicle, purpose, location, case number or flight ID
     contains ``text``. Run in the database so a search covers every page."""
@@ -135,8 +167,9 @@ def _flight_order(sort: str, order: str) -> list:
 def filtered_flights(db, pilot_id=None, vehicle_id=None, purpose=None, date_from=None,
                      date_to=None, review_status=None, search=None):
     """The Flights page's filters as a query, joined to pilot and vehicle for the
-    search. Shared by the list and the CSV export so both cover the same flights."""
-    filters = []
+    search. Shared by the list and the CSV export so both cover the same flights.
+    Deleted flights are left out."""
+    filters = [live_flight_clause()]
     if pilot_id:
         filters.append(Flight.pilot_id == pilot_id)
     if vehicle_id:
@@ -192,7 +225,7 @@ def count_flights(
     db: DBSession,
     user: ViewUser,
     review_status: str | None = None):
-    q = db.query(func.count(Flight.id))
+    q = db.query(func.count(Flight.id)).filter(live_flight_clause())
     if review_status:
         q = q.filter(Flight.review_status == review_status)
     return {"count": q.scalar()}
@@ -206,9 +239,22 @@ def list_review_queue(
     flights = db.query(Flight).options(
         joinedload(Flight.pilot), joinedload(Flight.vehicle)
     ).filter(
-        Flight.review_status == NEEDS_REVIEW
+        live_flight_clause(), Flight.review_status == NEEDS_REVIEW
     ).order_by(Flight.date.desc(), Flight.takeoff_time.desc()).all()
     return [_flight_to_out(f) for f in flights]
+
+
+@router.get("/deleted", responses=responses(401, 403))
+def list_deleted_flights(db: DBSession, user: DeleteUser):
+    """Deleted flights the user may restore, newest deletion first."""
+    every = permissions_service.level(db, user, DELETE_KEY) == permissions_service.ALL
+    flights = (db.query(Flight).options(joinedload(Flight.pilot), joinedload(Flight.vehicle))
+               .filter(Flight.deleted_at.is_not(None)).order_by(Flight.deleted_at.desc()).all())
+    flights = [f for f in flights if every or owns_flight(user, f)]
+    user_ids = {f.deleted_by_id for f in flights if f.deleted_by_id}
+    users = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
+    held = held_flight_ids(db, [f.id for f in flights])
+    return [_deleted_row(f, users, f.id in held) for f in flights]
 
 
 @router.get("/purposes/list", response_model=list[FlightPurposeOut], responses=responses(401))
@@ -308,7 +354,7 @@ def preflight_check(vehicle_id: int, db: DBSession, user: ViewUser):
 def get_flight(flight_id: int, db: DBSession, user: ViewUser):
     flight = db.query(Flight).options(
         joinedload(Flight.pilot), joinedload(Flight.vehicle)
-    ).filter(Flight.id == flight_id).first()
+    ).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(status_code=404, detail=FLIGHT_NOT_FOUND)
     return _flight_to_out(flight)
@@ -555,7 +601,7 @@ def refresh_flight_from_api(flight_id: int, db: DBSession, admin: AdminUser):
 
     flight = db.query(Flight).options(
         joinedload(Flight.vehicle)
-    ).filter(Flight.id == flight_id).first()
+    ).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(status_code=404, detail=FLIGHT_NOT_FOUND)
     if not flight.external_id:
@@ -720,7 +766,7 @@ def update_flight(
     admin: Annotated[User, Depends(require_permission(EDIT_KEY))],
 ):
     from app.services.audit import log_action, compute_changes
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(status_code=404, detail=FLIGHT_NOT_FOUND)
     update_data = data.model_dump(exclude_unset=True)
@@ -804,7 +850,7 @@ def bulk_update_flights(
     db: DBSession,
     admin: ReviewUser,
 ):
-    flights = db.query(Flight).filter(Flight.id.in_(data.flight_ids)).all()
+    flights = db.query(Flight).filter(Flight.id.in_(data.flight_ids), live_flight_clause()).all()
     updates = {field: value for field in BULK_FIELDS
                if (value := getattr(data, field)) is not None}
     if _changes_bulk_edit_field(flights, updates):
@@ -835,28 +881,28 @@ def bulk_update_flights(
 
 
 class FlightBulkDelete(BaseModel):
-    flight_ids: list[int]
+    flight_ids: list[int] = Field(max_length=BULK_DELETE_MAX)
 
 
-@router.post("/bulk-delete", responses=responses(401))
+@router.post("/bulk-delete", responses=responses(401, 422))
 def bulk_delete_flights(
     data: FlightBulkDelete,
     db: DBSession,
     admin: ReviewUser,
     _delete: DeleteUser,
 ):
-    """Delete multiple flights at once. Purges their telemetry (a separate DB,
-    not ORM-cascaded) in one pass and audit-logs the count. Needs flights.review
-    plus flights.delete at All; mirrors the single-flight delete."""
+    """Move up to BULK_DELETE_MAX flights to Deleted at once. Their telemetry and
+    links stay, so each can be restored. Needs flights.review plus
+    flights.delete at All; mirrors the single-flight delete."""
     from app.services.audit import log_action
     permissions_service.require_record_access(db, admin, DELETE_KEY, owned=False)
-    flights = db.query(Flight).filter(Flight.id.in_(data.flight_ids)).all()
+    flights = db.query(Flight).filter(Flight.id.in_(data.flight_ids), live_flight_clause()).all()
     if not flights:
         return {"ok": True, "deleted": 0}
-    log_action(db, admin.id, admin.display_name, "bulk_delete", "flight", details=f"Deleted {len(flights)} flights")
-    ids = delete_flights(db, flights)
+    soft_delete_flights(flights, admin)
+    log_action(db, admin.id, admin.display_name, "bulk_delete", "flight",
+               details=f"Deleted {len(flights)} flights (ids {_id_ranges(f.id for f in flights)})")
     db.commit()
-    purge_flight_telemetry(ids)
     return {"ok": True, "deleted": len(flights)}
 
 
@@ -873,7 +919,7 @@ def update_telemetry_status(
 ):
     """Toggle the telemetry synced flag on a flight."""
     from app.services.audit import log_action
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(404, FLIGHT_NOT_FOUND)
     flight.telemetry_synced = data.telemetry_synced
@@ -898,7 +944,7 @@ def update_review_status(
     from app.services.audit import log_action
     if data.review_status not in (REVIEWED, NEEDS_REVIEW):
         raise HTTPException(400, "review_status must be 'reviewed' or 'needs_review'")
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(404, FLIGHT_NOT_FOUND)
     flight.review_status = data.review_status
@@ -915,20 +961,48 @@ def delete_flight(
     db: DBSession,
     admin: DeleteUser,
 ):
+    """Move a flight to Deleted. It leaves every list, total and report, and
+    keeps its telemetry and links, so it can be restored; only an admin purge
+    removes it for good."""
     from app.services.audit import log_action
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(status_code=404, detail=FLIGHT_NOT_FOUND)
     permissions_service.require_record_access(db, admin, DELETE_KEY, owns_flight(admin, flight))
-    flight_name = f"Flight {flight.external_id or flight.id}"
-    flight_id = flight.id
+    soft_delete_flights([flight], admin)
+    log_action(db, admin.id, admin.display_name, "delete", "flight", flight.id, _flight_name(flight))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{flight_id}/restore", responses=responses(401, 403, 404, 409))
+def restore_deleted_flight(flight_id: int, db: DBSession, user: DeleteUser):
+    """Bring a deleted flight back, with its telemetry and links."""
+    from app.services.audit import log_action
+    flight = _flight_or_404(db, flight_id)
+    permissions_service.require_record_access(db, user, DELETE_KEY, owns_flight(user, flight))
+    restore_flight(flight)
+    log_action(db, user.id, user.display_name, "restore", "flight", flight.id, _flight_name(flight))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{flight_id}/purge", responses=responses(401, 403, 404, 409))
+def purge_flight(flight_id: int, db: DBSession, admin: SessionAdmin):
+    """Remove a deleted flight for good: its record, its photo and media links,
+    its incident and plan links, and its telemetry. Refused unless the flight is
+    already deleted and no photo linked to it is on legal hold."""
+    from app.services.audit import log_action
+    flight = _flight_or_404(db, flight_id)
+    check_flight_purgeable(db, flight)
+    name = _flight_name(flight)
     # Telemetry lives in a separate DB and is not cascaded by the ORM, so purge
     # it explicitly AFTER the main commit; otherwise it orphans and can collide
     # when an id is reused.
-    delete_flights(db, [flight])
-    log_action(db, admin.id, admin.display_name, "delete", "flight", flight_id, flight_name)
+    ids = delete_flights(db, [flight])
+    log_action(db, admin.id, admin.display_name, "purge", "flight", flight_id, name)
     db.commit()
-    purge_flight_telemetry([flight_id])
+    purge_flight_telemetry(ids)
     return {"ok": True}
 
 
