@@ -7,6 +7,7 @@ body cap, the SMTP port check and the Skydio client's logging and URL quoting.
 """
 
 import io
+import json
 import logging
 import os
 import struct
@@ -30,6 +31,7 @@ import app.routers.adsb as adsb
 import app.routers.backup as backup
 import app.routers.export as export
 import app.routers.geocode as geocode
+import app.routers.import_router as import_router
 import app.routers.photos as photos_router
 import app.routers.sync as sync_router
 from app.config import settings
@@ -38,12 +40,15 @@ from app.integrations.base import ProviderCredentials
 from app.integrations.skydio import SkydioProvider
 from app.models.audit_log import AuditLog
 from app.models.document import Document
+from app.models.mission_log import MissionLog
+from app.models.mission_log_pilot import MissionLogPilot
 from app.models.photo import Photo
 from app.models.pilot import Pilot
 from app.models.setting import Setting
 from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
-from app.services import email_digest, excel_import, jobs
+from app.services import backup_jobs, brinc_import, email_digest, excel_import, jobs
+from app.services.flight_log_import import parse_airdata_json
 from app.services import sync_lock
 from app.services.audit_capture import actor_fields
 from app.services.file_validation import (
@@ -651,3 +656,68 @@ def test_failed_sync_job_shows_a_fixed_reason(admin_user, error, shown):
 
     assert job["status"] == "failed"
     assert job["error"] == shown
+
+
+def test_unparseable_import_file_is_a_fixed_error(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(import_router, "parse_file", _raise_secret)
+
+    resp = client.post("/api/import/preview", headers=admin_headers,
+                       files={"file": ("logs.csv", b"a,b\n1,2\n", "text/csv")})
+
+    assert resp.status_code == 400
+    assert "Could not parse file" in resp.json()["detail"]
+    assert SECRET not in resp.text
+
+
+def test_import_log_row_error_is_fixed(db, admin_user, caplog):
+    result = import_router._commit_logs(db, [{}], {}, admin_user.id, _raise_secret,
+                                        MissionLog, MissionLogPilot, "mission_log_id")
+
+    assert result["errors"] == [f"Row 2: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_import_maintenance_row_error_is_fixed(db, admin_user, monkeypatch, caplog):
+    monkeypatch.setattr(import_router, "_maintenance_records_for_row", _raise_secret)
+
+    result = import_router._commit_maintenance(db, [{}], {}, admin_user.id)
+
+    assert result["errors"] == [f"Row 2: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_brinc_row_error_is_fixed(db, monkeypatch, caplog):
+    monkeypatch.setattr(brinc_import, "_accept_row", _raise_secret)
+
+    result = brinc_import.import_brinc_csv(db, b"Flight Id,Start Time\nF1,2026-01-02 10:00\n", geocode=False)
+
+    assert result["errors"] == [f"Row 2: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_failed_scheduled_backup_stores_a_fixed_error(db, tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    (tmp_path / "uploads").mkdir()
+    monkeypatch.setattr(backup_jobs, "SessionLocal", lambda: db)
+    monkeypatch.setattr(backup_jobs, "build_backup_archive", _raise_secret)
+
+    backup_jobs.run_scheduled_backup()
+
+    stored = json.loads(db.query(Setting).filter(Setting.key == "last_backup_result").one().value)
+    assert stored == {"at": stored["at"], "ok": False, "error": backup_jobs.BACKUP_FAILED}
+    assert SECRET in caplog.text
+
+
+def test_invalid_flight_log_json_is_a_fixed_error():
+    assert parse_airdata_json("{oops")["error"] == "Invalid JSON"
+
+
+def test_skydio_flight_sync_does_not_log_record_values(mock_httpx, caplog):
+    caplog.set_level(logging.INFO, logger="app.integrations.skydio")
+    mock_httpx(lambda request: httpx.Response(200, json=[{"flight_id": "F1", "user_email": "pilot@example.test"}]))
+
+    SkydioProvider().sync_flights(SKYDIO_CREDS)
+
+    assert "user_email" in caplog.text  # the field names are still logged
+    assert "pilot@example.test" not in caplog.text

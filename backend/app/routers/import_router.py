@@ -5,13 +5,16 @@ maintenance logs. Two endpoints:
   POST /api/import/commit?entity=...   -> apply mapping, create records
 """
 import json
+import logging
 import re
 
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
+from app.constants import ROW_NOT_IMPORTED
 from app.deps import AdminForm, DBSession
+from app.logsafe import for_log
 from app.responses import responses
 from app.services.audit_capture import machine_run
 from app.services.import_service import (
@@ -25,6 +28,8 @@ from app.models.training_log import TrainingLog
 from app.models.training_log_pilot import TrainingLogPilot
 from app.models.maintenance import MaintenanceRecord
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -115,7 +120,8 @@ async def _parse_upload(file: UploadFile) -> tuple[list[str], list[dict], bool]:
     except ImportTooLarge as e:
         raise HTTPException(413, str(e)) from e
     except Exception as e:
-        raise HTTPException(400, f"Could not parse file: {e}") from e
+        logger.warning("Import file could not be parsed: %s", for_log(e))
+        raise HTTPException(400, "Could not parse file. Check that it is a valid CSV or Excel workbook.") from e
 
 
 @router.post("/preview", responses=responses(400, 401, 413))
@@ -334,7 +340,8 @@ def _commit_logs(db, rows, mapping, user_id, build, model, link_model, link_col)
                                members_str, per_pilot, unknown_id, unmatched_names)
             counts["created"] += 1
         except Exception as e:
-            errors.append(f"Row {i}: {e}")
+            logger.warning("Import row %d not imported: %s", i, for_log(e))
+            errors.append(f"Row {i}: {ROW_NOT_IMPORTED}")
     db.commit()
     return {**counts, "unmatched_names": unmatched_names, "errors": errors[:20]}
 
@@ -376,6 +383,7 @@ def _commit_maintenance(db, rows, mapping, user_id):
                 db.flush()
             counts["created"] += len(fresh)
         except Exception as e:
-            errors.append(f"Row {i}: {e}")
+            logger.warning("Import row %d not imported: %s", i, for_log(e))
+            errors.append(f"Row {i}: {ROW_NOT_IMPORTED}")
     db.commit()
     return {**counts, "unmatched_drones": unmatched_drones, "errors": errors[:20]}

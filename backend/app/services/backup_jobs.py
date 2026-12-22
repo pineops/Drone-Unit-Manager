@@ -21,6 +21,9 @@ from app.services.sync_lock import restore_active
 
 logger = logging.getLogger(__name__)
 
+# Stored for the Settings page when a scheduled backup fails; the detail is logged.
+BACKUP_FAILED = "The backup failed. Details are in the server log."
+
 # Defaults applied when the corresponding Settings row is absent.
 DEFAULT_BACKUP_ENABLED = "true"
 DEFAULT_BACKUP_RETENTION = 7
@@ -153,14 +156,14 @@ def run_scheduled_backup() -> None:
         result = {"at": now_iso, "file": filename, "bytes": size, "ok": True}
         _record_result(db, now_iso, result, f"Scheduled backup {filename}")
         logger.info("Scheduled backup complete: %s (%d bytes)", filename, size)
-    except Exception as exc:
+    except Exception:
         logger.exception("Scheduled backup failed")
         if partial and os.path.exists(partial):
             os.remove(partial)
         try:
             db.rollback()
             now_iso = datetime.now(timezone.utc).isoformat()
-            result = {"at": now_iso, "ok": False, "error": str(exc)}
+            result = {"at": now_iso, "ok": False, "error": BACKUP_FAILED}
             _record_result(db, now_iso, result, "Scheduled backup failed")
         except Exception:
             logger.exception("Could not record backup failure result")

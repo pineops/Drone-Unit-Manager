@@ -465,7 +465,6 @@ class SkydioProvider(DroneProvider):
         raw = self._paginate(f"{BASE_URL}/flights", creds, params=params)
         if raw:
             logger.info("First flight raw keys: %s", list(raw[0].keys()))
-            logger.info("First flight raw data: %s", {k: raw[0][k] for k in list(raw[0].keys())[:20]})
 
         flights = [_map_raw_flight(f) for f in raw]
         logger.info("Fetched %d flights from Skydio", len(flights))

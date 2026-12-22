@@ -573,7 +573,8 @@ def parse_airdata_json(content: str) -> dict:
     try:
         data = json.loads(content)
     except json.JSONDecodeError as e:
-        return {"metadata": {}, "telemetry": [], "error": f"Invalid JSON: {e}"}
+        logger.warning("Flight log is not valid JSON: %s", e)
+        return {"metadata": {}, "telemetry": [], "error": "Invalid JSON"}
 
     flight = data.get("data", {}).get("flight", {})
     if not flight:
