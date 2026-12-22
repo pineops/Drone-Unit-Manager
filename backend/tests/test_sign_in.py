@@ -222,7 +222,7 @@ def test_a_trusted_device_needs_the_code_after_many_failed_passwords(client, rea
     assert _password(client, "admin", ADMIN_PASSWORD).json()["status"] == "code_sent"
 
 
-def test_sign_out_other_devices_forgets_every_trusted_device(client, db, ready):
+def test_sign_out_other_devices_forgets_every_trusted_device(client, db, ready, mail):
     resp = sign_in(client, "admin", ADMIN_PASSWORD, trust_device=True)
     raw = response_cookie(resp)
     assert db.query(TrustedDevice).count() == 1
@@ -283,7 +283,7 @@ def test_a_wrong_password_on_a_dormant_account_says_only_wrong(client, db, ready
     assert resp.status_code == 401
 
 
-def test_the_lock_is_off_when_the_setting_is_zero(client, db, ready, pilot_user):
+def test_the_lock_is_off_when_the_setting_is_zero(client, db, ready, pilot_user, mail):
     db.add(Setting(key="dormant_lock_days", value="0"))
     db.commit()
     _dormant(db, pilot_user)

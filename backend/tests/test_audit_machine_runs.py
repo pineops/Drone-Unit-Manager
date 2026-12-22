@@ -84,6 +84,11 @@ RECORDED = "Goes through record_bulk with the record IDs and values."
 LINKS = "Hands the deleted rows' IDs and values to record_bulk, or to the route's own entry."
 SESSIONS = ("Sessions are left out of the audit log (they hold sign-in secrets); each route that ends "
             "them logs its own entry, and pruning ended ones is housekeeping.")
+SIGN_IN = ("Sign-in bookkeeping (codes, links, trusted devices, limits, blocks) is left out of the audit "
+           "log; sign-ins, blocks, lifts, resets and address changes log their own entries.")
+FORCED_CODE = "code_forced_at is bookkeeping left out of the audit log, like last_sign_in_at."
+DORMANT_LOCK = "The dormant lock logs its own entry, by the system."
+AUDIT_ENTRY = "Writes the audit entry itself."
 
 ALLOWED_WRITES = {
     ("routers/backup.py", "_restore_main_tables"): RESTORE,
@@ -95,6 +100,30 @@ ALLOWED_WRITES = {
     ("services/audit_capture.py", "_delete_rows"): LINKS,
     ("services/sessions.py", "end_sessions"): SESSIONS,
     ("services/sessions.py", "prune_sessions"): SESSIONS,
+    ("services/email_codes.py", "check"): SIGN_IN,
+    ("services/email_codes.py", "prune"): SIGN_IN,
+    ("services/email_codes.py", "end_codes"): SIGN_IN,
+    ("services/password_reset.py", "prune_links"): SIGN_IN,
+    ("services/password_reset.py", "after_password_set"): SIGN_IN,
+    ("services/password_reset.py", "issue_reset"): SIGN_IN,
+    ("services/password_reset.py", "issue_sign_in_link"): SIGN_IN,
+    ("services/email_change.py", "start"): SIGN_IN,
+    ("services/email_change.py", "confirm"): SIGN_IN,
+    ("services/one_time.py", "use_up"): SIGN_IN,
+    ("services/trusted_devices.py", "prune"): SIGN_IN,
+    ("services/trusted_devices.py", "forget"): SIGN_IN,
+    ("services/rate_limits.py", "consume"): SIGN_IN,
+    ("services/rate_limits.py", "prune"): SIGN_IN,
+    ("services/sign_in_policy.py", "take_attempt_in"): SIGN_IN,
+    ("services/sign_in_policy.py", "clear_attempts"): SIGN_IN,
+    ("services/sign_in_policy.py", "prune_throttle"): SIGN_IN,
+    ("services/sign_in_policy.py", "count_password_failure"): FORCED_CODE,
+    ("services/sign_in_policy.py", "check_dormant"): DORMANT_LOCK,
+    ("services/ip_blocks.py", "count_ip_failure"): SIGN_IN,
+    ("services/ip_blocks.py", "start_block"): SIGN_IN,
+    ("services/ip_blocks.py", "lift_block"): SIGN_IN,
+    ("services/ip_blocks.py", "prune_blocks"): SIGN_IN,
+    ("services/ip_blocks.py", "_audit"): AUDIT_ENTRY,
 }
 _WRITE_METHODS = {UPDATE, DELETE}
 _TABLE_WRITE_METHODS = {"insert", UPDATE, DELETE}

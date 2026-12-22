@@ -233,7 +233,8 @@ def test_setup_recovery_rejects_non_admin_username(client, db, tmp_path, monkeyp
 def test_setup_entries_all_name_the_new_administrator(client, db, tmp_path, monkeypatch):
     headers = _arm_install_token(monkeypatch, tmp_path)
     resp = client.post(SETUP_URL, headers=headers,
-                       json={"username": "founder", "password": ADMIN_PASSWORD, "org_name": "Unit"})
+                       json={"username": "founder", "password": ADMIN_PASSWORD, "org_name": "Unit",
+                             "email": "founder@example.test"})
     assert resp.status_code == 200, resp.text
 
     admin = db.query(User).filter_by(username="founder").one()

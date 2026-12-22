@@ -142,8 +142,10 @@ def test_an_ipv6_address_counts_as_its_64(db):
 
 
 def test_prune_drops_only_attempts_past_the_window(db):
+    # Two keys: a new attempt already drops its own key's old ones, so the
+    # scheduler's prune is for keys nobody tries again.
     policy.take_attempt("ip", "203.0.113.1", NOW - timedelta(hours=1))
-    policy.take_attempt("ip", "203.0.113.1", policy.now_utc())
+    policy.take_attempt("ip", "203.0.113.2", policy.now_utc())
     assert policy.prune_throttle(db) == 1
     assert db.query(AuthThrottle).count() == 1
 
