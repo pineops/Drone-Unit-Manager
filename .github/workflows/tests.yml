@@ -159,6 +159,7 @@ jobs:
           PRIVACY_TERMS: ${{ secrets.PRIVACY_TERMS }}
           NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO_OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
@@ -180,6 +181,9 @@ jobs:
           fi
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             BASE_SHA=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+          elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            # A force push leaves the previous head out of the clone; scan everything since the default branch.
+            BASE_SHA=$(git rev-parse "origin/${DEFAULT_BRANCH}")
           fi
           base=$(git merge-base "$BASE_SHA" HEAD)
           # The added lines of a patch, without its headers: inside each hunk, a line with a "+" in the hunk's prefix
