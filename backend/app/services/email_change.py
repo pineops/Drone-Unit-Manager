@@ -59,6 +59,19 @@ def address_taken(db: Session, email: str, user_id: int) -> bool:
     ).first() is not None
 
 
+class AddressInUse(Exception):
+    """Another account holds the address a link would confirm."""
+
+
+def address_in_use(db: Session, email: str, user_id: int) -> bool:
+    """Whether another account has this address at all, confirmed or not
+    (compared without case). Checked when a link is opened: the check at the
+    start cannot see an account that took the address meanwhile."""
+    return db.query(User.id).filter(
+        func.lower(User.email) == email.strip().lower(), User.id != user_id,
+    ).first() is not None
+
+
 def find(db: Session, raw: str | None, now: datetime | None = None) -> EmailChange | None:
     """The live change a link's token names."""
     if not usable(raw):
@@ -74,8 +87,11 @@ def confirm(db: Session, row: EmailChange, keep_session_id: int | None,
     """Apply a change whose link was opened. Returns the user and how many of
     its sessions ended; no user when the link was used in the meantime, the
     account is turned off, or (for the digest) the override has changed since.
-    The caller commits."""
+    Raises AddressInUse, with nothing changed and the link still usable, when
+    another account has the account address. The caller commits."""
     now = now or now_utc()
+    if row.purpose == ACCOUNT and address_in_use(db, row.new_email, row.user_id):
+        raise AddressInUse()
     if not use_up(db, EmailChange, row):
         return None, 0
     user = db.get(User, row.user_id)

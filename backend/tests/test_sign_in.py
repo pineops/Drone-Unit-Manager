@@ -411,6 +411,32 @@ def test_an_address_another_account_confirmed_is_refused(client, db, ready, admi
     assert resp.status_code == 409
 
 
+def test_an_address_another_account_took_meanwhile_is_refused_at_the_link(
+        client, db, ready, admin_user, pilot_user, mail):
+    """Both asked for the same address while neither had it; the second link
+    to be opened is refused and its account keeps its old address."""
+    _confirmed(db, pilot_user)
+    pilot = session_cookie(pilot_user)
+    resp = client.patch(ME, headers=cookie_headers(pilot),
+                        json={"email": "shared@example.test", "current_password": PILOT_PASSWORD})
+    assert resp.status_code == 200, resp.text
+    pilot_token = mail.sent[0]["text"].split("#token=")[1].split()[0]
+    admin = db.get(User, admin_user.id)
+    admin.email = "Shared@Example.test"
+    admin.email_confirmed_at = _now()
+    db.commit()
+
+    resp = client.post(CONFIRM, headers=cookie_headers(pilot), json={"token": pilot_token})
+
+    assert resp.status_code == 409
+    assert "Another account already uses this email address" in resp.json()["detail"]
+    db.expire_all()
+    user = db.get(User, pilot_user.id)
+    assert user.email == "pilot@example.test"
+    assert client.get(ME, headers=cookie_headers(pilot)).status_code == 200
+    assert not _actions(db, "confirm_email")
+
+
 def test_an_address_cannot_be_blanked(client, ready, pilot_headers):
     assert client.patch(ME, headers=pilot_headers, json={"email": ""}).status_code == 400
 

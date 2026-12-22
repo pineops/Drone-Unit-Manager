@@ -844,7 +844,7 @@ def request_email_change(data: EmailChangeRequest, request: Request,
     return _own_user_out(db, user)
 
 
-@router.post("/email-change/confirm", responses=responses(400, 429),
+@router.post("/email-change/confirm", responses=responses(400, 409, 429),
              dependencies=[Depends(rate_limits.ceiling("link"))])
 def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     """Open a confirmation link: the new address takes effect and counts as
@@ -859,7 +859,11 @@ def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     if current is not None and current.user_id == row.user_id:
         keep = current.id
     purpose = row.purpose
-    user, ended = email_change.confirm(db, row, keep)
+    try:
+        user, ended = email_change.confirm(db, row, keep)
+    except email_change.AddressInUse:
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN + " Ask an administrator to change one of them, "
+                                                                  "then open this link again.") from None
     db.commit()
     if user is None:
         raise HTTPException(status_code=400, detail=LINK_USED)
