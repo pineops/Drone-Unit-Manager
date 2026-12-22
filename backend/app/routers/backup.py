@@ -557,7 +557,7 @@ def verify_install_token(provided: str) -> bool:
             stored = f.read().strip()
     except OSError:
         return False
-    return bool(stored) and secrets.compare_digest(provided, stored)
+    return bool(stored) and secrets.compare_digest(provided.encode(), stored.encode())
 
 
 def retire_install_token() -> None:
@@ -602,7 +602,7 @@ def _verify_admin_or_install_token(request: Request, db: Session) -> str:
     except OSError as e:
         logger.warning("Could not read install token: %s", e)
         raise HTTPException(500, "Could not read the install token")
-    if not secrets.compare_digest(provided, stored):
+    if not secrets.compare_digest(provided.encode(), stored.encode()):
         raise HTTPException(403, "Invalid install token")
     return "install_token"
 

@@ -111,7 +111,7 @@ def _verify_photo_sig(photo_id: int, action: str, sig: str | None, exp: int | No
         return False
     payload = _sig_payload(photo_id, action, exp, viewer)
     expected = hmac.new(settings.SECRET_KEY.encode(), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, expected)
+    return hmac.compare_digest(sig.encode(), expected.encode())
 
 
 def _photo_urls(photo_id: int, viewer: int | None = None) -> dict:

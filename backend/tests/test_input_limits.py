@@ -34,7 +34,7 @@ from app.models.document import Document
 from app.models.photo import Photo
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
-from app.routers.backup import _install_token_path, build_backup_archive
+from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
 from app.services import excel_import, jobs
 from tests.conftest import ADMIN_PASSWORD
 
@@ -382,3 +382,31 @@ def test_vehicle_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_h
     resp = client.get(f"/api/vehicles/{vehicle.id}/photo/view", headers=admin_headers)
 
     assert resp.status_code == 403
+
+
+# 5. Signature and token comparisons work on bytes -----------------------------------
+
+def test_non_ascii_photo_signature_gets_401(client):
+    exp = int(time.time()) + 600
+
+    resp = client.get("/api/photos/1/view", params={"sig": "\u00e9" * 64, "exp": exp})
+
+    assert resp.status_code == 401
+
+
+@pytest.fixture
+def install_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    with open(_install_token_path(), "w") as f:
+        f.write("plain-install-token")
+
+
+def test_non_ascii_install_token_is_refused_on_import(client, install_token):
+    resp = client.post("/api/backup/import", headers={"X-Install-Token": "t\u00f6ken".encode()},
+                       files={"file": ("backup.zip", b"PK", "application/zip")})
+
+    assert resp.status_code == 403
+
+
+def test_non_ascii_install_token_does_not_verify(install_token):
+    assert verify_install_token("t\u00f6ken") is False
