@@ -1048,3 +1048,17 @@ Setup: two plain-http instances on one test host, production on port 3014 and st
 
 ### 52.6 Sign-in limits
 - [ ] Ten wrong passwords for an account whose username has an accented capital letter, typed in another case, make its next sign-in ask for the emailed code
+
+### 52.7 Ids, restores and updates
+- [ ] On a 3.7.2 copy, delete the newest flight, upgrade to 4.0.0 and add a flight: its id is higher than the deleted one's. The same after rolling back through 0023
+- [ ] `scripts/restore.sh` with a backup older than the dormant-lock days: every account signs in with its password, none is locked; an account locked before stays locked
+- [ ] `scripts/restore.sh` with a backup where a held photo's title is `7` and the live one is `007`: it lists the photo and stops unless `--allow-held-changes` is given
+- [ ] `sudo scripts/update.sh --image <a tag that does not exist>` fails at the pull; `var/last-update` is unchanged, and `scripts/revert.sh` still undoes the last real update
+
+### 52.8 Outside services and screens
+- [ ] Turn address lookup off while a sync with flights missing addresses runs: the app log shows no further Nominatim requests
+- [ ] With a map open in one browser, an admin turns map backgrounds off in another: within a minute the open map shows the note and loads no more tiles
+- [ ] **Release legal hold**: while the release is being sent, **Cancel** and Escape do nothing; after a failed release the dialog can be closed again
+- [ ] Weather with address lookup off: **Check Weather** on the default location works; picking a map point empties the address box, and the recent location is named by its coordinates
+- [ ] In **Integrations**, type a new SMTP password, choose **Save**, and type another before it finishes: the second one stays in the box
+- [ ] **Email Readiness** shows its error while users cannot be read, and clears it once a later check (after a profile save) succeeds
