@@ -50,12 +50,17 @@ _SETTING_MODEL = "Setting"
 _SETTING_VALUE_FIELD = "value"
 
 # Sessions are sign-in bookkeeping; sign-ins and sign-outs have their own entries.
-EXCLUDED_MODELS = frozenset({_AUDIT_LOG_MODEL, "NotificationLog", "Alert", "UserSession"})
+EXCLUDED_MODELS = frozenset({
+    _AUDIT_LOG_MODEL, "NotificationLog", "Alert", "UserSession",
+    # Sign-in bookkeeping; what matters (sign-ins, blocks, resets) has its own entries.
+    "AuthThrottle", "IpBlock", "EmailCode", "TrustedDevice", "EmailChange", "PasswordReset", "SignInLink",
+    "RateLimit", "TrustedAddress",
+})
 # Bookkeeping, plus theme, a personal display preference, and the path of a
 # thumbnail the server builds on its own.
 EXCLUDED_FIELDS = frozenset({
     "created_at", "updated_at", "last_used_at", "token_version", "modified_by_id", "theme",
-    "thumbnail_path",
+    "thumbnail_path", "last_sign_in_at", "password_set_at",
 })
 SECRET_FIELDS = frozenset({"password_hash", "token_hash"})
 SECRET_MARKER = "[changed]"

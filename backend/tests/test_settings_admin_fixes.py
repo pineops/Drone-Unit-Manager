@@ -1,6 +1,8 @@
 """Regression tests for the Area 8 staging-test fixes: settings, users, audit,
 notifications and email (backlog F-* and G-* items)."""
 
+import datetime as dt
+
 import pytest
 
 from app.models.setting import Setting
@@ -115,6 +117,7 @@ def _fake_digest(monkeypatch):
 def test_test_digest_is_logged_as_test_and_not_as_sent(client, db, pilot_user, pilot_headers, monkeypatch):
     from app.models.notification_log import NotificationLog
     pilot_user.email = "pilot@example.test"
+    pilot_user.email_confirmed_at = dt.datetime.now(dt.timezone.utc)
     db.commit()
     _fake_digest(monkeypatch)
     resp = client.post("/api/notifications/send-test", headers=pilot_headers)
@@ -129,6 +132,7 @@ def test_test_digest_does_not_suppress_the_scheduled_one(client, db, pilot_user,
     from app.models.notification_preference import NotificationPreference
     from app.services.scheduler import _is_pref_due_now
     pilot_user.email = "pilot@example.test"
+    pilot_user.email_confirmed_at = dt.datetime.now(dt.timezone.utc)
     db.commit()
     _fake_digest(monkeypatch)
     assert client.post("/api/notifications/send-test", headers=pilot_headers).status_code == 200

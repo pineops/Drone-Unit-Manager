@@ -56,6 +56,7 @@ def _make_engine(path):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=30000")
         cursor.close()
 
     return engine
@@ -231,20 +232,11 @@ def viewer_headers(viewer_user):
 
 
 @pytest.fixture(autouse=True)
-def _reset_login_rate_limiter():
-    """Clear the auth module's in-memory login rate limiter before each test.
+def _reset_test_send_limits():
+    """Clear the in-memory test-email limits before each test. The sign-in
+    limits live in the database, which every test gets fresh."""
+    from app.routers import notifications
 
-    ``app.routers.auth`` keeps a process-global per-IP login attempt counter
-    (``_login_attempts``, limit 5 per 60s window, plus a ``_last_sweep``
-    timestamp). TestClient sends every request from the same host, so without
-    a reset the 6th login POST suite-wide would 429 and poison later modules.
-    """
-    from app.routers import auth, notifications
-
-    auth._login_attempts.clear()
-    auth._failed_by_user_ip.clear()
-    auth._failed_by_account.clear()
-    auth._last_sweep = 0.0
     notifications._test_sends.clear()
     notifications._smtp_test_sends.clear()
 

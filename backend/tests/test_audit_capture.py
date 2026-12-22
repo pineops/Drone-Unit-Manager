@@ -763,8 +763,9 @@ def test_api_token_actor_is_recorded(client, db, admin_user):
 
 def test_login_records_the_username(client, db, admin_user):
     from tests.conftest import ADMIN_PASSWORD
+    from tests.session_auth import sign_in
 
-    resp = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    resp = sign_in(client, "admin", ADMIN_PASSWORD)
     assert resp.status_code == 200
 
     assert _entries(db, action="login")[0].user_username == "admin"

@@ -361,13 +361,14 @@ def test_truncated_telemetry_still_leaves_the_summary(
 def test_restore_failing_after_the_main_tables_leaves_a_working_login(
         client, db, admin_user, admin_headers, tmp_path, monkeypatch):
     from tests.conftest import ADMIN_PASSWORD
+    from tests.session_auth import sign_in
     _env(tmp_path, monkeypatch)
     archive = _with_telemetry(_archive(db), b'[{"id": 1, "flight_id"')
 
     resp = _post(client, admin_headers, archive)
 
     assert resp.status_code == 500
-    login = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    login = sign_in(client, "admin", ADMIN_PASSWORD)
     assert login.status_code == 200
 
 

@@ -75,15 +75,17 @@ def idle_limit(db: Session) -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def create_session(db: Session, user_id: int, user_agent: str | None) -> str:
-    """Add a session for the user and return the raw value for its cookie. The
+def create_session(db: Session, user_id: int, user_agent: str | None,
+                   trusted_until: datetime | None = None) -> str:
+    """Add a session for the user and return the raw value for its cookie. On a
+    trusted device it lasts as long as the trust; otherwise 12 hours. The
     caller commits."""
     now = _now()
     raw = secrets.token_urlsafe(32)
+    expires = trusted_until or now + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES)
     db.add(UserSession(
         token_hash=hash_session_token(raw), user_id=user_id, created_at=now, last_seen_at=now,
-        expires_at=now + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES), trusted=False,
-        label=device_label(user_agent),
+        expires_at=expires, trusted=trusted_until is not None, label=device_label(user_agent),
     ))
     return raw
 

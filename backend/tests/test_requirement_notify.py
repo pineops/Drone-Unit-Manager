@@ -75,6 +75,11 @@ def _pilot(db, name="Test", email="pilot@example.test"):
     pilot = Pilot(first_name=name, last_name="Pilot", status="active", email=email, created_at=LONG_AGO)
     db.add(pilot)
     db.commit()
+    if email:
+        # Requirement emails go to the confirmed address of the pilot's account.
+        db.add(User(username=f"pilot{pilot.id}", password_hash="x", display_name=pilot.full_name, role="viewer",
+                    pilot_id=pilot.id, email=email, email_confirmed_at=LONG_AGO))
+        db.commit()
     return pilot
 
 
@@ -235,6 +240,8 @@ def managers(db, admin_user, supervisor_user, viewer_user):
     admin_user.email = "admin@example.test"
     supervisor_user.email = "supervisor@example.test"
     viewer_user.email = "viewer@example.test"
+    for user in (admin_user, supervisor_user, viewer_user):
+        user.email_confirmed_at = LONG_AGO
     db.add(User(username="former", password_hash="x", display_name="Former", role="supervisor",
                 is_active=False, email="former@example.test"))
     db.commit()

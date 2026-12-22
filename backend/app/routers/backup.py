@@ -45,6 +45,10 @@ from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
 from app.models.user import User
 from app.models.user_session import UserSession
+from app.models.sign_in import (
+    AuthThrottle, EmailChange, EmailCode, IpBlock, PasswordReset, RateLimit, SignInLink, TrustedAddress,
+    TrustedDevice,
+)
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
 from app.models.flight import Flight, FlightPurpose
@@ -104,8 +108,13 @@ TELEMETRY_FILE = "telemetry.json"
 MAX_UPLOAD_ENTRY_BYTES = 200 * 1024 * 1024  # 200 MB
 
 # Tables a backup leaves out on purpose. A session is a live sign-in, not
-# data: a restore ends them all instead.
-NOT_EXPORTED = frozenset({"sessions"})
+# data: a restore ends them all instead. The sign-in bookkeeping (counts,
+# blocks, codes, trusted devices, links) is short-lived and partly secret; a
+# restore clears it too. Trusted addresses are configuration and are kept.
+NOT_EXPORTED = frozenset({
+    "sessions", "auth_throttle", "ip_blocks", "email_codes", "trusted_devices", "email_changes",
+    "password_resets", "sign_in_links", "rate_limits",
+})
 
 # Tables in FK-dependency order (parents before children)
 EXPORT_ORDER = [
@@ -137,6 +146,7 @@ EXPORT_ORDER = [
     ("other_equipment", OtherEquipment),
     # Tier 3: FK to base entities
     ("api_tokens", ApiToken),
+    ("trusted_addresses", TrustedAddress),
     ("pilot_certifications", PilotCertification),
     ("pilot_equipment_quals", PilotEquipmentQual),
     ("vehicle_registrations", VehicleRegistration),
@@ -880,6 +890,10 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
         db.execute(AuditLog.__table__.update().values(user_id=None))
         # Every sign-in ends, the restoring admin's included (see _prepare_restore_rows).
         db.execute(UserSession.__table__.delete())
+        # So is every waiting code, link and trusted device, and every count.
+        for model in (AuthThrottle, IpBlock, EmailCode, TrustedDevice, EmailChange, PasswordReset, SignInLink,
+                      RateLimit):
+            db.execute(model.__table__.delete())
         # Clear children-first, reload parents-first. Ordering is not required
         # for correctness here (checks are deferred to commit), only tidy.
         for name, model in reversed(EXPORT_ORDER):

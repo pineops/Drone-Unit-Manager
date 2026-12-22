@@ -42,6 +42,7 @@ ALLOWED_SETTING_KEYS = {
     "sidebar_show_groups",
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
+    "sign_in_code_pilot", "sign_in_code_viewer", "trusted_device_days", "dormant_lock_days",
 }
 
 # Minutes of no input before a browser locks. One value for every role.
@@ -102,7 +103,9 @@ def _check_idle_lock(key: str, value: str) -> None:
 
 
 # Settings stored as the text "true" or "false".
-BOOLEAN_KEYS = {"sidebar_show_groups", "requirements_emails_enabled"}
+BOOLEAN_KEYS = {
+    "sidebar_show_groups", "requirements_emails_enabled", "sign_in_code_pilot", "sign_in_code_viewer",
+}
 
 
 # Each GO limit against its CAUTION limit: (go key, caution key, label, go must be
@@ -149,6 +152,8 @@ INTEGER_RANGES = {
     "requirements_grace_days": (0, 60, "Grace days must be a whole number from 0 to 60"),
     "fiscal_year_start_month": (1, 12, "Fiscal year start month must be a whole number from 1 to 12"),
     "smtp_port": (1, 65535, "SMTP port must be a whole number from 1 to 65535"),
+    "trusted_device_days": (0, 365, "Trusted device days must be a whole number from 0 to 365"),
+    "dormant_lock_days": (0, 3650, "Dormant lock days must be a whole number from 0 to 3650"),
 }
 BLANK_ALLOWED = {"smtp_port"}
 

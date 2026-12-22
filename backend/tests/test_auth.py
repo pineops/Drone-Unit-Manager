@@ -8,6 +8,7 @@ gating on a real admin-only endpoint (GET /api/audit).
 import os
 
 from tests.conftest import ADMIN_PASSWORD, PILOT_PASSWORD
+from tests.session_auth import sign_in
 
 from app.config import settings as app_settings
 from app.models.audit_log import AuditLog
@@ -47,7 +48,7 @@ def _install_token_path_exists():
 
 
 def test_login_correct_credentials_sets_the_session_cookie(client, admin_user):
-    resp = client.post(LOGIN_URL, json={"username": "admin", "password": ADMIN_PASSWORD})
+    resp = sign_in(client, "admin", ADMIN_PASSWORD)
     assert resp.status_code == 200, resp.text
     body = resp.json()
     # The credential is in the HttpOnly cookie only, never in the body.
@@ -139,7 +140,7 @@ def test_initial_setup_creates_admin_and_seeds_defaults(client, db, tmp_path, mo
     assert db.query(Folder).count() > 0
     assert db.query(FlightPurpose).count() > 0
     # The new admin can log in.
-    assert client.post(LOGIN_URL, json={"username": "founder", "password": ADMIN_PASSWORD}).status_code == 200
+    assert sign_in(client, "founder", ADMIN_PASSWORD).status_code == 200
 
 
 def test_initial_setup_requires_install_token(client, db, tmp_path, monkeypatch):
@@ -182,7 +183,7 @@ def test_setup_reclaims_existing_admin_after_redacted_restore(client, db, tmp_pa
     assert db.query(FlightPurpose).count() == 0
 
     # The reclaimed admin logs in with the new password, and setup closes again.
-    assert client.post(LOGIN_URL, json={"username": "chief", "password": RECOVERY_PASSWORD}).status_code == 200
+    assert sign_in(client, "chief", RECOVERY_PASSWORD).status_code == 200
     assert client.get(SETUP_REQUIRED_URL).json()["setup_required"] is False
     # The token is single-use: retired once a usable login exists.
     assert not _install_token_path_exists()

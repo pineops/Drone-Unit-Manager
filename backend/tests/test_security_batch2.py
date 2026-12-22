@@ -14,7 +14,7 @@ from app.models.user import User
 from app.routers import backup as backup_router
 from app.services.api_tokens import generate_token, hash_token
 from tests.conftest import _seed_user, ADMIN_PASSWORD, PILOT_PASSWORD
-from tests.session_auth import cookie_headers, response_cookie, session_cookie
+from tests.session_auth import cookie_headers, response_cookie, session_cookie, sign_in
 
 ME = "/api/auth/me"
 NEW_PASSWORD = "BrandNewPassw0rd!"
@@ -25,7 +25,7 @@ def _bearer(token):
 
 
 def _login(client, username, password):
-    return client.post("/api/auth/login", json={"username": username, "password": password})
+    return sign_in(client, username, password)
 
 
 def _sign_in(client, username, password):

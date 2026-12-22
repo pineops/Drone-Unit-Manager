@@ -20,7 +20,9 @@ from app.models.photo import Photo
 from app.models.pilot import Pilot
 from app.models.user import User
 from app.routers import auth as auth_router
-from tests.session_auth import session_headers
+from app.models.setting import Setting
+from app.services.sign_in_policy import THROTTLE_LIMITS
+from tests.session_auth import Mailbox, ready_for_codes, session_headers
 from app.services.file_validation import USER_FILE_CSP
 from tests.conftest import _seed_user, ADMIN_PASSWORD, PILOT_PASSWORD
 
@@ -175,47 +177,59 @@ def test_forged_forwarded_for_does_not_reset_login_limit(client, admin_user):
     assert codes[-1] == 429
 
 
-def _login_from(client, ip, password):
+def _login_from(client, ip, password, username="admin"):
     return client.post("/api/auth/login", headers={"X-Test-IP": ip},
-                       json={"username": "admin", "password": password}).status_code
+                       json={"username": username, "password": password})
 
 
 @pytest.fixture
 def per_header_ip(monkeypatch):
-    """Let each test request pick its client address, and lift the per-IP rate limit."""
-    monkeypatch.setattr(auth_router, "_RATE_LIMIT", 1000)
+    """Let each test request pick its client address."""
+    ready_for_codes("admin")
+    ready_for_codes("pilot")
     monkeypatch.setattr(auth_router, "_client_ip", lambda request: request.headers.get("x-test-ip", "198.51.100.1"))
+    return Mailbox().install(monkeypatch)
 
 
-def test_account_locks_after_repeated_failures(client, admin_user, per_header_ip):
-    """Repeated guesses from one address lock that address out of the account,
-    and the lock holds even for the right password."""
-    for _ in range(auth_router._USER_FAIL_LIMIT):
-        assert _login_from(client, "203.0.113.5", "Wrong1Password") == 401
-    assert _login_from(client, "203.0.113.5", ADMIN_PASSWORD) == 429
+def test_guesses_from_one_address_are_refused_there(client, admin_user, per_header_ip):
+    """Five wrong passwords for one account from one address refuse that
+    address for the account, the right password included."""
+    for _ in range(THROTTLE_LIMITS["password_ip"]):
+        assert _login_from(client, "203.0.113.5", "Wrong1Password").status_code == 401
+    assert _login_from(client, "203.0.113.5", ADMIN_PASSWORD).status_code == 429
 
 
 def test_guesser_cannot_lock_the_user_out_of_another_address(client, admin_user, per_header_ip):
-    """Knowing a username is not enough to lock its owner out: a lock from the
+    """Knowing a username is not enough to lock its owner out: a refusal at the
     guesser's address does not apply to the owner's address."""
-    for _ in range(auth_router._USER_FAIL_LIMIT):
+    for _ in range(THROTTLE_LIMITS["password_ip"]):
         _login_from(client, "203.0.113.5", "Wrong1Password")
-    assert _login_from(client, "198.51.100.20", ADMIN_PASSWORD) == 200
+    assert _login_from(client, "198.51.100.20", ADMIN_PASSWORD).status_code == 200
 
 
-def test_guesses_spread_across_addresses_lock_the_account(client, admin_user, per_header_ip):
-    """One guess per address still locks the account once the account-wide
-    count is reached, even for the right password from a fresh address."""
-    for i in range(auth_router._ACCOUNT_FAIL_LIMIT):
-        assert _login_from(client, f"203.0.113.{i + 1}", "Wrong1Password") == 401
-    assert _login_from(client, "198.51.100.20", ADMIN_PASSWORD) == 429
+def test_guesses_spread_across_addresses_force_the_code_and_never_lock(client, db, pilot_user, per_header_ip):
+    """Ten wrong passwords for an account from anywhere never refuse its owner;
+    they make the next right password ask for the emailed code, even for a
+    role whose code is switched off."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    assert _login_from(client, "198.51.100.20", PILOT_PASSWORD, "pilot").json()["status"] == "signed_in"
+    for i in range(THROTTLE_LIMITS["password"]):
+        assert _login_from(client, f"203.0.113.{i + 1}", "Wrong1Password", "pilot").status_code == 401
+    resp = _login_from(client, "198.51.100.20", PILOT_PASSWORD, "pilot")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "code_sent"
 
 
-def test_successful_login_clears_failure_count(client, admin_user, per_header_ip):
-    for _ in range(auth_router._USER_FAIL_LIMIT - 1):
+def test_successful_sign_in_clears_the_address_count(client, admin_user, per_header_ip):
+    for _ in range(THROTTLE_LIMITS["password_ip"] - 1):
         _login_from(client, "203.0.113.5", "Wrong1Password")
-    assert _login_from(client, "203.0.113.5", ADMIN_PASSWORD) == 200
-    assert ("admin", "203.0.113.5") not in auth_router._failed_by_user_ip
+    resp = _login_from(client, "203.0.113.5", ADMIN_PASSWORD)
+    code = client.post("/api/auth/login/code", headers={"X-Test-IP": "203.0.113.5"},
+                       json={"code": per_header_ip.last_code()})
+    assert resp.status_code == 200 and code.status_code == 200, code.text
+    for _ in range(THROTTLE_LIMITS["password_ip"] - 1):
+        assert _login_from(client, "203.0.113.5", "Wrong1Password").status_code == 401
 
 
 # 3. Flight plans: no self-approval, edits go back for review -----------------

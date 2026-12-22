@@ -36,6 +36,7 @@ SIGNED_IN_ROUTES = frozenset({
     "GET /api/auth/me",
     "PATCH /api/auth/me",
     "POST /api/auth/change-password",
+    "POST /api/auth/email-change",
     "GET /api/notifications/preferences",
     "PUT /api/notifications/preferences",
     "GET /api/notifications/preview",
@@ -69,6 +70,17 @@ PUBLIC_ROUTES = frozenset({
     # The login and first-run screens.
     "GET /api/auth/setup-required",
     "POST /api/auth/login",
+    # The steps after the password: each needs the challenge cookie the
+    # password step set, or a one-time token from an email or the server.
+    # Pinned by test_sign_in.
+    "POST /api/auth/login/code",
+    "POST /api/auth/login/resend",
+    "POST /api/auth/forgot-password",
+    "POST /api/auth/reset-password",
+    "POST /api/auth/email-change/confirm",
+    "POST /api/auth/sign-in-link",
+    # The dormant-lock notice the sign-in page shows.
+    "GET /api/auth/sign-in-info",
     # Ends the session its cookie names, if any; it needs no live one, so the
     # idle lock can end a session the server has already timed out.
     "POST /api/auth/logout",

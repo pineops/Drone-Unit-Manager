@@ -554,7 +554,8 @@ def test_me_returns_resolved_permissions(client, db, pilot_headers, viewer_heade
 
 
 def test_login_returns_resolved_permissions(client, pilot_user):
-    resp = client.post(LOGIN_URL, json={"username": pilot_user.username, "password": PILOT_PASSWORD})
+    from tests.session_auth import sign_in
+    resp = sign_in(client, pilot_user.username, PILOT_PASSWORD)
     assert resp.status_code == 200, resp.text
     assert resp.json()["user"]["permissions"][FLIGHTS_EDIT] == OWN
 

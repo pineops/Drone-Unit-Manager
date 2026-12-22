@@ -178,6 +178,16 @@ def _pilots(db: Session, pilot_ids) -> dict[int, Pilot]:
     return {pilot.id: pilot for pilot in db.query(Pilot).filter(Pilot.id.in_(list(pilot_ids)))}
 
 
+def pilot_address(db: Session, pilot: Pilot) -> str | None:
+    """Where a pilot's requirement emails go: the confirmed address of the
+    active account linked to the pilot. A pilot without one gets none; the
+    pilot record's own email is contact information, never confirmed."""
+    user = (db.query(User)
+            .filter(User.pilot_id == pilot.id, User.is_active.is_(True), User.email_confirmed_at.isnot(None))
+            .order_by(User.id).first())
+    return (user.email or "").strip() or None if user else None
+
+
 def _greeting(pilot: Pilot) -> str:
     return pilot.first_name or pilot.full_name
 
@@ -209,7 +219,7 @@ def notify_assigned(db: Session, req: FlightRequirement, pilot_ids: list[int]) -
     with notice_run(db, "Flight requirement assignment emails"):
         for pilot in sorted(_pilots(db, pilot_ids).values(), key=lambda p: p.id):
             html = _page(org_name, "Flight Requirement Assigned", _greeting(pilot), body)
-            sent += _send_once(db, (req.id, pilot.id, period[0]), ASSIGNED, pilot.email,
+            sent += _send_once(db, (req.id, pilot.id, period[0]), ASSIGNED, pilot_address(db, pilot),
                                f"Flight requirement assigned: {req.name}", html)
     return sent
 
@@ -244,7 +254,7 @@ def _remind(db: Session, req: FlightRequirement, period: Period, today: date, gr
                 + _paragraph("Your reviewed flights so far:")
                 + _table(("Aircraft", "Time", "Flights"), _totals_rows(pilot_progress)))
         html = _page(org_name, "Flight Requirement Reminder", _greeting(pilot), body)
-        sent += _send_once(db, (req.id, pilot.id, period[0]), REMINDER, pilot.email,
+        sent += _send_once(db, (req.id, pilot.id, period[0]), REMINDER, pilot_address(db, pilot),
                            f"Flight requirement reminder: {req.name}", html)
     return sent
 
@@ -276,7 +286,7 @@ def _remind_rolling(db: Session, req: FlightRequirement, today: date, org_name: 
                 + _paragraph("Your reviewed flights in the window:")
                 + _table(("Aircraft", "Time", "Flights"), _totals_rows(progress)))
         html = _page(org_name, "Flight Requirement Reminder", _greeting(pilot), body)
-        sent += _send_once(db, (req.id, pilot.id, lapse), REMINDER, pilot.email,
+        sent += _send_once(db, (req.id, pilot.id, lapse), REMINDER, pilot_address(db, pilot),
                            f"Flight requirement reminder: {req.name}", html)
     return sent
 
@@ -319,11 +329,11 @@ def _key(row: FlightRequirementResult) -> NoticeKey:
 
 
 def _manager_addresses(db: Session) -> list[str]:
-    """Each active user whose role holds requirements.manage, by address, once."""
+    """Each active user whose role holds requirements.manage, by confirmed address, once."""
     users = db.query(User).filter(User.is_active.is_(True)).order_by(User.id).all()
     addresses: dict[str, str] = {}
     for user in users:
-        address = (user.email or "").strip()
+        address = (user.email or "").strip() if user.email_confirmed_at is not None else ""
         if address and can(db, user, "requirements.manage"):
             addresses.setdefault(address.casefold(), address)
     return list(addresses.values())
@@ -350,13 +360,14 @@ def _email_managers(db: Session, misses: list[FlightRequirementResult], reqs: di
 
 def _email_missed_pilot(db: Session, row: FlightRequirementResult, req: FlightRequirement, pilot: Pilot | None,
                         org_name: str) -> bool:
-    if pilot is None or not (pilot.email or "").strip():
+    address = pilot_address(db, pilot) if pilot is not None else None
+    if address is None:
         return False
     period = (row.period_start, row.period_end)
     body = (_paragraph(f"The period {_period_text(period)} has closed and this requirement was not met.")
             + _requirement_html(req, period))
     html = _page(org_name, "Flight Requirement Missed", _greeting(pilot), body)
-    return email_digest.send_email(pilot.email, _one_line(f"Flight requirement missed: {req.name}"), html, db)
+    return email_digest.send_email(address, _one_line(f"Flight requirement missed: {req.name}"), html, db)
 
 
 def notify_missed(db: Session, results: list[FlightRequirementResult]) -> int:
@@ -393,13 +404,14 @@ def _lapse_key(row: FlightRequirementLapse) -> NoticeKey:
 
 def _email_lapsed_pilot(db: Session, row: FlightRequirementLapse, req: FlightRequirement, pilot: Pilot | None,
                         org_name: str) -> bool:
-    if pilot is None or not (pilot.email or "").strip():
+    address = pilot_address(db, pilot) if pilot is not None else None
+    if address is None:
         return False
     body = (_paragraph(f"As of {_day(row.lapsed_on)} you no longer meet this requirement. "
                        "Fly the target within the window to be current again.")
             + _requirement_html(req, None))
     html = _page(org_name, "Flight Requirement Lapsed", _greeting(pilot), body)
-    return email_digest.send_email(pilot.email, _one_line(f"Flight requirement lapsed: {req.name}"), html, db)
+    return email_digest.send_email(address, _one_line(f"Flight requirement lapsed: {req.name}"), html, db)
 
 
 def notify_lapsed(db: Session, lapses: list[FlightRequirementLapse]) -> int:

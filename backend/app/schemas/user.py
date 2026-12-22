@@ -108,6 +108,13 @@ class UserOut(BaseModel):
     theme: str
     pilot_id: Optional[int] = None
     email: Optional[str] = None
+    # Set once a link or sign-in code sent to the address was used.
+    email_confirmed_at: Optional[datetime] = None
+    # A new address waiting for its confirmation link (filled in where it matters).
+    pending_email: Optional[str] = None
+    last_sign_in_at: Optional[datetime] = None
+    # Set while the account is locked for not being used; a password reset clears it.
+    locked_at: Optional[datetime] = None
     created_at: datetime
     dashboard_layout: Optional[dict] = None
     analytics_layout: Optional[dict] = None
@@ -134,4 +141,31 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    user: UserOut
+    """"signed_in" with the user, or "code_sent" when the emailed code is next."""
+    status: Literal["signed_in", "code_sent"] = "signed_in"
+    user: Optional[UserOut] = None
+
+
+class CodeRequest(BaseModel):
+    code: str = Field(max_length=20)
+    trust_device: bool = False
+
+
+class ForgotPasswordRequest(BaseModel):
+    """A username or an email address."""
+    identifier: str = Field(max_length=320)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(max_length=200)
+    new_password: str = Field(min_length=8, max_length=255)
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class EmailChangeRequest(BaseModel):
+    email: str = Field(max_length=255)
+
+    _validate_email = field_validator("email")(_validate_optional_email)

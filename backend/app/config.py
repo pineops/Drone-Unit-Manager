@@ -96,6 +96,16 @@ class Settings(BaseSettings):
     def session_cookie_name(self) -> str:
         return "__Host-dum_session" if self.secure_cookies else "dum_session"
 
+    @property
+    def sign_in_cookie_name(self) -> str:
+        """The cookie that ties an emailed code to the browser that entered the password."""
+        return "__Host-dum_signin" if self.secure_cookies else "dum_signin"
+
+    @property
+    def trust_cookie_name(self) -> str:
+        """The cookie of a trusted device, which skips the emailed code."""
+        return "__Host-dum_trust" if self.secure_cookies else "dum_trust"
+
     def model_post_init(self, __context):
         """Derive default paths from DATA_DIR and ensure all directories exist."""
         if not self.DATABASE_URL:

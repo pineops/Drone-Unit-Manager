@@ -16,6 +16,7 @@ from app.deps import CurrentUser, DBSession
 from app.models.notification_preference import NotificationPreference
 from app.models.notification_log import NotificationLog
 from app.responses import responses
+from app.services import auth_mail, email_change
 from app.services.audit import log_action
 from app.services.email_digest import OPT_IN_CATEGORIES
 from app.services.permissions import can
@@ -137,6 +138,7 @@ def get_preferences(
         "send_day": pref.send_day,
         "categories": cats,
         "email_override": pref.email_override,
+        "email_override_confirmed": pref.email_override_confirmed_at is not None,
     }
 
 
@@ -170,20 +172,32 @@ def update_preferences(
         pref.send_day = data.send_day
     if "categories" in sent:
         pref.categories = json.dumps(DEFAULT_CATEGORIES if data.categories is None else data.categories)
+    confirm_token = None
     if "email_override" in sent:
         override = (data.email_override or "").strip()
         if not override:
             pref.email_override = None
+            pref.email_override_confirmed_at = None
         elif not can(db, user, "digest.redirect"):
             raise HTTPException(403, "You do not have permission to send the digest to another address")
         elif _CONTROL_CHARS_RE.search(override) or not EMAIL_RE.match(override):
             raise HTTPException(400, "email_override must be a valid email address")
-        else:
+        elif override != pref.email_override:
+            # A new address is used only once its link is opened, so a typo or
+            # someone else's address never receives the digest.
             pref.email_override = override
+            pref.email_override_confirmed_at = None
+            confirm_token = email_change.start(db, user, override, email_change.DIGEST)
         # Where a user's digest goes is worth a trail: it can point off-site.
         log_action(db, user.id, user.display_name, "update", "notification_preference",
                    entity_id=pref.id, details=f"email_override={pref.email_override or '(cleared)'}")
     db.commit()
+    if confirm_token is not None:
+        if not auth_mail.send_confirm_link(db, pref.email_override, confirm_token, digest=True):
+            return {"ok": True, "message": "Preferences saved, but the confirmation link for the digest address "
+                                           "could not be emailed. Clear the address and save it again to retry."}
+        return {"ok": True, "message": "Preferences saved. Open the link sent to the digest address to start "
+                                       "using it."}
     return {"ok": True, "message": "Notification preferences updated"}
 
 
@@ -212,7 +226,7 @@ def send_test_digest(
     pref = _get_or_create_pref(db, user.id)
     to_email = digest_address(db, user, pref)
     if not to_email:
-        raise HTTPException(400, "No email address found. Add an email to your linked pilot profile or user account.")
+        raise HTTPException(400, "No confirmed email address. Add an email to your account and open the link sent to it.")
 
     digest = build_digest(db, user)
     if not digest:

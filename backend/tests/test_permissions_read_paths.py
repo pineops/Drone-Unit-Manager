@@ -493,9 +493,12 @@ def sent(monkeypatch):
 
 
 def _with_account_and_override(db, user, account=ACCOUNT_ADDRESS):
+    # Both addresses confirmed: the digest goes only to a confirmed address.
     user.email = account
+    user.email_confirmed_at = datetime.now(timezone.utc)
     db.commit()
-    pref = _add(db, NotificationPreference(user_id=user.id, email_override=OVERRIDE_ADDRESS))
+    pref = _add(db, NotificationPreference(user_id=user.id, email_override=OVERRIDE_ADDRESS,
+                                           email_override_confirmed_at=datetime.now(timezone.utc)))
     _seed_digest_data(db, user)
     return pref
 

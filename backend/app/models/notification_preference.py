@@ -26,5 +26,8 @@ class NotificationPreference(Base):
     send_day: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 0=Mon..6=Sun (weekly only)
     categories: Mapped[str] = mapped_column(Text, default='["pending_approvals","needs_review","expiring_certs","expiring_registrations","overdue_maintenance","assigned_missions","overdue_checkouts","recent_incidents"]')
     email_override: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # Override user's default email
+    # Set when the override address opened its confirmation link. An unconfirmed
+    # override is not used.
+    email_override_confirmed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), onupdate=func.now())

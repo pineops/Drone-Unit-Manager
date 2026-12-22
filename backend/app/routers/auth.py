@@ -1,14 +1,14 @@
 """Authentication, authorization, and user management endpoints.
 
-Provides cookie sessions, role-based access control, rate-limited login,
-password policy enforcement, and full CRUD for user accounts.
+Provides cookie sessions, role-based access control, sign-in with an emailed
+code and its limits, password policy enforcement, and full CRUD for user
+accounts.
 """
 
 import logging
-from collections import defaultdict
+from datetime import datetime
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
-from time import time
 from typing import Annotated
 
 import bcrypt
@@ -20,12 +20,19 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.constants import USER_NOT_FOUND
 from app.services import api_tokens as api_tokens_service
+from app.services import auth_mail, email_change, email_codes, ip_blocks, rate_limits, trusted_devices
+from app.services import password_reset as password_reset_service
+from app.services import sign_in_policy as policy
 from app.services import permissions as permissions_service
 from app.services import sessions as sessions_service
 from app.services.audit_capture import set_actor
 from app.database import get_db
+from app.models.sign_in import EmailChange
 from app.models.user import User
-from app.schemas.user import LoginRequest, LoginResponse, UserOut, UserCreate, UserUpdate, ProfileUpdate, ChangePasswordRequest, AdminResetPasswordRequest, SetupRequest
+from app.schemas.user import (
+    AdminResetPasswordRequest, ChangePasswordRequest, CodeRequest, EmailChangeRequest, LoginRequest, LoginResponse,
+    ProfileUpdate, SetupRequest, TokenRequest, UserCreate, UserOut, UserUpdate,
+)
 from app.responses import responses
 
 logger = logging.getLogger(__name__)
@@ -67,19 +74,33 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
-def start_session(db: Session, response: Response, request: Request, user: User) -> None:
+def start_session(db: Session, response: Response, request: Request, user: User,
+                  trusted_until: datetime | None = None) -> None:
     """Sign ``user`` in on this browser: add a session and set its cookie. The
     caller commits. The cookie is HttpOnly, so page scripts never see it, and
-    lasts as long as the browser unless the device is trusted. A session the
-    browser's old cookie named ends, since the new cookie replaces it."""
+    lasts as long as the browser unless the device is trusted; then it lasts
+    as long as the trust. A session the browser's old cookie named ends, since
+    the new cookie replaces it."""
     old = sessions_service.find_session(db, request.cookies.get(settings.session_cookie_name))
     if old is not None:
         db.delete(old)
-    raw = sessions_service.create_session(db, user.id, request.headers.get("user-agent"))
+    raw = sessions_service.create_session(db, user.id, request.headers.get("user-agent"), trusted_until)
+    max_age = None
+    if trusted_until is not None:
+        max_age = max(0, int((policy._aware(trusted_until) - policy.now_utc()).total_seconds()))
     response.set_cookie(
         settings.session_cookie_name, raw, path="/", secure=settings.secure_cookies,
-        httponly=True, samesite="lax",
+        httponly=True, samesite="lax", max_age=max_age,
     )
+
+
+def _set_cookie(response: Response, name: str, value: str, max_age: int) -> None:
+    response.set_cookie(name, value, path="/", secure=settings.secure_cookies, httponly=True,
+                        samesite="lax", max_age=max_age)
+
+
+def _drop_cookie(response: Response, name: str) -> None:
+    response.delete_cookie(name, path="/", secure=settings.secure_cookies, httponly=True, samesite="lax")
 
 
 def check_sign_in_origin(request: Request) -> None:
@@ -186,6 +207,7 @@ def _own_user_out(db: Session, user: User) -> UserOut:
     """The signed-in user's profile, with their resolved permissions."""
     user_out = UserOut.model_validate(user)
     user_out.permissions = permissions_service.resolved_for(db, user.role)
+    user_out.pending_email = email_change.pending_email(db, user.id)
     return user_out
 
 
@@ -193,24 +215,6 @@ def _own_user_out(db: Session, user: User) -> UserOut:
 # path so a failed login costs one bcrypt verify whether or not the user exists
 # (mitigates username enumeration via response timing). Not a real credential.
 _DUMMY_HASH = "$2b$12$tYed0VZP9TYZnGi8GM9ciui5Mm6TZ61SIzb5EKZewqo5gVGMFz/0"
-
-# In-memory rate limiter for login attempts (per IP, sliding window)
-_login_attempts = defaultdict(list)  # ip -> [timestamps]
-_RATE_LIMIT = 5  # max attempts per window
-_RATE_WINDOW = 60  # window size in seconds
-_last_sweep = 0.0  # last time expired buckets were swept (monotonic-ish wall clock)
-
-# Per-account lockout, in two tiers. Failures are counted per username and
-# client address, so someone who only knows a username cannot lock the real
-# user out from the user's own address. A higher count across all addresses
-# still caps a distributed guesser who tries one password per address.
-_failed_by_user_ip = defaultdict(list)  # (lowercased username, client ip) -> [failure timestamps]
-_failed_by_account = defaultdict(list)  # lowercased username -> [failure timestamps]
-_USER_FAIL_LIMIT = 10  # failures from one address before that address is locked out of the account
-_ACCOUNT_FAIL_LIMIT = 50  # failures from all addresses before the account locks everywhere
-_USER_FAIL_WINDOW = 900  # 15 minutes, both the counting window and the lock
-_USER_FAIL_MAX_KEYS = 5000  # prune expired entries past this many keys
-
 
 _warned_untrusted_proxy = False
 
@@ -305,59 +309,6 @@ def _warn_untrusted_forwarding(request, peer: str) -> None:
             "proxy's address to use the real client address.", peer)
 
 
-def _check_rate_limit(request):
-    """Enforce per-IP login rate limiting using a sliding time window.
-
-    Args:
-        request: The incoming FastAPI Request (used to extract client IP).
-
-    Raises:
-        HTTPException: 429 if the IP has exceeded the allowed attempts.
-    """
-    global _last_sweep
-    ip = _client_ip(request)
-    now = time()
-    # Sweep fully-expired buckets at most once per window to bound dict growth.
-    if now - _last_sweep > _RATE_WINDOW:
-        for k in [k for k, ts in _login_attempts.items()
-                  if not any(now - t < _RATE_WINDOW for t in ts)]:
-            del _login_attempts[k]
-        _last_sweep = now
-    # Prune expired timestamps outside the current window
-    _login_attempts[ip] = [t for t in _login_attempts[ip] if now - t < _RATE_WINDOW]
-    if len(_login_attempts[ip]) >= _RATE_LIMIT:
-        raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
-    _login_attempts[ip].append(now)
-
-
-def _recent_failures(bucket: dict, key, now: float) -> list:
-    """Failure timestamps for ``key`` in ``bucket`` still inside the lockout window."""
-    return [t for t in bucket.get(key, []) if now - t < _USER_FAIL_WINDOW]
-
-
-def _check_account_lock(username: str, ip: str) -> None:
-    """Refuse the attempt, before any password check, while this address is
-    locked out of the account, or the account is locked everywhere.
-
-    Raises:
-        HTTPException: 429 while the account is locked.
-    """
-    name, now = username.strip().lower(), time()
-    if (len(_recent_failures(_failed_by_user_ip, (name, ip), now)) >= _USER_FAIL_LIMIT
-            or len(_recent_failures(_failed_by_account, name, now)) >= _ACCOUNT_FAIL_LIMIT):
-        raise HTTPException(status_code=429, detail="Too many failed attempts for this account. Try again later.")
-
-
-def _record_failure(username: str, ip: str) -> None:
-    """Count a failed login against ``username`` from ``ip`` and against the account."""
-    name, now = username.strip().lower(), time()
-    for bucket, key in ((_failed_by_user_ip, (name, ip)), (_failed_by_account, name)):
-        if len(bucket) > _USER_FAIL_MAX_KEYS:
-            for old in [k for k in bucket if not _recent_failures(bucket, k, now)]:
-                del bucket[old]
-        bucket[key] = _recent_failures(bucket, key, now) + [now]
-
-
 def _validate_password(password: str):
     """Enforce password complexity requirements (min 12 chars, uppercase, digit).
 
@@ -425,6 +376,9 @@ def _reclaim_admin(db, username: str, password: str) -> User:
             "Enter the username of an administrator account from the restored backup.",
         )
     admin.password_hash = hash_password(password)
+    admin.password_set_at = policy.now_utc()
+    admin.locked_at = None
+    admin.lock_reason = None
     admin.is_active = True
     return admin
 
@@ -514,6 +468,8 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
         display_name=display_name or username,
         role="admin",
         email=email or None,
+        password_set_at=policy.now_utc(),
+        last_sign_in_at=policy.now_utc(),
     )
     db.add(admin)
     db.flush()
@@ -570,26 +526,89 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     }
 
 
-@router.post("/login", response_model=LoginResponse, responses=responses(400, 401, 403))
+INVALID_CREDENTIALS = "Invalid credentials"
+ACCOUNT_LOCKED = ("This account is locked because it was not used for a long time. "
+                  "Reset your password to unlock it.")
+NO_EMAIL = ("A sign-in code is needed, but this account has no email address. "
+            "Ask an administrator to add one.")
+CODE_NOT_SENT = ("The sign-in code could not be emailed. Try again in a few minutes, "
+                 "or tell an administrator that email is not working.")
+SIGN_IN_EXPIRED = "This sign-in has expired. Sign in again to get a new code."
+
+
+def _refuse(wait, message: str):
+    raise HTTPException(status_code=429, detail=f"{message} Try again in {policy.wait_text(wait)}.")
+
+
+def _refuse_locked(db: Session, user: User, client_ip: str) -> None:
+    """403 for an account under the dormant lock, after a right password or code."""
+    from app.services.audit import log_action
+    set_actor(db, user)
+    log_action(db, user.id, user.display_name, "login_blocked", "auth",
+               ip_address=client_ip, details="Sign-in to an account locked for not being used")
+    db.commit()
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_LOCKED)
+
+
+def complete_sign_in(db: Session, request: Request, response: Response, user: User,
+                     trusted_until: datetime | None = None, details: str = "Successful login") -> LoginResponse:
+    """Start the session once every step is done, record the sign-in, and clear
+    the account's failed-password counts."""
+    from app.services.audit import log_action
+    client_ip = _client_ip(request)
+    set_actor(db, user)
+    start_session(db, response, request, user, trusted_until)
+    user.last_sign_in_at = policy.now_utc()
+    log_action(db, user.id, user.display_name, "login", "auth", ip_address=client_ip, details=details)
+    db.commit()
+    # After the commit: these take the write lock on their own connection.
+    policy.clear_password_counts(user.username, policy.password_ip_key(user.username, client_ip))
+    return LoginResponse(status="signed_in", user=_own_user_out(db, user))
+
+
+def send_sign_in_code(db: Session, request: Request, response: Response, user: User) -> LoginResponse:
+    """Email a new code to the account's address and tie it to this browser."""
+    from app.services.audit import log_action
+    if not (user.email or "").strip():
+        set_actor(db, user)
+        log_action(db, user.id, user.display_name, "login_blocked", "auth", ip_address=_client_ip(request),
+                   details="Sign-in needs a code, but the account has no email address")
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_EMAIL)
+    sent = policy.take_attempt("code_send", str(user.id))
+    if not sent.ok:
+        _refuse(sent.retry_after, "Too many sign-in codes were sent to this account.")
+    challenge, code = email_codes.issue(db, user)
+    db.commit()
+    if not auth_mail.send_code(db, user.email, code):
+        raise HTTPException(status_code=503, detail=CODE_NOT_SENT)
+    _set_cookie(response, settings.sign_in_cookie_name, challenge, int(email_codes.CODE_TTL.total_seconds()))
+    return LoginResponse(status="code_sent")
+
+
+@router.post("/login", response_model=LoginResponse, responses=responses(400, 401, 403, 429, 503),
+             dependencies=[Depends(rate_limits.ceiling("sign-in"))])
 def login(req: LoginRequest, request: Request, response: Response, db: DBSession):
-    """Authenticate a user with username and password.
+    """Check a username and password, then sign in or email a code.
 
-    Applies rate limiting, logs success/failure to the audit trail, and on
-    success starts a session and sets its cookie.
+    Answers "signed_in" (the session cookie is set) or "code_sent" (the code
+    went to the account's address and the next step is /login/code). Who needs
+    a code: admins and supervisors always, pilots and viewers by their
+    Settings switch, and any account with many failed passwords. A trusted
+    device skips the code, except for an account under that last rule.
 
-    Args:
-        req: Login credentials (username, password).
-        request: FastAPI request (for rate-limit IP extraction).
-        response: Carries the session cookie.
-        db: Database session.
-
-    Returns:
-        LoginResponse with the user profile.
+    Limits, all kept in the database: an address blocked after many failed
+    passwords is refused; five password checks for one username from one
+    address in 15 minutes, then 429; a wrong password counts against the
+    account and the address. An account not used within the set number of
+    days is locked here.
     """
     check_sign_in_origin(request)
-    _check_rate_limit(request)
     client_ip = _client_ip(request)
-    _check_account_lock(req.username, client_ip)
+    ip_blocks.refuse_if_blocked(db, client_ip)
+    attempt = policy.take_attempt("password_ip", policy.password_ip_key(req.username, client_ip))
+    if not attempt.ok:
+        _refuse(attempt.retry_after, "Too many sign-in attempts for this account from this network.")
     from app.services.audit import log_action
     user = db.query(User).filter(User.username == req.username).first()
     if not user or not verify_password(req.password, user.password_hash):
@@ -597,12 +616,13 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
         # both branches cost one bcrypt op (mitigates username enumeration).
         if not user:
             verify_password(req.password, _DUMMY_HASH)
-        _record_failure(req.username, client_ip)
+        policy.count_password_failure(req.username)
+        ip_blocks.count_ip_failure(client_ip)
         log_action(db, None, req.username, "login_failed", "auth",
                    ip_address=client_ip,
                    details=f"Failed login attempt for '{req.username}'")
         db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
     if not user.is_active:
         # Same answer as a wrong password: a distinct message would confirm the
         # password was right. The attempt is still recorded for the audit trail.
@@ -610,14 +630,68 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
         log_action(db, user.id, user.display_name, "login_blocked", "auth",
                    ip_address=client_ip, details="Login attempt to a disabled account")
         db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    _failed_by_user_ip.pop((req.username.strip().lower(), client_ip), None)
-    set_actor(db, user)
-    start_session(db, response, request, user)
-    log_action(db, user.id, user.display_name, "login", "auth",
-               ip_address=client_ip, details="Successful login")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+    if policy.check_dormant(db, user):
+        _refuse_locked(db, user, client_ip)
+    trust = trusted_devices.find(db, request.cookies.get(settings.trust_cookie_name), user.id)
+    under_attack = policy.limit_reached("password", policy.username_key(user.username))
+    if under_attack or (trust is None and policy.role_needs_code(db, user.role)):
+        return send_sign_in_code(db, request, response, user)
+    return complete_sign_in(db, request, response, user, trust.expires_at if trust else None)
+
+
+@router.post("/login/code", response_model=LoginResponse, responses=responses(400, 401, 403, 429),
+             dependencies=[Depends(rate_limits.ceiling("code"))])
+def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSession):
+    """Finish a sign-in with the emailed code, in the browser that entered the
+    password. Ticking "Trust this device" skips the code here for the days
+    set in Settings. Ten code checks per account in 15 minutes, five per code."""
+    check_sign_in_origin(request)
+    challenge = request.cookies.get(settings.sign_in_cookie_name)
+    row = email_codes.find(db, challenge)
+    if row is None:
+        raise HTTPException(status_code=400, detail=SIGN_IN_EXPIRED)
+    user = db.get(User, row.user_id)
+    attempt = policy.take_attempt("code_verify", str(user.id))
+    if not attempt.ok:
+        _refuse(attempt.retry_after, "Too many code attempts for this account.")
+    result = email_codes.check(db, row, challenge, req.code)
+    if result == email_codes.USED_UP:
+        raise HTTPException(status_code=400, detail="Too many wrong codes. Sign in again to get a new code.")
+    if result == email_codes.WRONG:
+        raise HTTPException(status_code=400, detail="That code is not right. Check the newest email and try again.")
+    code_email = row.email
+    email_codes.end_codes(db, user.id)
     db.commit()
-    return LoginResponse(user=_own_user_out(db, user))
+    client_ip = _client_ip(request)
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+    if policy.check_dormant(db, user):
+        _refuse_locked(db, user, client_ip)
+    if user.email_confirmed_at is None and code_email and code_email == user.email:
+        # The code reached the address, which proves it.
+        user.email_confirmed_at = policy.now_utc()
+    trusted_until = None
+    days = policy.trusted_device_days(db)
+    if req.trust_device and days > 0:
+        raw, trusted_until = trusted_devices.trust(db, user.id, days)
+        _set_cookie(response, settings.trust_cookie_name, raw, days * 86400)
+    _drop_cookie(response, settings.sign_in_cookie_name)
+    return complete_sign_in(db, request, response, user, trusted_until, "Successful login with an emailed code")
+
+
+@router.post("/login/resend", response_model=LoginResponse, responses=responses(400, 429, 503),
+             dependencies=[Depends(rate_limits.ceiling("code"))])
+def resend_code(request: Request, response: Response, db: DBSession):
+    """Email a new code for the sign-in waiting in this browser; the old one stops working."""
+    check_sign_in_origin(request)
+    row = email_codes.find(db, request.cookies.get(settings.sign_in_cookie_name))
+    if row is None:
+        raise HTTPException(status_code=400, detail=SIGN_IN_EXPIRED)
+    user = db.get(User, row.user_id)
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail=SIGN_IN_EXPIRED)
+    return send_sign_in_code(db, request, response, user)
 
 
 @router.post("/logout")
@@ -641,29 +715,50 @@ def logout(request: Request, response: Response, db: DBSession):
     return {"ok": True}
 
 
+EMAIL_REQUIRED = "An email address is required: sign-in codes and reset links go to it."
+EMAIL_TAKEN = "Another account already uses this email address."
+LINK_NOT_SENT = "The confirmation link could not be emailed. Check the address, or try again later."
+
+
+def start_email_change(db: Session, user: User, new_email: str, actor: User | None = None) -> None:
+    """Send a confirmation link to the new address and a notice to the old one.
+    The address changes only when the link is opened. Commits."""
+    from app.services.audit import log_action
+    actor = actor or user
+    if email_change.address_taken(db, new_email, user.id):
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN)
+    token = email_change.start(db, user, new_email)
+    log_action(db, actor.id, actor.display_name, "request_email_change", "user", user.id, user.username,
+               details="Confirmation link sent to the new address")
+    db.commit()
+    if not auth_mail.send_confirm_link(db, new_email, token):
+        raise HTTPException(status_code=503, detail=LINK_NOT_SENT)
+    old = (user.email or "").strip()
+    if old and old.lower() != new_email.lower():
+        auth_mail.send_change_notice(db, old, new_email)
+
+
 @router.get("/me", response_model=UserOut)
 def get_me(user: Annotated[User, Depends(get_current_user)], db: DBSession):
     """Return the currently authenticated user's profile and resolved permissions."""
     return _own_user_out(db, user)
 
 
-@router.patch("/me", response_model=UserOut, responses=responses(403))
-def update_me(data: ProfileUpdate, request: Request, user: Annotated[User, Depends(get_current_user)],
-              db: DBSession):
+@router.patch("/me", response_model=UserOut, responses=responses(400, 403, 409, 503))
+def update_me(data: ProfileUpdate, user: Annotated[User, Depends(get_current_user)], db: DBSession):
     """Update the current user's own profile (theme, email). Only an admin may
     change a display name; sending the current one back is accepted. A new
-    email address ends the account's other sessions."""
+    email address is not applied here: a link goes to it, and it takes effect
+    when the link is opened (``pending_email`` shows it meanwhile)."""
     from app.services.audit import compute_changes, log_action
     if data.display_name is not None and data.display_name != user.display_name and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an administrator can change a display name")
-    updates = {k: v for k, v in (("theme", data.theme), ("display_name", data.display_name),
-                                 ("email", data.email)) if v is not None}
-    # A blank email and no email are the same: saving the profile unchanged must
-    # not end the other sessions or write a change.
-    if "email" in updates and (updates["email"] or None) == (user.email or None):
-        del updates["email"]
+    new_email = (data.email or "").strip() if data.email is not None else None
+    if new_email == "" and user.email:
+        raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
+    updates = {k: v for k, v in (("theme", data.theme), ("display_name", data.display_name)) if v is not None}
     # Theme is a display preference, not worth a trail entry.
-    changes = compute_changes(user, updates, ["display_name", "email"])
+    changes = compute_changes(user, updates, ["display_name"])
     for key, value in updates.items():
         setattr(user, key, value)
     # Layouts are display preferences too; a sent null clears one back to the default.
@@ -671,13 +766,52 @@ def update_me(data: ProfileUpdate, request: Request, user: Annotated[User, Depen
         if field in data.model_fields_set:
             layout = getattr(data, field)
             setattr(user, field, layout.model_dump() if layout else None)
-    if "email" in changes:
-        sessions_service.end_sessions(db, user.id, keep_id=current_session_id(request))
     if changes:
         log_action(db, user.id, user.display_name, "update", "user", user.id, user.display_name, changes=changes)
     db.commit()
+    # A blank email and the current one change nothing.
+    if new_email and new_email != (user.email or ""):
+        start_email_change(db, user, new_email)
     db.refresh(user)
     return _own_user_out(db, user)
+
+
+@router.post("/email-change", response_model=UserOut, responses=responses(400, 409, 503))
+def request_email_change(data: EmailChangeRequest, user: Annotated[User, Depends(get_current_user)],
+                         db: DBSession):
+    """Send a confirmation link for an address: a new one, or the current one
+    while it is not confirmed yet."""
+    new_email = (data.email or "").strip()
+    if not new_email:
+        raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
+    if new_email == (user.email or "") and user.email_confirmed_at is not None:
+        raise HTTPException(status_code=400, detail="This address is already confirmed.")
+    start_email_change(db, user, new_email)
+    db.refresh(user)
+    return _own_user_out(db, user)
+
+
+@router.post("/email-change/confirm", responses=responses(400, 429),
+             dependencies=[Depends(rate_limits.ceiling("link"))])
+def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
+    """Open a confirmation link: the new address takes effect and counts as
+    confirmed. Every other session of the account ends and no device stays
+    trusted. Works signed in or not, since the link may be opened anywhere."""
+    check_sign_in_origin(request)
+    row = email_change.find(db, data.token)
+    if row is None:
+        raise HTTPException(status_code=400, detail="This link has expired or was already used. Ask for a new one.")
+    keep = None
+    current = sessions_service.find_session(db, request.cookies.get(settings.session_cookie_name))
+    if current is not None and current.user_id == row.user_id:
+        keep = current.id
+    purpose = row.purpose
+    user = email_change.confirm(db, row, keep)
+    db.commit()
+    if user is None:
+        raise HTTPException(status_code=400, detail="This link has expired or was already used. Ask for a new one.")
+    what = "digest address" if purpose == email_change.DIGEST else "email address"
+    return {"ok": True, "message": f"Your {what} is confirmed."}
 
 
 @router.post("/users", response_model=UserOut, responses=responses(409))
@@ -711,6 +845,7 @@ def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)]
         role=data.role,
         pilot_id=data.pilot_id,
         email=email,
+        password_set_at=policy.now_utc(),
     )
     db.add(user)
     db.flush()
@@ -722,28 +857,38 @@ def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)]
 
 @router.get("/users", response_model=list[UserOut])
 def list_users(admin: Annotated[User, Depends(require_admin)], db: DBSession):
-    """List all user accounts. Admin only."""
-    return [UserOut.model_validate(u) for u in db.query(User).all()]
+    """List all user accounts, with any address waiting for its link. Admin only."""
+    pending = {row.user_id: row.new_email for row in db.query(EmailChange).filter(
+        EmailChange.purpose == email_change.ACCOUNT, EmailChange.expires_at > policy.now_utc())}
+    return [UserOut.model_validate(u).model_copy(update={"pending_email": pending.get(u.id)})
+            for u in db.query(User).all()]
 
 
-@router.post("/change-password", responses=responses(400))
+@router.post("/change-password", responses=responses(400, 429))
 def change_password(req: ChangePasswordRequest, request: Request, response: Response,
                     user: Annotated[User, Depends(get_current_user)], db: DBSession):
     """Change the current user's own password after verifying the old one.
 
-    Ends every session of the account, this one included, and signs this
-    browser in again on a new session, so a stolen cookie stops working and
-    this device carries on.
+    Ends every session of the account, this one included, forgets every
+    trusted device, and signs this browser in again on a new session, so a
+    stolen cookie stops working and this device carries on. The check counts
+    under the sign-in limits, so a stolen session cannot guess the password.
     """
     from app.services.audit import log_action
+    key = policy.password_ip_key(user.username, _client_ip(request))
+    attempt = policy.take_attempt("password_ip", key)
+    if not attempt.ok:
+        _refuse(attempt.retry_after, "Too many password attempts.")
     if not verify_password(req.current_password, user.password_hash):
+        policy.count_password_failure(user.username)
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     _validate_password(req.new_password)
     user.password_hash = hash_password(req.new_password)
-    sessions_service.end_sessions(db, user.id)
+    password_reset_service.after_password_set(db, user)
     start_session(db, response, request, user)
     log_action(db, user.id, user.display_name, "password_change", "user", user.id, user.display_name)
     db.commit()
+    policy.clear_attempts("password_ip", key)
     return {"ok": True, "message": "Password changed successfully"}
 
 
@@ -795,10 +940,16 @@ def _removes_last_admin(db, target: User, data: UserUpdate) -> bool:
     return others == 0
 
 
-@router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404))
+@router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404, 409, 503))
 def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotated[User, Depends(require_admin)],
                 db: DBSession):
-    """Update a user's profile, role, or active status. Admin only."""
+    """Update a user's profile, role, or active status. Admin only.
+
+    An account whose address is confirmed keeps it until the new one opens its
+    confirmation link (``pending_email`` shows it meanwhile). An address that
+    was never confirmed is replaced at once and confirmed by the next sign-in
+    code sent to it.
+    """
     from app.services.audit import log_action
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
@@ -820,18 +971,35 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     _apply_user_change(target, changes, "role", data.role)
     _apply_user_change(target, changes, "is_active", data.is_active)
     _apply_pilot_link(target, changes, data, db)
-    _apply_user_change(target, changes, "email", data.email)
+    confirmed_change = None
+    if data.email is not None and target.email_confirmed_at is not None:
+        new_email = data.email.strip()
+        if not new_email:
+            raise HTTPException(status_code=400, detail=EMAIL_REQUIRED)
+        if new_email != target.email:
+            confirmed_change = new_email
+    else:
+        _apply_user_change(target, changes, "email", data.email)
     # A role, active or email change must take effect now, not when the user's
     # sessions run out. An admin changing their own email keeps this session.
     if changes.keys() & {"role", "is_active", "email"}:
         keep = current_session_id(request) if target.id == admin.id else None
         sessions_service.end_sessions(db, target.id, keep_id=keep)
+    # Deactivation and a new address also forget trusted devices and end
+    # waiting codes, so the next sign-in needs a code at the current address.
+    if "email" in changes or data.is_active is False:
+        trusted_devices.forget(db, target.id)
+        email_codes.end_codes(db, target.id)
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
                    target.username, changes=changes)
     db.commit()
+    if confirmed_change:
+        start_email_change(db, target, confirmed_change, actor=admin)
     db.refresh(target)
-    return UserOut.model_validate(target)
+    out = UserOut.model_validate(target)
+    out.pending_email = email_change.pending_email(db, target.id)
+    return out
 
 
 @router.post("/users/{user_id}/reset-password", responses=responses(404))
@@ -843,7 +1011,8 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     _validate_password(req.new_password)
     target.password_hash = hash_password(req.new_password)
-    sessions_service.end_sessions(db, target.id)
+    # Every session ends, no device stays trusted, and a dormant lock clears.
+    password_reset_service.after_password_set(db, target)
     log_action(db, admin.id, admin.display_name, "password_reset", "user", target.id,
                target.username, details=f"Password reset by {admin.username} for {target.username}")
     db.commit()
@@ -852,12 +1021,14 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
 
 @router.post("/users/{user_id}/end-sessions", responses=responses(404))
 def admin_end_sessions(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
-    """Sign a user out of every device. Admin only, audited."""
+    """Sign a user out of every device and forget its trusted devices. Admin only, audited."""
     from app.services.audit import log_action
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     ended = sessions_service.end_sessions(db, target.id)
+    # A device that stayed trusted would skip the code at the next sign-in.
+    trusted_devices.forget(db, target.id)
     log_action(db, admin.id, admin.display_name, "sessions_ended", "user", target.id, target.username,
                details=f"Signed out of every device by {admin.username} ({ended} sessions)")
     db.commit()

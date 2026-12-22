@@ -55,6 +55,7 @@ from app.routers import permissions as permissions_router
 from app.routers import import_router
 from app.routers import requirements as requirements_router
 from app.routers import sessions as sessions_router
+from app.routers import sign_in as sign_in_router
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.models.user import User
 from app.models.flight import FlightPurpose
@@ -256,6 +257,7 @@ async def data_folder_not_writable(request: Request, exc: PermissionError):
 # Register routers
 app.include_router(auth.router)
 app.include_router(sessions_router.router)
+app.include_router(sign_in_router.router)
 app.include_router(api_tokens_router.router)
 app.include_router(pilots.router)
 app.include_router(vehicles.router)

@@ -57,6 +57,13 @@ def _sign_in(client, username, password, user_agent=None):
     return raw
 
 
+@pytest.fixture(autouse=True)
+def pilot_code_off(db):
+    """These tests are about the session; the pilot signs in with the password
+    alone (test_sign_in.py covers the emailed code)."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+
 @pytest.fixture
 def bare(client):
     """A client that sends no Origin of its own, as a request from another site
@@ -188,7 +195,7 @@ def test_login_body_carries_no_credential(client, pilot_user):
     resp = client.post("/api/auth/login", json={"username": "pilot", "password": PILOT_PASSWORD})
     raw = response_cookie(resp)
     assert raw and raw not in resp.text
-    assert set(resp.json()) == {"user"}
+    assert set(resp.json()) == {"status", "user"}
 
 
 def test_signing_in_again_ends_the_session_the_old_cookie_named(client, db, pilot_user):
