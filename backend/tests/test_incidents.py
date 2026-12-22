@@ -20,7 +20,7 @@ from datetime import date
 
 from app.models.incident import Incident
 from app.models.vehicle import Vehicle
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from tests.conftest import _seed_user
 
 INCIDENTS_URL = "/api/incidents"
@@ -136,7 +136,7 @@ def test_edit_flipping_flag_to_grounded_grounds_active_vehicle(client, db, pilot
 
 def test_create_requires_pilot_viewer_403(client, db):
     viewer = _seed_user(db, username="viewer", role="viewer", password="ViewerPassw0rd!")
-    headers = {"Authorization": f"Bearer {create_token(viewer.id)}"}
+    headers = session_headers(viewer)
     vehicle = _seed_vehicle(db, status="active")
 
     resp = client.post(INCIDENTS_URL, headers=headers, json=_incident_payload(vehicle.id))
@@ -150,7 +150,7 @@ def test_create_requires_pilot_viewer_403(client, db):
 
 def test_edit_requires_pilot_viewer_403(client, db, pilot_user):
     viewer = _seed_user(db, username="viewer", role="viewer", password="ViewerPassw0rd!")
-    headers = {"Authorization": f"Bearer {create_token(viewer.id)}"}
+    headers = session_headers(viewer)
     incident = Incident(
         date=date(2025, 6, 1), title="I", severity="minor", category="other",
         description="d", reported_by_id=pilot_user.id,

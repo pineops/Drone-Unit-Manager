@@ -20,8 +20,7 @@ from app.models.photo import Photo
 from app.models.pilot import Pilot
 from app.models.user import User
 from app.routers import auth as auth_router
-from app.routers.auth import create_token
-from app.routers.photos import _sign_photo
+from tests.session_auth import session_headers
 from app.services.file_validation import USER_FILE_CSP
 from tests.conftest import _seed_user, ADMIN_PASSWORD, PILOT_PASSWORD
 
@@ -33,7 +32,7 @@ _PNG_1x1 = bytes.fromhex(
 
 
 def _headers(user):
-    return {"Authorization": f"Bearer {create_token(user.id)}"}
+    return session_headers(user)
 
 
 @pytest.fixture
@@ -70,23 +69,21 @@ def test_photo_upload_ignores_client_content_type(client, db, admin_headers, pho
     photo = db.get(Photo, resp.json()["id"])
     assert photo.mime_type == "image/png"
 
-    sig, exp = _sign_photo(photo.id, "view")
-    served = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp}")
+    served = client.get(f"/api/photos/{photo.id}/view", headers=admin_headers)
     assert served.status_code == 200
     assert served.headers["content-type"] == "image/png"
     assert served.headers["content-security-policy"] == USER_FILE_CSP
     assert served.headers["x-content-type-options"] == "nosniff"
 
 
-def test_photo_with_spoofed_stored_type_is_served_as_image(client, db, photo_dir):
+def test_photo_with_spoofed_stored_type_is_served_as_image(client, db, admin_headers, photo_dir):
     """A record saved before the fix with an attacker-chosen type is still
     served by its extension, so it can never be delivered as HTML or script."""
     (photo_dir / "legacy.png").write_bytes(_PNG_1x1)
     photo = Photo(filename="legacy.png", original_filename="legacy.png", mime_type="text/html")
     db.add(photo)
     db.commit()
-    sig, exp = _sign_photo(photo.id, "view")
-    served = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp}")
+    served = client.get(f"/api/photos/{photo.id}/view", headers=admin_headers)
     assert served.headers["content-type"] == "image/png"
 
 

@@ -1,4 +1,5 @@
-"""Photo link/unlink authz and signed-URL HMAC tests.
+
+"""Photo link/unlink authz and file serving tests.
 
 Covers the real behavior of ``app.routers.photos``:
 
@@ -7,11 +8,9 @@ Covers the real behavior of ``app.routers.photos``:
   a junction row (``PhotoFlight`` / ``PhotoIncident``) is created/removed.
 * Linking to a nonexistent flight/incident returns 404 and leaves NO dangling
   junction row.
-* The signed-URL serve path (``/api/photos/{id}/view``) authenticates an
-  unauthenticated request via an HMAC signature over ``"{photo_id}:{action}:{exp}"``
-  keyed by ``settings.SECRET_KEY`` (helper ``_sign_photo`` / verifier
-  ``_verify_photo_sig``). A valid, unexpired sig serves the file (200); a tampered
-  sig or an expired sig is rejected (401).
+* ``/api/photos/{id}/view`` and ``/thumbnail`` serve to the session cookie (an
+  <img> sends it on its own) or an API token holding files.view; without one,
+  or with a signed URL from before sessions, they answer 401.
 """
 
 import os
@@ -23,13 +22,12 @@ import pytest
 
 from app.config import settings
 from app.routers import photos as photos_router
-from app.routers.photos import _sign_photo, SIGNED_URL_TTL_SECONDS
 from app.models.audit_log import AuditLog
 from app.models.photo import Photo, PhotoFlight, PhotoIncident
 from app.models.flight import Flight
 from app.models.incident import Incident
 
-# A 1x1 PNG so FileResponse has a real file to stream for the valid-sig case.
+# A 1x1 PNG so FileResponse has a real file to stream.
 _PNG_1x1 = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
     "890000000a49444154789c6360000002000154a24f8f0000000049454e44ae42"
@@ -172,38 +170,31 @@ def _photo_on_disk(db, upload_dir):
     return photo, abs_path
 
 
-def test_valid_signed_url_serves(client, db, upload_dir):
+def test_session_cookie_serves_the_photo(client, db, upload_dir, admin_headers):
     photo, abs_path = _photo_on_disk(db, upload_dir)
-    sig, exp = _sign_photo(photo.id, "view")
-    resp = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp}")
+    resp = client.get(f"/api/photos/{photo.id}/view", headers=admin_headers)
     assert resp.status_code == 200, resp.text
     assert resp.content == _PNG_1x1
 
 
-def test_tampered_signature_rejected(client, db, upload_dir):
+@pytest.mark.parametrize("action", ["view", "thumbnail"])
+def test_photo_without_a_session_is_refused(client, db, upload_dir, admin_user, action):
     photo, abs_path = _photo_on_disk(db, upload_dir)
-    sig, exp = _sign_photo(photo.id, "view")
-    # Flip the last hex char of the signature.
-    bad = sig[:-1] + ("0" if sig[-1] != "0" else "1")
-    resp = client.get(f"/api/photos/{photo.id}/view?sig={bad}&exp={exp}")
+    resp = client.get(f"/api/photos/{photo.id}/{action}")
     assert resp.status_code == 401, resp.text
 
 
-def test_tampered_exp_rejected(client, db, upload_dir):
-    """Extending exp after signing breaks the signature (exp is part of the payload)."""
+def test_a_signed_url_from_before_sessions_no_longer_serves(client, db, upload_dir, admin_user):
     photo, abs_path = _photo_on_disk(db, upload_dir)
-    sig, exp = _sign_photo(photo.id, "view")
-    resp = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp + 3600}")
+    resp = client.get(f"/api/photos/{photo.id}/view?sig={'ab' * 32}&exp={int(time.time()) + 600}")
     assert resp.status_code == 401, resp.text
 
 
-def test_expired_signed_url_rejected(client, db, upload_dir):
-    """A signature valid for a past exp is rejected because exp is in the past."""
+@pytest.mark.parametrize("action", ["view", "thumbnail"])
+def test_an_ended_session_cannot_fetch_the_photo(client, db, upload_dir, admin_headers, action):
     photo, abs_path = _photo_on_disk(db, upload_dir)
-    # Sign with a negative TTL so exp is already in the past, signed correctly.
-    sig, exp = _sign_photo(photo.id, "view", ttl=-10)
-    assert exp < int(time.time())
-    resp = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp}")
+    assert client.post("/api/auth/logout", headers=admin_headers).status_code == 200
+    resp = client.get(f"/api/photos/{photo.id}/{action}", headers=admin_headers)
     assert resp.status_code == 401, resp.text
 
 
@@ -230,8 +221,7 @@ def _photo_entries(photo_id):
 
 
 def _thumbnail_url(photo_id):
-    sig, exp = _sign_photo(photo_id, "thumbnail")
-    return f"/api/photos/{photo_id}/thumbnail?sig={sig}&exp={exp}"
+    return f"/api/photos/{photo_id}/thumbnail"
 
 
 def _decodable_photo_on_disk(db, upload_dir):
@@ -243,10 +233,10 @@ def _decodable_photo_on_disk(db, upload_dir):
         return photo, f.read()
 
 
-def test_missing_thumbnail_is_built_and_served_with_no_audit_entry(client, db, upload_dir):
+def test_missing_thumbnail_is_built_and_served_with_no_audit_entry(client, db, admin_headers, upload_dir):
     photo, _ = _decodable_photo_on_disk(db, upload_dir)
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"] == "image/jpeg"
@@ -257,24 +247,24 @@ def test_missing_thumbnail_is_built_and_served_with_no_audit_entry(client, db, u
     assert _photo_entries(photo.id) == 0
 
 
-def test_thumbnail_lost_from_disk_is_built_again(client, db, upload_dir):
+def test_thumbnail_lost_from_disk_is_built_again(client, db, admin_headers, upload_dir):
     photo, _ = _decodable_photo_on_disk(db, upload_dir)
     photo.thumbnail_path = os.path.join(upload_dir, "gone.jpg")
     db.commit()
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert resp.content[:3] == b"\xff\xd8\xff"
     assert _view_entries(photo.id) == 0
 
 
-def test_thumbnail_that_cannot_be_built_is_a_placeholder(client, db, upload_dir, caplog):
+def test_thumbnail_that_cannot_be_built_is_a_placeholder(client, db, admin_headers, upload_dir, caplog):
     photo, abs_path = _photo_on_disk(db, upload_dir)
     unreadable = b"\x89PNG\r\n\x1a\n not really an image"
     with open(abs_path, "wb") as f:
         f.write(unreadable)
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert resp.status_code == 200, resp.text
     assert resp.content == photos_router.placeholder_thumbnail()
@@ -328,7 +318,7 @@ def test_sixteen_bit_thumbnail_keeps_its_contrast(upload_dir):
 
 def test_full_view_after_a_thumbnail_records_the_viewer(client, db, upload_dir, admin_user, admin_headers):
     photo, full = _decodable_photo_on_disk(db, upload_dir)
-    client.get(_thumbnail_url(photo.id))
+    client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     resp = client.get(f"/api/photos/{photo.id}/view", headers=admin_headers)
 
@@ -349,11 +339,10 @@ def test_real_thumbnail_writes_no_view_audit(client, db, upload_dir, admin_heade
     assert _view_entries(photo.id) == 0
 
 
-def test_signed_view_entry_names_the_known_viewer(client, db, upload_dir, pilot_user):
+def test_view_entry_names_the_signed_in_viewer(client, db, upload_dir, pilot_user, pilot_headers):
     photo, _ = _photo_on_disk(db, upload_dir)
-    sig, exp = _sign_photo(photo.id, "view", viewer=pilot_user.id)
 
-    resp = client.get(f"/api/photos/{photo.id}/view?sig={sig}&exp={exp}&u={pilot_user.id}")
+    resp = client.get(f"/api/photos/{photo.id}/view", headers=pilot_headers)
 
     assert resp.status_code == 200, resp.text
     entry = db.query(AuditLog).filter_by(action="view", entity_id=photo.id).one()
@@ -394,34 +383,33 @@ def _unreadable_photo_on_disk(db, upload_dir):
 
 def _thumbnail_in_thread(photo_id, results):
     from app import database
-    sig, exp = _sign_photo(photo_id, "thumbnail")
     session = database.SessionLocal()
     try:
-        results.append(photos_router.view_thumbnail(photo_id, session, None, None, sig, exp))
+        results.append(photos_router.view_thumbnail(photo_id, session, None))
     finally:
         session.close()
 
 
-def test_a_failed_thumbnail_is_decoded_once(client, db, upload_dir, monkeypatch):
+def test_a_failed_thumbnail_is_decoded_once(client, db, admin_headers, upload_dir, monkeypatch):
     photo, _ = _unreadable_photo_on_disk(db, upload_dir)
     calls = _counting_render(monkeypatch)
 
-    first = client.get(_thumbnail_url(photo.id))
-    second = client.get(_thumbnail_url(photo.id))
+    first = client.get(_thumbnail_url(photo.id), headers=admin_headers)
+    second = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert len(calls) == 1
     assert first.content == photos_router.placeholder_thumbnail()
     assert second.content == photos_router.placeholder_thumbnail()
 
 
-def test_a_failed_thumbnail_is_tried_again_once_its_file_changes(client, db, upload_dir, monkeypatch):
+def test_a_failed_thumbnail_is_tried_again_once_its_file_changes(client, db, admin_headers, upload_dir, monkeypatch):
     from PIL import Image
     photo, abs_path = _unreadable_photo_on_disk(db, upload_dir)
     calls = _counting_render(monkeypatch)
-    client.get(_thumbnail_url(photo.id))
+    client.get(_thumbnail_url(photo.id), headers=admin_headers)
     Image.new("RGB", (800, 600)).save(abs_path, "PNG")
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert len(calls) == 2
     assert resp.content[:3] == b"\xff\xd8\xff"
@@ -452,17 +440,17 @@ def test_concurrent_requests_for_one_photo_build_it_once(db, upload_dir, monkeyp
     assert [Path(r.path).name for r in results] == ["thumb_test_photos_sig.png"] * 2
 
 
-def test_a_build_that_would_wait_too_long_gets_the_placeholder(client, db, upload_dir, monkeypatch):
+def test_a_build_that_would_wait_too_long_gets_the_placeholder(client, db, admin_headers, upload_dir, monkeypatch):
     photo, _ = _decodable_photo_on_disk(db, upload_dir)
     monkeypatch.setattr(photos_router, "THUMB_BUILD_WAIT_SECONDS", 0.01)
     monkeypatch.setattr(photos_router, "_thumbnail_builds", photos_router.threading.Semaphore(0))
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert resp.content == photos_router.placeholder_thumbnail()
 
 
-def test_a_photo_deleted_during_its_build_keeps_no_thumbnail(client, db, upload_dir, monkeypatch):
+def test_a_photo_deleted_during_its_build_keeps_no_thumbnail(client, db, admin_headers, upload_dir, monkeypatch):
     from datetime import datetime
     from app import database
     photo, _ = _decodable_photo_on_disk(db, upload_dir)
@@ -475,7 +463,7 @@ def test_a_photo_deleted_during_its_build_keeps_no_thumbnail(client, db, upload_
 
     _counting_render(monkeypatch, delete_meanwhile)
 
-    resp = client.get(_thumbnail_url(photo.id))
+    resp = client.get(_thumbnail_url(photo.id), headers=admin_headers)
 
     assert resp.status_code == 404
     assert not os.path.exists(os.path.join(upload_dir, "thumb_test_photos_sig.png"))
@@ -496,10 +484,9 @@ def test_a_thumbnail_whose_save_does_not_commit_is_removed(db, upload_dir, monke
         return path
 
     monkeypatch.setattr(photos_router, "_save_thumbnail", save_then_purge)
-    sig, exp = _sign_photo(photo.id, "thumbnail")
 
     with pytest.raises(StaleDataError):
-        photos_router.view_thumbnail(photo.id, db, None, None, sig, exp)
+        photos_router.view_thumbnail(photo.id, db, None)
 
     assert not os.path.exists(os.path.join(upload_dir, "thumb_test_photos_sig.png"))
 

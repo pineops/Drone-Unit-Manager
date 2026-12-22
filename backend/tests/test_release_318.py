@@ -13,7 +13,7 @@ from PIL import Image
 
 import app.config
 import app.main
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from app.config import settings
 from app.models.certification import CertificationType, PilotCertification
 from app.models.flight import Flight
@@ -53,7 +53,7 @@ def pilot_record(db):
 @pytest.fixture
 def viewer_headers(db):
     viewer = _seed_user(db, username="viewer", role="viewer", password="ViewerPassw0rd!")
-    return {"Authorization": f"Bearer {create_token(viewer.id)}"}
+    return session_headers(viewer)
 
 
 def _upload(client, headers, entity_type, entity_id):

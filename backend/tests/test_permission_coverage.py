@@ -30,7 +30,9 @@ ADMIN_ONLY_ROUTES = frozenset({
 # Any login, with no permission key.
 SIGNED_IN_ROUTES = frozenset({
     # Own account.
-    "POST /api/auth/logout",
+    "GET /api/auth/sessions",
+    "DELETE /api/auth/sessions/{session_id}",
+    "POST /api/auth/sessions/end-others",
     "GET /api/auth/me",
     "PATCH /api/auth/me",
     "POST /api/auth/change-password",
@@ -67,6 +69,9 @@ PUBLIC_ROUTES = frozenset({
     # The login and first-run screens.
     "GET /api/auth/setup-required",
     "POST /api/auth/login",
+    # Ends the session its cookie names, if any; it needs no live one, so the
+    # idle lock can end a session the server has already timed out.
+    "POST /api/auth/logout",
     # The handler requires the install token, and only while no user exists.
     # Pinned by the setup tests in test_auth.
     "POST /api/auth/setup",
@@ -75,11 +80,6 @@ PUBLIC_ROUTES = frozenset({
     "GET /api/settings/logo/view",
     "GET /api/health",
     "GET /{full_path:path}",
-    # _authenticate_image_request: a signed URL, or a login or API token holding files.view.
-    # Pinned by test_photo_serving_needs_a_login_or_signature, the signed URL tests
-    # in test_photos, and test_permissions_files.test_view_off_blocks_serving_by_login_token.
-    "GET /api/photos/{photo_id}/view",
-    "GET /api/photos/{photo_id}/thumbnail",
 })
 
 ALLOWLISTS = {
@@ -354,7 +354,8 @@ EXPECTED_ROUTE_KEYS = {
     "PUT /api/documents/{doc_id}/hold": {FILES_CUSTODY},
     # photos
     "GET /api/photos": {FILES_VIEW},
-    "GET /api/photos/{photo_id}/signed-urls": {FILES_VIEW},
+    "GET /api/photos/{photo_id}/view": {FILES_VIEW},
+    "GET /api/photos/{photo_id}/thumbnail": {FILES_VIEW},
     "POST /api/photos/upload": {FILES_UPLOAD},
     "PATCH /api/photos/{photo_id}": {FILES_EDIT},
     "DELETE /api/photos/{photo_id}": {FILES_EDIT},
@@ -690,7 +691,7 @@ def test_backup_import_is_admin_only(client, pilot_headers, admin_headers):
     assert client.post(url, headers=admin_headers, data=body).status_code == 400
 
 
-def test_photo_serving_needs_a_login_or_signature(client, db):
+def test_photo_serving_needs_a_session_or_api_token(client, db):
     photo = Photo(filename="p.png", original_filename="p.png", mime_type="image/png")
     db.add(photo)
     db.commit()

@@ -35,7 +35,7 @@ from app.models.role_permission import RolePermission
 from app.models.training_log import TrainingLog
 from app.models.user import User
 from app.models.vehicle import Vehicle
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from app.services.permissions import (
     ADMIN,
     ALL,
@@ -158,7 +158,7 @@ def env(client, db, tmp_path, monkeypatch):
         client=client,
         db=db,
         user_ids={role: user.id for role, user in users.items()},
-        headers={role: {"Authorization": f"Bearer {create_token(user.id)}"} for role, user in users.items()},
+        headers={role: session_headers(user) for role, user in users.items()},
         other_user_id=other.id,
     )
 
@@ -305,7 +305,7 @@ BOOL_CASES: dict[str, Builder] = {
                                                      {"name": "T", "items": [{"label": "Props"}]}),
     "calendar.view": lambda env, role: _get(f"{CALENDAR_URL}?start=2026-03-01&end=2026-03-31"),
     "calendar.create": lambda env, role: _post(f"{CALENDAR_URL}/events", {"title": "Event", "start_date": DAY}),
-    "files.view": lambda env, role: _get(f"{PHOTOS_URL}/{_photo(env, None).id}/signed-urls"),
+    "files.view": lambda env, role: _get(PHOTOS_URL),
     "files.custody": lambda env, role: _post(
         f"{DOCUMENTS_URL}/{_document(env, deleted_at=datetime(2026, 3, 2)).id}/restore"),
     "folders.manage": lambda env, role: _post("/api/folders", {"name": env.unique("Folder")}),

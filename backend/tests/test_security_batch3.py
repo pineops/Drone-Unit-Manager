@@ -16,15 +16,15 @@ from app.integrations.skydio import SkydioProvider
 from app.models.audit_log import AuditLog
 from app.models.setting import Setting
 from app.models.user import User
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from app.services import email_digest
 from tests.conftest import _seed_user
 
 SUPERVISOR_PASSWORD = "SupervisorPassw0rd!"
 
 
-def _bearer(user):
-    return {"Authorization": f"Bearer {create_token(user.id, user.token_version)}"}
+def _signed_in(user):
+    return session_headers(user)
 
 
 def _audit(db, entity_type, action=None):
@@ -86,7 +86,7 @@ def test_backup_import_refuses_an_anonymous_caller_before_parsing_the_body(clien
 
 
 def test_backup_import_without_a_file_is_a_400_for_an_admin(client, admin_user):
-    resp = client.post("/api/backup/import", headers=_bearer(admin_user), data={"not_file": "x"})
+    resp = client.post("/api/backup/import", headers=_signed_in(admin_user), data={"not_file": "x"})
     assert resp.status_code == 400
 
 
@@ -168,7 +168,7 @@ def test_smtp_verifies_the_certificate_and_times_out(db, monkeypatch, port, attr
 # 4. Changes leave a trail ------------------------------------------------------
 
 def test_bulk_settings_audit_names_keys_but_never_values(client, db, admin_user):
-    resp = client.put("/api/settings/bulk", headers=_bearer(admin_user), json=[
+    resp = client.put("/api/settings/bulk", headers=_signed_in(admin_user), json=[
         {"key": "smtp_password", "value": "hunter2-secret"},
         {"key": "org_name", "value": "Test Unit"},
     ])
@@ -181,21 +181,21 @@ def test_bulk_settings_audit_names_keys_but_never_values(client, db, admin_user)
 
 
 def test_logo_upload_is_audited(client, db, admin_user, upload_dir):
-    resp = client.post("/api/settings/logo", headers=_bearer(admin_user),
+    resp = client.post("/api/settings/logo", headers=_signed_in(admin_user),
                        files={"file": ("logo.png", _png_bytes(), "image/png")})
     assert resp.status_code == 200
     assert _audit(db, "setting", "update")
 
 
 def test_document_upload_and_edit_are_audited(client, db, pilot_user, upload_dir):
-    resp = client.post("/api/documents/upload", headers=_bearer(pilot_user),
+    resp = client.post("/api/documents/upload", headers=_signed_in(pilot_user),
                        data={"entity_type": "general", "document_type": "other", "title": "Warrant"},
                        files={"file": ("w.pdf", b"%PDF-1.4 x", "application/pdf")})
     assert resp.status_code == 200
     doc_id = resp.json()["id"]
     assert [e.entity_id for e in _audit(db, "document", "upload")] == [doc_id]
 
-    client.patch(f"/api/documents/{doc_id}", headers=_bearer(pilot_user), json={"title": "Warrant v2"})
+    client.patch(f"/api/documents/{doc_id}", headers=_signed_in(pilot_user), json={"title": "Warrant v2"})
     change = _audit(db, "document", "update")[0].changes
     assert change["title"] == {"old": "Warrant", "new": "Warrant v2"}
 
@@ -203,45 +203,45 @@ def test_document_upload_and_edit_are_audited(client, db, pilot_user, upload_dir
 def test_photo_upload_edit_and_links_are_audited(client, db, pilot_user, supervisor_user, upload_dir):
     from datetime import date
     from app.models.flight import Flight
-    resp = client.post("/api/photos/upload", headers=_bearer(pilot_user),
+    resp = client.post("/api/photos/upload", headers=_signed_in(pilot_user),
                        files={"file": ("scene.png", _png_bytes(), "image/png")})
     assert resp.status_code == 200
     photo_id = resp.json()["id"]
     assert _audit(db, "photo", "upload")
 
-    client.patch(f"/api/photos/{photo_id}", headers=_bearer(pilot_user), data={"title": "Scene A"})
+    client.patch(f"/api/photos/{photo_id}", headers=_signed_in(pilot_user), data={"title": "Scene A"})
     assert _audit(db, "photo", "update")[0].changes["title"]["new"] == "Scene A"
 
     flight = Flight(date=date(2026, 9, 1))
     db.add(flight)
     db.commit()
-    client.post(f"/api/photos/{photo_id}/flight/{flight.id}", headers=_bearer(supervisor_user))
-    client.delete(f"/api/photos/{photo_id}/flight/{flight.id}", headers=_bearer(supervisor_user))
+    client.post(f"/api/photos/{photo_id}/flight/{flight.id}", headers=_signed_in(supervisor_user))
+    client.delete(f"/api/photos/{photo_id}/flight/{flight.id}", headers=_signed_in(supervisor_user))
     assert [e.action for e in _audit(db, "photo") if e.action in ("link", "unlink")] == ["link", "unlink"]
 
 
 def test_folder_changes_are_audited(client, db, supervisor_user):
-    folder_id = client.post("/api/folders", headers=_bearer(supervisor_user), json={"name": "Case 12"}).json()["id"]
-    client.patch(f"/api/folders/{folder_id}", headers=_bearer(supervisor_user), json={"name": "Case 12A"})
-    client.delete(f"/api/folders/{folder_id}", headers=_bearer(supervisor_user))
+    folder_id = client.post("/api/folders", headers=_signed_in(supervisor_user), json={"name": "Case 12"}).json()["id"]
+    client.patch(f"/api/folders/{folder_id}", headers=_signed_in(supervisor_user), json={"name": "Case 12A"})
+    client.delete(f"/api/folders/{folder_id}", headers=_signed_in(supervisor_user))
     assert [e.action for e in _audit(db, "folder")] == ["create", "update", "delete"]
 
 
 def test_maintenance_schedule_changes_are_audited(client, db, supervisor_user):
     url = "/api/maintenance/schedules"
-    sid = client.post(url, headers=_bearer(supervisor_user), json={
+    sid = client.post(url, headers=_signed_in(supervisor_user), json={
         "name": "Annual audit", "entity_type": "organization", "entity_id": None, "frequency": "yearly",
     }).json()["id"]
-    client.patch(f"{url}/{sid}", headers=_bearer(supervisor_user), json={"name": "Annual review"})
-    client.post(f"{url}/{sid}/complete", headers=_bearer(supervisor_user))
-    client.delete(f"{url}/{sid}", headers=_bearer(supervisor_user))
+    client.patch(f"{url}/{sid}", headers=_signed_in(supervisor_user), json={"name": "Annual review"})
+    client.post(f"{url}/{sid}/complete", headers=_signed_in(supervisor_user))
+    client.delete(f"{url}/{sid}", headers=_signed_in(supervisor_user))
     assert [e.action for e in _audit(db, "maintenance_schedule")] == ["create", "update", "complete", "delete"]
 
 
 def test_own_profile_edit_is_audited_but_theme_is_not(client, db, admin_user):
-    client.patch("/api/auth/me", headers=_bearer(admin_user), json={"theme": "dark"})
+    client.patch("/api/auth/me", headers=_signed_in(admin_user), json={"theme": "dark"})
     assert not _audit(db, "user", "update")
-    client.patch("/api/auth/me", headers=_bearer(admin_user), json={"display_name": "Pilot One"})
+    client.patch("/api/auth/me", headers=_signed_in(admin_user), json={"display_name": "Pilot One"})
     assert _audit(db, "user", "update")[0].changes["display_name"]["new"] == "Pilot One"
 
 
@@ -259,8 +259,8 @@ def test_initial_setup_is_audited(client, db, tmp_path, monkeypatch):
 # 5. Bulk personal data and outbound mail ---------------------------------------
 
 def test_pilot_roster_export_is_supervisor_only_and_audited(client, db, pilot_user, supervisor_user):
-    assert client.get("/api/export/pilots/csv", headers=_bearer(pilot_user)).status_code == 403
-    assert client.get("/api/export/pilots/csv", headers=_bearer(supervisor_user)).status_code == 200
+    assert client.get("/api/export/pilots/csv", headers=_signed_in(pilot_user)).status_code == 403
+    assert client.get("/api/export/pilots/csv", headers=_signed_in(supervisor_user)).status_code == 200
     assert _audit(db, "pilot", "export")
 
 
@@ -269,14 +269,14 @@ def test_test_digest_sends_are_rate_limited(client, db, pilot_user, monkeypatch)
     db.commit()
     monkeypatch.setattr(email_digest, "build_digest", lambda db, user: {"expiring_certs": [{"id": 1, "x": "y"}]})
     monkeypatch.setattr(email_digest, "send_email", lambda *a, **k: True)
-    codes = [client.post("/api/notifications/send-test", headers=_bearer(pilot_user)).status_code
+    codes = [client.post("/api/notifications/send-test", headers=_signed_in(pilot_user)).status_code
              for _ in range(4)]
     assert codes == [200, 200, 200, 429]
     assert len(_audit(db, "notification", "send_test")) == 3
 
 
 def test_digest_redirect_address_is_audited(client, db, supervisor_user):
-    client.put("/api/notifications/preferences", headers=_bearer(supervisor_user),
+    client.put("/api/notifications/preferences", headers=_signed_in(supervisor_user),
                json={"email_override": "someone@elsewhere.example"})
     entries = _audit(db, "notification_preference", "update")
     assert entries

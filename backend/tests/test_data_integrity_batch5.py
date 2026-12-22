@@ -21,8 +21,8 @@ from app.models.incident import Incident
 from app.models.pilot import Pilot
 from app.models.setting import Setting
 from app.models.vehicle import Vehicle
-from app.routers.auth import create_token
-from app.routers.backup import EXPORT_ORDER
+from tests.session_auth import session_headers
+from app.routers.backup import EXPORT_ORDER, NOT_EXPORTED
 from app.services import sync_manager
 from app.services.sync_lock import sync_guard
 from app.services.sync_manager import SyncManager, SyncResult
@@ -31,8 +31,8 @@ CREDS = ProviderCredentials(api_token="t", token_id="id")
 LAST_SYNC = "2026-01-01T00:00:00+00:00"
 
 
-def _bearer(user):
-    return {"Authorization": f"Bearer {create_token(user.id, user.token_version)}"}
+def _signed_in(user):
+    return session_headers(user)
 
 
 def _http_error(status):
@@ -82,7 +82,14 @@ class FakeProvider:
 # 1. Backups hold every table ------------------------------------------------------
 
 def test_backup_exports_every_table():
-    assert set(Base.metadata.tables) - {name for name, _ in EXPORT_ORDER} == set()
+    assert set(Base.metadata.tables) - {name for name, _ in EXPORT_ORDER} - NOT_EXPORTED == set()
+
+
+def test_sign_ins_are_never_backed_up():
+    """A backup is a file people copy around; a live session in it would let
+    anyone holding the file act as that user."""
+    assert NOT_EXPORTED == {"sessions"}
+    assert "sessions" not in {name for name, _ in EXPORT_ORDER}
 
 
 @pytest.mark.parametrize("table", ["calendar_events", "photo_flights", "photo_incidents"])
@@ -308,7 +315,7 @@ def test_pilot_merge_moves_calendar_and_vehicle_links_and_keeps_the_later_certif
     db.commit()
     newer_id, older_id = newer.id, older.id
 
-    resp = client.post(f"/api/pilots/{keeper.id}/merge", headers=_bearer(admin_user), json={"source_id": duplicate.id})
+    resp = client.post(f"/api/pilots/{keeper.id}/merge", headers=_signed_in(admin_user), json={"source_id": duplicate.id})
     assert resp.status_code == 200
     db.expire_all()
     certs = db.query(PilotCertification).filter(PilotCertification.pilot_id == keeper.id).all()

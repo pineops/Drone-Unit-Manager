@@ -35,6 +35,8 @@ from app.models.flight_requirement import (
     FlightRequirementPurpose, FlightRequirementResult, FlightRequirementTemplate,
 )
 
+from tests.session_auth import cookie_headers, response_cookie
+
 IMPORT_URL = "/api/backup/import"
 
 
@@ -226,7 +228,7 @@ def test_restore_round_trips_logins_api_tokens_and_secrets(
 
     login = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
     assert login.status_code == 200, login.text
-    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {login.json()['token']}"}).status_code == 200
+    assert client.get("/api/auth/me", headers=cookie_headers(response_cookie(login))).status_code == 200
 
     # The restored API token authenticates; the revoked one still does not.
     assert client.get("/api/flights", headers={"Authorization": f"Bearer {raw}"}).status_code == 200

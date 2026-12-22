@@ -221,7 +221,7 @@ def test_every_model_is_captured_or_excluded(session, db, parents, admin_user):
         _exercise_model(session, db, cls, parents, admin_user)
 
 
-@pytest.mark.parametrize("model", ["AuditLog", "NotificationLog", "Alert"])
+@pytest.mark.parametrize("model", ["AuditLog", "NotificationLog", "Alert", "UserSession"])
 def test_excluded_models_are_named(model):
     assert model in EXCLUDED_MODELS
 

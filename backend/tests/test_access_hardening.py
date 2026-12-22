@@ -48,8 +48,8 @@ def upload_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def supervisor_headers(supervisor_user):
-    from app.routers.auth import create_token
-    return _bearer(create_token(supervisor_user.id))
+    from tests.session_auth import session_headers
+    return session_headers(supervisor_user)
 
 
 def _make_token(client, admin_headers, **overrides):

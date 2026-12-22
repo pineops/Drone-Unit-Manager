@@ -19,6 +19,13 @@ without entering it as a context manager, and the schema is built here with
 ``create_all``. Schema parity (create_all == alembic head) is verified elsewhere.
 """
 
+import os
+
+# Before any app import: the settings object reads it once. An https origin,
+# as in production, so the session cookie is the Secure __Host- one and the
+# test client (below) runs on https to send it.
+os.environ.setdefault("PUBLIC_ORIGIN", "https://testserver")
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -31,7 +38,8 @@ from app.models.telemetry import TelemetryBase
 from app.models.pilot import Pilot
 from app.models.user import User
 from app.main import app
-from app.routers.auth import hash_password, create_token
+from app.routers.auth import hash_password
+from tests.session_auth import session_headers
 from app.services import audit_capture
 
 
@@ -138,7 +146,9 @@ def client(_engines):
     # Instantiate WITHOUT the context-manager form so the app lifespan (Alembic
     # migrations + background scheduler) does not run; schema is built via
     # create_all in the _engines fixture instead.
-    test_client = TestClient(app)
+    # Same-origin by default, as the app's own pages are; the cross-site tests
+    # build a client without it.
+    test_client = TestClient(app, base_url="https://testserver", headers={"Origin": "https://testserver"})
     yield test_client
     app.dependency_overrides.clear()
 
@@ -198,28 +208,26 @@ def linked_pilot(db, pilot_user):
     return pilot
 
 
+# Each signs its user in the way a browser is: a session row, its cookie, and
+# the Origin header the cross-site check wants on a change.
 @pytest.fixture
 def admin_headers(admin_user):
-    token = create_token(admin_user.id)
-    return {"Authorization": f"Bearer {token}"}
+    return session_headers(admin_user)
 
 
 @pytest.fixture
 def pilot_headers(pilot_user):
-    token = create_token(pilot_user.id)
-    return {"Authorization": f"Bearer {token}"}
+    return session_headers(pilot_user)
 
 
 @pytest.fixture
 def supervisor_headers(supervisor_user):
-    token = create_token(supervisor_user.id)
-    return {"Authorization": f"Bearer {token}"}
+    return session_headers(supervisor_user)
 
 
 @pytest.fixture
 def viewer_headers(viewer_user):
-    token = create_token(viewer_user.id)
-    return {"Authorization": f"Bearer {token}"}
+    return session_headers(viewer_user)
 
 
 @pytest.fixture(autouse=True)
