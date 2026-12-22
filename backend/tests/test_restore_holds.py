@@ -614,3 +614,19 @@ def test_backup_without_telemetry_leaves_the_held_flights_telemetry_alone(
     assert _post(client, admin_headers, archive).status_code == 200
     telemetry_db.expire_all()
     assert telemetry_db.query(TelemetryPoint).count() == 1
+
+
+def test_unreadable_telemetry_with_a_held_linked_flight_changes_nothing(
+        client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    photo = _held_photo(db)
+    _link_flight(db, photo, _flight(db))
+    archive = _with_telemetry(_archive(db), b'[{"id": 1, "flight_id"')
+    db.add(Pilot(first_name="After", last_name="Backup", status="active"))
+    db.commit()
+
+    resp = _post(client, admin_headers, archive)
+
+    assert resp.status_code == 400
+    db.expire_all()
+    assert db.query(Pilot).filter_by(first_name="After").count() == 1

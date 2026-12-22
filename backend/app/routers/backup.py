@@ -965,10 +965,14 @@ def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int])
     backup = {f: Counter() for f in flight_ids}
     col_types = _get_column_types(TelemetryPoint)
     renames = LEGACY_COLUMN_RENAMES.get(TelemetryPoint.__tablename__, {})
-    with zf.open(TELEMETRY_FILE) as stream:
-        for record in _stream_json_array(stream):
-            if record.get("flight_id") in backup:
-                backup[record["flight_id"]][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
+    try:
+        with zf.open(TELEMETRY_FILE) as stream:
+            for record in _stream_json_array(stream):
+                if record.get("flight_id") in backup:
+                    backup[record["flight_id"]][_telemetry_key(_parse_row(record, col_types, renames), columns)] += 1
+    except ValueError:
+        # Checked before anything changes, so a damaged dump changes nothing.
+        raise HTTPException(400, f"Invalid backup: {TELEMETRY_FILE} could not be read") from None
     return {f for f in flight_ids if live[f] != backup[f]}
 
 
