@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { api } from '@/api/client'
 import { addDays, normalizeDateValue, todayLocal } from '@/lib/utils'
 import { sortVehicles, sortPilotsActiveFirst } from '@/lib/formatters'
-import { FileBarChart, Upload, Loader2, Download, FileText, FileDown } from 'lucide-react'
+import { FileBarChart, Loader2, Download, FileText, FileDown } from 'lucide-react'
 
 /**
  * Which filters each report type actually applies, mirroring the generators in
@@ -116,7 +116,6 @@ export default function ReportsPage() {
   const [vehicleSearch, setVehicleSearch] = useState('')
   // Off by default: a report is the unit's own activity unless asked otherwise.
   const [includeNonUnit, setIncludeNonUnit] = useState(false)
-  const [logoFile, setLogoFile] = useState(null)
   const [orgLogoUrl, setOrgLogoUrl] = useState(null)
 
   useEffect(() => {
@@ -446,26 +445,16 @@ export default function ReportsPage() {
                   </div>
                   )}
 
-                  {/* Logo Upload */}
-                  <div>
-                    <p className="block text-sm font-medium text-foreground mb-1">Logo</p>
-                    {orgLogoUrl && !logoFile && (
+                  {/* Logo: the PDF uses the organization logo saved in Settings */}
+                  {orgLogoUrl && (
+                    <div>
+                      <p className="block text-sm font-medium text-foreground mb-1">Logo</p>
                       <div className="flex items-center gap-2 mb-2">
                         <img src={orgLogoUrl} alt="Org logo" className="w-8 h-8 object-contain rounded border border-border" />
                         <span className="text-xs text-emerald-400">Using organization logo from settings</span>
                       </div>
-                    )}
-                    <label className="flex items-center gap-2 px-3 py-2 bg-secondary border border-border rounded-lg text-sm cursor-pointer hover:bg-accent/30 transition-colors">
-                      <Upload className="w-4 h-4 text-muted-foreground" />
-                      <span className="text-muted-foreground truncate">{logoFile ? logoFile.name : 'Override with custom logo...'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => setLogoFile(e.target.files[0] || null)}
-                      />
-                    </label>
-                  </div>
+                    </div>
+                  )}
                   {/* Generate Buttons */}
                   <div className="flex gap-2">
                     <button
