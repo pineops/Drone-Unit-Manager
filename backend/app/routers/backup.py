@@ -600,7 +600,8 @@ def _verify_admin_or_install_token(request: Request, db: Session) -> str:
         with open(token_path) as f:
             stored = f.read().strip()
     except OSError as e:
-        raise HTTPException(500, f"Could not read install token: {e}")
+        logger.warning("Could not read install token: %s", e)
+        raise HTTPException(500, "Could not read the install token")
     if not secrets.compare_digest(provided, stored):
         raise HTTPException(403, "Invalid install token")
     return "install_token"
@@ -1077,10 +1078,10 @@ def _restore_archive(db, content: bytes, principal: str, confirm_holds: str = ""
     # idempotent (every table is replaced, not appended).
     try:
         telemetry_imported, telemetry_count = _restore_telemetry(zf)
-    except Exception as exc:
+    except Exception:
         logger.exception("Backup telemetry import failed")
         _note_restore_steps(db, summary, "telemetry=failed, files=not restored")
-        raise HTTPException(500, f"Backup telemetry import failed: {exc}")
+        raise HTTPException(500, "Backup telemetry import failed. Details are in the server log.")
     rows_imported += telemetry_count
 
     try:

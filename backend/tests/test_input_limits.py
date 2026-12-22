@@ -7,18 +7,30 @@ body cap, the SMTP port check and the Skydio client's logging and URL quoting.
 """
 
 import io
+import os
 import struct
+import time
 import warnings
+import zipfile
 import zlib
+from unittest.mock import MagicMock
 
+import httpx
+import openpyxl
 import pytest
 from PIL import Image as PILImage
 from PIL import ImageFile
 
+import app.routers.adsb as adsb
+import app.routers.backup as backup
+import app.routers.export as export
 import app.routers.photos as photos_router
 from app.config import settings
+from app.constants import ROW_NOT_IMPORTED
 from app.models.audit_log import AuditLog
 from app.models.photo import Photo
+from app.routers.backup import _install_token_path, build_backup_archive
+from app.services import excel_import, jobs
 from tests.conftest import ADMIN_PASSWORD
 
 LOGIN_URL = "/api/auth/login"
@@ -175,3 +187,126 @@ def test_report_logo_over_the_limit_is_not_decoded(tmp_path, no_decode, bomb_war
 
     with pytest.raises(PILImage.DecompressionBombError):
         _logo_image(str(source), 100)
+
+
+# 3. Error responses carry fixed messages; the detail goes to the log ----------------
+
+SECRET = "internal-detail-5f2a"
+
+
+def _raise_secret(*args, **kwargs):
+    raise ValueError(SECRET)
+
+
+def test_adsb_failure_does_not_echo_the_exception(client, admin_headers, mock_httpx, monkeypatch):
+    monkeypatch.setattr(adsb, "_cache", {"data": None, "timestamp": 0, "key": ""})
+
+    def handler(request):
+        raise httpx.ConnectError(SECRET)
+
+    mock_httpx(handler)
+    resp = client.get("/api/adsb/nearby", params={"lat": 38.37, "lon": -98.2}, headers=admin_headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["error"] == adsb.ADSB_UNAVAILABLE
+    assert SECRET not in resp.text
+
+
+def test_flights_csv_row_error_is_fixed(client, admin_headers, monkeypatch, caplog):
+    monkeypatch.setattr(export, "_parse_csv_flight_row", _raise_secret)
+
+    resp = client.post("/api/export/flights/import", headers=admin_headers,
+                       files={"file": ("flights.csv", b"Date,Case Number\n2026-01-02,1\n", "text/csv")})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["errors"] == [f"Row 1: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_flight_log_zip_entry_error_is_fixed(db, caplog):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("flight.json", "{}")
+    archive.seek(0)
+
+    def telemetry_sessions():
+        yield MagicMock()
+
+    results = export._import_zip_flight_logs(archive, db, _raise_secret, telemetry_sessions, user_id=1)
+
+    assert results["errors"] == [f"flight.json: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_skydio_sheet_row_error_is_fixed(db, monkeypatch, caplog):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Skydio"
+    ws.append(["Flight ID", "Vehicle", "Pilot"])
+    ws.append(["F1", "X10-1", "Sam Field"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    monkeypatch.setattr(excel_import, "_process_skydio_row", _raise_secret)
+
+    errors = excel_import.import_excel(db, buf.getvalue())["errors"]
+
+    assert errors and all(SECRET not in e for e in errors)
+    assert errors[-1].endswith(ROW_NOT_IMPORTED)
+    assert SECRET in caplog.text
+
+
+def test_skydio_csv_row_error_is_fixed(db, monkeypatch, caplog):
+    monkeypatch.setattr(excel_import, "_process_skydio_row", _raise_secret)
+
+    result = excel_import.import_skydio_csv(db, b"Flight ID,Vehicle,Pilot\nF1,X10-1,Sam Field\n")
+
+    assert result["errors"] == [f"Row 2: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_pilot_info_row_error_is_fixed(db, monkeypatch, caplog):
+    monkeypatch.setattr(excel_import, "_find_or_create_pilot", _raise_secret)
+    result = excel_import._new_import_result()
+
+    excel_import._import_pilot_row(("Sam Field",), 7, db, {}, result)
+
+    assert result["errors"] == [f"Pilot Info row 7: {ROW_NOT_IMPORTED}"]
+    assert SECRET in caplog.text
+
+
+def test_unreadable_install_token_is_a_fixed_error(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    os.makedirs(_install_token_path())  # a folder where the file should be cannot be read
+
+    resp = client.post("/api/backup/import", headers={"X-Install-Token": "any-token"},
+                       files={"file": ("backup.zip", b"PK", "application/zip")})
+
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Could not read the install token"
+
+
+def test_failed_telemetry_restore_is_a_fixed_error(client, db, admin_headers, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    (tmp_path / "uploads").mkdir()
+    spooled, _ = build_backup_archive(db, include_telemetry=True)
+    archive = spooled.read()
+    monkeypatch.setattr(backup, "_restore_telemetry", _raise_secret)
+
+    resp = client.post("/api/backup/import", headers=admin_headers, data={"confirm_restore": "REPLACE ALL DATA"},
+                       files={"file": ("backup.zip", archive, "application/zip")})
+
+    assert resp.status_code == 500
+    assert SECRET not in resp.text
+
+
+def test_failed_job_reports_a_fixed_error(caplog):
+    job_id = jobs.start("demo", _raise_secret)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and jobs.get(job_id)["status"] == "running":
+        time.sleep(0.01)
+
+    job = jobs.get(job_id)
+    assert job["status"] == "failed"
+    assert SECRET not in job["error"]
+    assert SECRET in caplog.text

@@ -37,7 +37,8 @@ from app.models.attachment import Attachment
 from app.models.other_equipment import OtherEquipment
 from app.models.user import User
 from app.config import settings
-from app.constants import APP_TITLE, FILE_TOO_LARGE
+from app.constants import APP_TITLE, FILE_TOO_LARGE, ROW_NOT_IMPORTED
+from app.logsafe import for_log
 from app.deps import AdminForm, DBSession
 from app.routers.auth import require_permission
 from app.services.audit import log_action
@@ -895,7 +896,8 @@ def _import_flights_csv_content(db, content: bytes) -> dict:
             db.add(flight)
             imported += 1
         except Exception as e:
-            errors.append(f"Row {i+1}: {str(e)}")
+            logger.warning("Flights CSV row %d not imported: %s", i + 1, for_log(e))
+            errors.append(f"Row {i+1}: {ROW_NOT_IMPORTED}")
 
     db.commit()
     return {"imported": imported, "errors": errors}
@@ -1001,7 +1003,8 @@ def _import_zip_flight_logs(archive, db, do_import, get_telemetry_db, user_id: i
                 else:
                     results["imported"] += 1
             except Exception as e:
-                results["errors"].append(f"{fname}: {str(e)}")
+                logger.warning("Flight log %s not imported: %s", for_log(fname), for_log(e))
+                results["errors"].append(f"{fname}: {ROW_NOT_IMPORTED}")
                 # Each entry commits on its own, so this drops only the failed one.
                 db.rollback()
         return results

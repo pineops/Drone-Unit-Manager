@@ -7,6 +7,8 @@ from typing import Optional
 from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy.orm import Session
 
+from app.constants import ROW_NOT_IMPORTED
+from app.logsafe import for_log
 from app.services.import_service import NOT_A_WORKBOOK, ImportTooLarge, is_blank_row, open_sheet, open_workbook
 from app.services.local_time import display_zone, local_flight_date
 from app.models.battery import Battery
@@ -415,7 +417,8 @@ def _import_skydio_sheet(ws, db: Session, result: dict) -> tuple[int, int]:
             pilots_created += int(pilot_new)
             vehicles_created += int(vehicle_new)
         except Exception as e:
-            result["errors"].append(f"Skydio row {r}: {str(e)}")
+            logger.warning("Skydio row %d not imported: %s", r, for_log(e))
+            result["errors"].append(f"Skydio row {r}: {ROW_NOT_IMPORTED}")
 
     return pilots_created, vehicles_created
 
@@ -453,7 +456,8 @@ def import_skydio_csv(db: Session, file_bytes: bytes) -> dict:
             pilots_created += int(pilot_new)
             vehicles_created += int(vehicle_new)
         except Exception as e:
-            result["errors"].append(f"Row {i}: {str(e)}")
+            logger.warning("Skydio CSV row %d not imported: %s", i, for_log(e))
+            result["errors"].append(f"Row {i}: {ROW_NOT_IMPORTED}")
 
     result["pilots_created"] = pilots_created
     result["vehicles_created"] = vehicles_created
@@ -573,7 +577,8 @@ def _import_pilot_row(values, r: int, db: Session, cert_types: dict, result: dic
         _assign_cert_columns(db, pilot, values, _COL_MAP, cert_types, result)
         _assign_faa_part107(db, pilot, values, cert_types, result)
     except Exception as e:
-        result["errors"].append(f"Pilot Info row {r}: {str(e)}")
+        logger.warning("Pilot Info row %d not imported: %s", r, for_log(e))
+        result["errors"].append(f"Pilot Info row {r}: {ROW_NOT_IMPORTED}")
     return created
 
 

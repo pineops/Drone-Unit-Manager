@@ -57,9 +57,9 @@ def start(kind: str, work: Callable[..., dict], on_finish: Callable[[], None] | 
         try:
             job["result"] = work(report) if with_progress else work()
             status = "done"
-        except Exception as exc:
+        except Exception:
             logger.exception("Job %s (%s) failed", job_id, kind)
-            job["error"] = str(exc)
+            job["error"] = "The job failed. Details are in the server log."
         finally:
             # finished_at before status: a poller that sees the job finished
             # also sees when, and pruning never sorts a finished job without one.

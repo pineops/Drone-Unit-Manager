@@ -54,7 +54,7 @@ def test_job_reports_its_result_and_its_failure():
     assert jobs.get(ok)["status"] == "done"
     assert jobs.get(ok)["result"] == {"n": 1}
     assert jobs.get(bad)["status"] == "failed"
-    assert "division" in jobs.get(bad)["error"]
+    assert "division" not in jobs.get(bad)["error"]
     assert jobs.get("nope") is None
 
 

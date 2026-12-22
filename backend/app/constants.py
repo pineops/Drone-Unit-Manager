@@ -38,6 +38,8 @@ MIME_JPEG = "image/jpeg"
 MIME_PNG = "image/png"
 FILE_TYPE_NOT_ALLOWED = "File type '{}' not allowed."
 FILE_TOO_LARGE = "File too large. Maximum size is {}MB"
+# An import row that failed; the reason goes to the server log, not the response.
+ROW_NOT_IMPORTED = "could not be imported (details are in the server log)"
 
 # ── Status / role strings ─────────────────────────────────────────────────────
 STATUS_ACTIVE = "active"
