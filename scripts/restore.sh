@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Copied and adapted from scripts/restore.sh in pineops/signal90 at commit a4c206d.
+# Brings a Drone Unit Manager Compose install back from a backup made by scripts/backup.sh (a .tar.age), for example
+# after a disk failure or on a new machine (docs/self-hosting.md). To undo an update, use scripts/revert.sh instead.
+# A backup the app made itself (Export Backup, or its nightly .zip.age) is restored in the app instead (Setup page, or
+# Settings on a running install; docs/upgrading.md). Run it as root, with .env back in place (SECRETS_KEY must be the
+# one in use when the backup was made):
+#
+#   sudo scripts/restore.sh [--yes] [--key <secret key file>] [--no-start] <backup file>
+#
+# Without --key it asks for the backup's age secret key and hands it to age through a pipe, so it never touches the
+# disk. The backup is decrypted and read through first; until the app stops, a failure changes nothing. With the app
+# stopped, the data as it is now (both databases and the upload folder) is written to
+# backups/restore-snapshots/ in the data folder first, the layout the app uses for its own restore snapshots, and
+# the restore stops if that fails. Then the databases and the upload folder are replaced and the app starts again
+# (docker compose up -d), which brings an older backup's database up to date. --no-start leaves it stopped
+# (scripts/revert.sh uses this).
+set -euo pipefail
+
+SERVICE=drone-unit-manager
+
+usage() {
+  cat <<'EOF'
+Usage: sudo scripts/restore.sh [--yes] [--key <secret key file>] [--no-start] <backup file>
+  --yes       Do not ask before restoring.
+  --key       A file holding the backup's age secret key. Default: ask for it (it is not shown or stored).
+  --no-start  Leave the app stopped afterwards.
+EOF
+}
+
+die() {
+  echo "restore: $*" >&2
+  exit 1
+}
+
+# Run inside a one-off app container as root (with the data folder mounted at /app/data and the decrypted backup at
+# /restore), while the app is stopped. Snapshot first, then replace. Every file ends up owned by the data folder's
+# owner, as the app's entrypoint would leave it.
+# shellcheck disable=SC2016 # expanded by the container's shell, not this one
+SWAP='set -eu
+d=/app/data
+owner=$(stat -c %u:%g "$d")
+snapdir="$d/backups/restore-snapshots"
+mkdir -p "$snapdir"
+chmod 700 "$snapdir"
+snap="$snapdir/restore-snapshot-$(date +%Y%m%d-%H%M%S)-000000.tar"
+set --
+for f in drone_unit_manager.db drone_unit_manager.db-wal drone_unit_manager.db-shm \
+         telemetry.db telemetry.db-wal telemetry.db-shm uploads; do
+  if [ -e "$d/$f" ]; then set -- "$@" "$f"; fi
+done
+if [ "$#" -gt 0 ]; then
+  (umask 077 && tar -C "$d" -cf "$snap.part" "$@")
+  mv "$snap.part" "$snap"
+  chown -R "$owner" "$snapdir"
+  echo "The data as it was before this restore: $snap"
+fi
+rm -rf "$d/.restore-new"
+mkdir "$d/.restore-new"
+cp -a /restore/. "$d/.restore-new/"
+mkdir -p "$d/.restore-new/uploads"
+chown -R "$owner" "$d/.restore-new"
+rm -f "$d"/drone_unit_manager.db "$d"/drone_unit_manager.db-wal "$d"/drone_unit_manager.db-shm
+rm -f "$d"/telemetry.db "$d"/telemetry.db-wal "$d"/telemetry.db-shm
+rm -rf "$d/uploads"
+mv "$d/.restore-new/drone_unit_manager.db" "$d/.restore-new/telemetry.db" "$d/.restore-new/uploads" "$d/"
+rm -rf "$d/.restore-new"'
+
+main() {
+  local yes=0 key="" start=1 backup=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --yes | -y) yes=1 ;;
+      --no-start) start=0 ;;
+      --key)
+        [[ -n "${2:-}" ]] || die "--key needs a file"
+        key=$2
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      -*)
+        usage >&2
+        exit 2
+        ;;
+      *)
+        [[ -z "$backup" ]] || die "give one backup file"
+        backup=$1
+        ;;
+    esac
+    shift
+  done
+  [[ -n "$backup" ]] || {
+    usage >&2
+    exit 2
+  }
+
+  local dir
+  dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  [[ -f "$dir/docker-compose.yml" ]] || die "$dir is not a Drone Unit Manager install (no docker-compose.yml). Nothing was changed"
+  [[ -f "$dir/.env" ]] || die "put .env back in $dir from the password manager first (chmod 600 .env). Nothing was changed"
+  [[ -f "$backup" ]] || die "there is no backup file $backup. Nothing was changed"
+  [[ "$backup" == /* ]] || backup=$PWD/$backup
+  command -v age >/dev/null 2>&1 || die "age is not installed on this machine (sudo apt install age). Nothing was changed"
+
+  local secret=""
+  if [[ -n "$key" ]]; then
+    [[ -r "$key" ]] || die "cannot read the secret key file $key (run this as root). Nothing was changed"
+    secret=$(grep -Eo '^AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}$' "$key" | head -n 1) || true
+  else
+    printf 'The backup secret key (AGE-SECRET-KEY-1..., not shown): '
+    IFS= read -rs secret || true
+    echo
+  fi
+  [[ "$secret" =~ ^AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}$ ]] || die "that is not an age secret key. Nothing was changed"
+
+  local tmp
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064 # expand now: tmp is local
+  trap "rm -rf '$tmp'" EXIT
+  chmod 700 "$tmp"
+  mkdir "$tmp/restore"
+  echo "Decrypting $backup"
+  # The key reaches age through a pipe (printf is built in, so it is in no process list), never a file.
+  age -d -i <(printf '%s\n' "$secret") "$backup" | tar -C "$tmp/restore" --no-same-owner -xf - ||
+    die "could not decrypt $backup with that key (is it the key the backups are made for?). Nothing was changed"
+  secret=""
+  [[ -f "$tmp/restore/drone_unit_manager.db" && -f "$tmp/restore/telemetry.db" ]] ||
+    die "$backup is not a scripts/backup.sh backup (no drone_unit_manager.db and telemetry.db). Nothing was changed"
+
+  echo "Install: $dir"
+  echo "Restores both databases and the upload folder from $backup."
+  echo "Everything entered in the app since that backup is lost. The data as it is now is kept first in"
+  echo "backups/restore-snapshots/ in the data folder."
+  if [[ $yes -ne 1 ]]; then
+    local answer=""
+    printf 'Restore this backup? [y/N] '
+    if ! read -r answer; then
+      echo
+      die "no answer; nothing was changed (use --yes to skip the question)"
+    fi
+    if [[ ! "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+      echo "Nothing was changed."
+      return 0
+    fi
+  fi
+
+  cd "$dir"
+  echo "Stopping the app (docker compose stop $SERVICE)."
+  docker compose stop "$SERVICE" || die "could not stop the app, so the restore stopped; nothing was changed. Check it with docker compose ps"
+  docker compose run --rm --no-deps -T --user 0 --entrypoint sh -v "$tmp/restore:/restore:ro" "$SERVICE" -c "$SWAP" ||
+    die "the restore did not finish, and the app is stopped. If a snapshot was named above, the data as it was is in it (docs/self-hosting.md says how to put it back). Fix what stopped it, then run this again"
+
+  if [[ $start -eq 1 ]]; then
+    echo "Starting the app (docker compose up -d)."
+    docker compose up -d --wait || die "the data is restored, but the app did not start healthy. Check docker compose logs $SERVICE"
+    echo "Restored from $backup."
+  else
+    echo "Restored from $backup. The app is left stopped."
+  fi
+  if [[ -n "$key" ]]; then
+    echo "Remove the secret key from this server again: shred -u $key"
+  fi
+}
+
+main "$@"
+exit $?
