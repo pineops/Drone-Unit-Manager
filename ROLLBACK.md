@@ -80,6 +80,10 @@ before a version rollback to 3.7.2 if the older release is to run the old way.
    can stay; nothing reads them then. In `docker-compose.override.yml`, if
    you have one, remove the `caddy:` part (the old file has no such service)
    and keep a `./data` volume override for `drone-unit-manager`.
+   If people reach the app by its address on a closed network
+   (`PUBLIC_ORIGIN=http://<host>`), set `PUBLIC_ORIGIN` to the address they
+   will now type, `http://<host>:3014`: 4.0.0 refuses sign-ins from any other
+   address. A tunnel or HTTPS address stays as it is.
 3. `docker compose up -d --remove-orphans`. The app is recreated with its
    port, and the Caddy container is removed. Run it from the same folder, so
    the `dum-data` volume is the same.
@@ -93,12 +97,15 @@ before a version rollback to 3.7.2 if the older release is to run the old way.
 1. Stop and remove the Caddy container (`dum-caddy`).
 2. Edit the Drone Unit Manager container: Network Type back to `bridge`, add
    the Web UI Port mapping back (3014 to 8000), and set Trusted Proxies back to
-   the tunnel's address. Apply.
+   the tunnel's address. On a closed network reached by address, set Public
+   Origin to `http://<host>:3014` too. Apply.
 3. Point the tunnel back at port 3014.
 4. `docker network rm dum-edge` once nothing uses it.
 
-The app starts with the same data either way. With Trusted Proxies set to
-`172.17.0.1`, 4.0.0 logs a startup warning; that is expected in this layout.
+The app starts with the same data either way. With a changed `PUBLIC_ORIGIN` on
+plain http, the sign-in cookie's name changes with the port, so everyone signs
+in again. With Trusted Proxies set to `172.17.0.1`, 4.0.0 logs a startup
+warning; that is expected in this layout.
 
 ### Roll back a release with migration 0023 (flight soft delete)
 
