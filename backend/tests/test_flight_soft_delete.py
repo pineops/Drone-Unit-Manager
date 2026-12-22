@@ -211,6 +211,30 @@ def test_purge_needs_admin_and_a_prior_delete(client, db, admin_headers, supervi
     assert db.get(Flight, flight_id) is None
 
 
+def test_a_hold_that_lands_during_the_purge_is_refused_and_not_logged(
+        client, db, admin_headers, scene, monkeypatch):
+    """The purgeable check passes, then a hold lands before the delete: the
+    flight stays, and neither the answer nor the audit log claims a purge."""
+    from app.models.audit_log import AuditLog
+    from app.services import flight_delete
+    flight_id = _deleted_flight(db, scene).id
+    calls = []
+
+    def held_on_second_look(db, ids):
+        calls.append(ids)
+        return set() if len(calls) == 1 else set(ids)
+
+    monkeypatch.setattr(flight_delete, "held_flight_ids", held_on_second_look)
+
+    resp = client.delete(f"{FLIGHTS}/{flight_id}/purge", headers=admin_headers)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == flight_delete.FLIGHT_HELD
+    db.expire_all()
+    assert db.get(Flight, flight_id) is not None
+    assert db.query(AuditLog).filter_by(action="purge").count() == 0
+
+
 def _held_photo(db):
     photo = Photo(filename="h.png", original_filename="h.png", mime_type="image/png", legal_hold=True)
     db.add(photo)

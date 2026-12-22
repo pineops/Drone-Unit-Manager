@@ -20,7 +20,7 @@ from app.services.audit import log_action
 from app.services.audit_capture import update_recorded
 from app.services.operating_cost import estimate_operating_cost
 from app.services.flight_delete import (
-    BULK_DELETE_MAX, check_flight_purgeable, delete_flights, held_flight_ids, purge_flight_telemetry,
+    BULK_DELETE_MAX, FLIGHT_HELD, check_flight_purgeable, delete_flights, held_flight_ids, purge_flight_telemetry,
     restore_flight, soft_delete_flights,
 )
 from app.services.flight_scope import live_flight_clause
@@ -1000,6 +1000,9 @@ def purge_flight(flight_id: int, db: DBSession, admin: SessionAdmin):
     # it explicitly AFTER the main commit; otherwise it orphans and can collide
     # when an id is reused.
     ids = delete_flights(db, [flight])
+    if not ids:
+        # A hold landed after the check: the flight stays, and nothing was written.
+        raise HTTPException(409, FLIGHT_HELD)
     log_action(db, admin.id, admin.display_name, "purge", "flight", flight_id, name)
     db.commit()
     purge_flight_telemetry(ids)
