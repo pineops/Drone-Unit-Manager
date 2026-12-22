@@ -604,7 +604,7 @@ Setup: an admin and a supervisor login.
 Setup: an admin login and a copy of the unit's Excel workbook (Pilot Info sheet).
 
 ### 43.1 Partner Training certification
-- [ ] Before importing, Settings, Certifications: rename the existing training-partner certification type to "Partner Training"
+- [ ] Before importing, on the Certifications page, edit the existing training-partner certification type and rename it "Partner Training"
 - [ ] Import the workbook; pilots with a date in the training-partner column get "Partner Training", and no second training type appears
 
 ### 43.2 Privacy scan
