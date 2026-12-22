@@ -41,6 +41,13 @@ def start(db: Session, user: User, new_email: str, purpose: str = ACCOUNT, now: 
     return raw
 
 
+def end_pending(db: Session, user_id: int) -> None:
+    """End the account address changes waiting for their link, as when an
+    admin sets the address directly. The caller commits."""
+    db.query(EmailChange).filter(EmailChange.user_id == user_id, EmailChange.purpose == ACCOUNT) \
+        .delete(synchronize_session=False)
+
+
 def pending_email(db: Session, user_id: int, now: datetime | None = None) -> str | None:
     """The account address waiting for its link, if any."""
     row = (db.query(EmailChange)

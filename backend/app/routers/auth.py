@@ -1065,8 +1065,7 @@ def _end_access_after_change(db: Session, target: User, changes: dict, keep_sess
         sessions_service.end_trust(db, keep_session_id)
         email_codes.end_codes(db, target.id)
     if "email" in changes:
-        db.query(EmailChange).filter(EmailChange.user_id == target.id, EmailChange.purpose == email_change.ACCOUNT) \
-            .delete(synchronize_session=False)
+        email_change.end_pending(db, target.id)
 
 
 def _revoke_tokens_after_change(db: Session, target: User, changes: dict, admin: User) -> None:

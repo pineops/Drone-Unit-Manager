@@ -110,6 +110,7 @@ ALLOWED_WRITES = {
     ("services/password_reset.py", "issue_sign_in_link"): SIGN_IN,
     ("services/email_change.py", "start"): SIGN_IN,
     ("services/email_change.py", "confirm"): SIGN_IN,
+    ("services/email_change.py", "end_pending"): SIGN_IN,
     ("services/one_time.py", "use_up"): SIGN_IN,
     ("services/trusted_devices.py", "prune"): SIGN_IN,
     ("services/trusted_devices.py", "forget"): SIGN_IN,
