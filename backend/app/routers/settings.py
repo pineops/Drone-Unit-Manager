@@ -147,6 +147,7 @@ def _check_weather_thresholds(value: str) -> None:
 INTEGER_RANGES = {
     "requirements_grace_days": (0, 60, "Grace days must be a whole number from 0 to 60"),
     "fiscal_year_start_month": (1, 12, "Fiscal year start month must be a whole number from 1 to 12"),
+    "smtp_port": (1, 65535, "SMTP port must be a whole number from 1 to 65535"),
 }
 
 

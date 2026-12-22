@@ -7,6 +7,7 @@ body cap, the SMTP port check and the Skydio client's logging and URL quoting.
 """
 
 import io
+import logging
 import os
 import struct
 import time
@@ -31,10 +32,13 @@ import app.routers.geocode as geocode
 import app.routers.photos as photos_router
 from app.config import settings
 from app.constants import ROW_NOT_IMPORTED
+from app.integrations.base import ProviderCredentials
+from app.integrations.skydio import SkydioProvider
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.photo import Photo
 from app.models.pilot import Pilot
+from app.models.setting import Setting
 from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive, verify_install_token
 from app.services import excel_import, jobs
@@ -463,3 +467,65 @@ def test_weather_coordinates_are_bounded(client, admin_headers, lat, lon):
     resp = client.get("/api/weather/briefing", params={"lat": lat, "lon": lon}, headers=admin_headers)
 
     assert resp.status_code == 422
+
+
+# 8. SMTP port checked on save; Skydio client logging and URL quoting ----------------
+
+@pytest.mark.parametrize("port", ["0", "65536", "abc", ""])
+def test_bulk_save_refuses_a_bad_smtp_port(client, db, admin_headers, port):
+    resp = client.put("/api/settings/bulk", headers=admin_headers, json=[{"key": "smtp_port", "value": port}])
+
+    assert resp.status_code == 422
+    assert db.query(Setting).filter(Setting.key == "smtp_port").count() == 0
+
+
+def test_single_save_refuses_a_bad_smtp_port(client, admin_headers):
+    resp = client.put("/api/settings", headers=admin_headers, json={"key": "smtp_port", "value": "70000"})
+
+    assert resp.status_code == 422
+
+
+def test_valid_smtp_port_saves(client, db, admin_headers):
+    resp = client.put("/api/settings/bulk", headers=admin_headers, json=[{"key": "smtp_port", "value": "465"}])
+
+    assert resp.status_code == 200
+    assert db.query(Setting).filter(Setting.key == "smtp_port").one().value == "465"
+
+
+SKYDIO_CREDS = ProviderCredentials(api_token="t", token_id="id")
+
+
+def test_skydio_whoami_answer_is_not_logged(mock_httpx, caplog):
+    caplog.set_level(logging.INFO, logger="app.integrations.skydio")
+    mock_httpx(lambda request: httpx.Response(200, json={"email": "pilot@example.test", "name": "Sam Field"}))
+
+    assert SkydioProvider().validate_credentials(SKYDIO_CREDS) is True
+    assert "Skydio credentials valid" in caplog.text
+    assert "pilot@example.test" not in caplog.text
+
+
+def _capturing_skydio(mock_httpx, body):
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.raw_path)
+        return httpx.Response(200, json=body)
+
+    mock_httpx(handler)
+    return paths
+
+
+def test_skydio_flight_id_is_quoted_in_the_detail_url(mock_httpx):
+    paths = _capturing_skydio(mock_httpx, {"flight": {"id": "x"}})
+
+    SkydioProvider().get_flight_detail(SKYDIO_CREDS, "../vehicles?x=1")
+
+    assert paths == [b"/api/v0/flight/..%2Fvehicles%3Fx%3D1"]
+
+
+def test_skydio_flight_id_is_quoted_in_the_telemetry_url(mock_httpx):
+    paths = _capturing_skydio(mock_httpx, {"data": []})
+
+    SkydioProvider().get_flight_telemetry(SKYDIO_CREDS, "a/b")
+
+    assert paths == [b"/api/v1/flight/a%2Fb/telemetry"]
