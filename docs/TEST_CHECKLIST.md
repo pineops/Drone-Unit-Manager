@@ -1010,7 +1010,7 @@ Setup: a staging copy of production data on 3.7.2 (Unraid layout, published port
 ### 51.2 Roll back to 3.7.2
 - [ ] Follow `ROLLBACK.md`, "Roll production back to 3.7.2 (from 4.0.0)", step by step, including the single-container layout. Each downgrade reports the revision named in its section
 - [ ] 3.7.2 starts on the same data, everyone signs in with their password, and Settings, General shows "Drone Unit Manager 3.7.2"
-- [ ] A `.zip.age` backup decrypted with the `age -d` command in the 0021 section restores in 3.7.2, the way 3.7.2 restores a plain `.zip`
+- [ ] A `.zip.age` backup decrypted with the `age -d` command in the 0021 section restores in 3.7.2, the way 3.7.2 restores a plain `.zip`; the SMTP password and Skydio token are then entered again in **Integrations**
 - [ ] Switching back to 4.0.0 applies the migrations on start and the app works again
 
 ## 52. Security Redesign Review Fixes (4.0.0)
@@ -1029,3 +1029,21 @@ Setup: two plain-http instances on one test host, production on port 3014 and st
 
 ### 52.3 Rollback
 - [ ] After `alembic downgrade 0018_rolling_requirements`, every `users.token_version` is one higher than before; a 3.7.2 login token saved from before the upgrade is refused, and API tokens still work
+- [ ] On 4.0.0, with the SMTP password saved under another `SECRETS_KEY`, Settings, General warns "SECRETS_KEY does not open these settings"; entering the password again in **Integrations** clears the warning, and the rollback then runs through 0021 without stopping
+- [ ] After the 0022 downgrade, saving a setting in 4.0.0 fails, as `ROLLBACK.md` says; `alembic upgrade head` brings the schema back and saving works again
+- [ ] A decrypted 4.0.0 `.zip` restored in 3.7.2: test email and Skydio sync fail until the SMTP password and Skydio token are entered again in **Integrations**, then work
+
+### 52.4 Secrets and the backup key
+- [ ] A 3.7.2 backup whose SMTP password starts with `v2.` restores in 4.0.0, and **Send Test Email** works without entering the password again
+- [ ] In **Integrations**, a new SMTP host saved with the same password typed again keeps the password (test email works); after **Save**, the password field is empty
+- [ ] **Backup public key** refuses an age public key with one character changed, saying to copy it exactly as age-keygen printed it; the key as printed saves
+
+### 52.5 Email addresses
+- [ ] Two accounts share one confirmed address: **Forgot password** sends one email per account, each naming its account
+- [ ] An admin sends a confirmation link to a user's unconfirmed address, then corrects the address in **Edit User**: the first link says it was already used, and the corrected address stays unconfirmed
+- [ ] Signed in on a trusted device, confirming a new address in the same browser keeps it signed in, but **Signed-in Devices** no longer shows it as trusted
+- [ ] With the digest address waiting for confirmation, open its link in another tab, then **Save Preferences** in the first tab: it shows **Confirmed.**
+- [ ] In **Users**, choose **Send a confirmation link** in **Edit User** and close the dialog at once: it stays closed when the link is sent
+
+### 52.6 Sign-in limits
+- [ ] Ten wrong passwords for an account whose username has an accented capital letter, typed in another case, make its next sign-in ask for the emailed code

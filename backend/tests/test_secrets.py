@@ -191,6 +191,48 @@ def test_migration_encrypts_a_legacy_password_that_starts_with_the_mark(tmp_path
         engine.dispose()
 
 
+def test_the_rollback_route_for_a_setting_the_key_does_not_open(tmp_path, monkeypatch):
+    """ROLLBACK.md, 3.7.2 from 4.0.0: once 0022 is downgraded the 4.0.0 app can
+    save nothing (each save writes an audit entry, whose sealed column is
+    gone), so a setting the key does not open is entered again only after
+    `alembic upgrade head`; the downgrades then go through."""
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+    from app.models.audit_log import AuditLog
+    url = f"sqlite:///{tmp_path / 'rollback.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO settings (key, value) VALUES ('smtp_password', :v)"),
+                         {"v": secrets.encrypt_with(os.urandom(32), "old-pass", "smtp_password")})
+        with Session(engine) as db:
+            assert secrets.unreadable_secrets(db) == ["smtp_password"]
+
+        command.downgrade(cfg, "0021_encrypt_secret_settings")
+        with Session(engine) as db:
+            db.add(AuditLog(user_name="Tester", action="update", entity_type="setting"))
+            with pytest.raises(OperationalError):
+                db.commit()
+        with pytest.raises(RuntimeError, match="smtp_password"):
+            command.downgrade(cfg, "0020_sign_in")
+
+        command.upgrade(cfg, "head")
+        with Session(engine) as db:
+            db.get(Setting, "smtp_password").value = secrets.encrypt("new-pass", "smtp_password")
+            db.add(AuditLog(user_name="Tester", action="update", entity_type="setting"))
+            db.commit()
+            assert secrets.unreadable_secrets(db) == []
+        command.downgrade(cfg, "0020_sign_in")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert stored == "new-pass"
+    finally:
+        engine.dispose()
+
+
 # Restore -----------------------------------------------------------------------
 
 @pytest.mark.parametrize("version, plain", [

@@ -38,19 +38,28 @@ inside 4.0.0, newest first, before switching back. The 3.7.2 image was built
 before the repository move: use the image in its row of the table above
 (there is no `ghcr.io/pineops` 3.7.2).
 
-In order:
+In order. Every step that uses the app comes before the first downgrade:
+from the 0022 downgrade on, 4.0.0 can no longer save anything (the audit log
+it writes with every change has lost a column it expects), so a backup, a
+setting or a flight can no longer be changed in the app.
 
 1. Take a backup in the app (Settings, General, Backup & Restore, Export
    Backup), and copy the data folder as well. A 4.0.0 backup can only be
    restored by 4.0.0; if 3.7.2 may need to restore one, decrypt it first (see
    "Backups" under migration 0021).
-2. If 3.7.2 is to run the old way, as one container publishing its own port,
+2. Open Settings, General as an admin. If it warns "SECRETS_KEY does not open
+   these settings", open Integrations and enter each setting it names again
+   (the SMTP password, the Skydio API token or token id), and save. The 0021
+   downgrade stops on a setting the key does not open.
+3. In Flights, Deleted, restore or purge every flight listed (step 1 of the
+   0023 section).
+4. If 3.7.2 is to run the old way, as one container publishing its own port,
    follow "Go back to the single-container layout" below. It changes neither
    the version nor the data.
-3. Run the migration steps below in this order: 0023, 0022, 0021, 0020, 0019.
+5. Run the migration steps below in this order: 0023, 0022, 0021, 0020, 0019.
    Each section ends by pointing to the next. Use the same `SECRETS_KEY` the
    container runs with.
-4. The last step of 0019 switches the image to 3.7.2 (its row in the table
+6. The last step of 0019 switches the image to 3.7.2 (its row in the table
    above). Check that Settings, General shows the admin "Drone Unit Manager
    3.7.2" at the bottom.
 
@@ -98,9 +107,10 @@ flight keeps its row until an admin purges it. The older release does not know
 the columns, so a flight still marked deleted would come back as live there,
 in every list, total and report.
 
-1. In the new release, open Flights, then Deleted, and restore or purge every
-   flight listed. Purge refuses a flight linked to a photo on legal hold:
-   restore that one, or release the hold first. The list must be empty.
+1. In the new release, before any downgrade, open Flights, then Deleted, and
+   restore or purge every flight listed. Purge refuses a flight linked to a
+   photo on legal hold: restore that one, or release the hold first. The list
+   must be empty.
 2. With the new image still running, step the schema back one revision:
 
         docker exec -w /app <container> alembic downgrade 0022_audit_append_only
@@ -139,9 +149,17 @@ image, after the 0022 steps:
         docker exec -w /app <container> alembic downgrade 0020_sign_in
 
 2. Check it reported `Running downgrade 0021_encrypt_secret_settings -> 0020_sign_in`.
-   If it stopped naming a setting the key does not open, nothing changed:
-   either set the right `SECRETS_KEY` and run it again, or clear that setting
-   in the app, run it again, and enter the setting again after the rollback.
+   If it stopped naming a setting the key does not open, nothing changed. The
+   app cannot save the setting at this point (see "Roll production back to
+   3.7.2", above), so bring the schema back to 4.0.0 first:
+
+        docker exec -w /app <container> alembic upgrade head
+
+   It re-applies 0022 and 0023; no flight is marked deleted. In the app, enter
+   the named setting again in Integrations and save, check that Settings,
+   General no longer warns about it, and start again at the 0023 section.
+   Restarting the container (to change `SECRETS_KEY`, say) also brings the
+   schema back to 4.0.0, as 4.0.0 migrates on start.
 3. Continue with "Roll back a release with migration 0020".
 
 Backups: 3.7.2 cannot open the encrypted `.zip.age` backups 4.0.0 writes.
@@ -149,8 +167,11 @@ Before rolling back, decrypt the newest one on the computer that holds the
 backup secret key (`age -d -i dum-backup-key.txt -o backup.zip backup.zip.age`)
 if 3.7.2 will need to restore it, and treat the decrypted `.zip` as carefully
 as the database. Unencrypted `.zip` backups from before the upgrade restore in
-3.7.2 as before. The restore snapshots in
-`/app/data/backups/restore-snapshots` can be left in place.
+3.7.2 as before. A 4.0.0 backup also holds the SMTP password and the Skydio
+API token and token id encrypted under `SECRETS_KEY`, which `age -d` does not
+undo and 3.7.2 cannot read: after restoring one in 3.7.2, enter those settings
+again in Integrations (email and Skydio sync fail until then). The restore
+snapshots in `/app/data/backups/restore-snapshots` can be left in place.
 
 ### Roll back a release with migration 0020 (sign-in codes and limits)
 

@@ -11,8 +11,10 @@ before it migrates.
 
 The downgrade decrypts them back to plain text with the same key, so the
 older release reads them as before. A value the key does not open stops the
-downgrade with its setting named; clear it in the app, or set the key it was
-saved under, and run the downgrade again.
+downgrade with its setting named. The app cannot save it at this point (the
+0022 downgrade before this one leaves it unable to write its audit log), so
+the way out is `alembic upgrade head`, entering the setting again in the app,
+and starting the rollback again (ROLLBACK.md).
 
 Revision ID: 0021_encrypt_secret_settings
 Revises: 0020_sign_in
@@ -73,6 +75,6 @@ def downgrade() -> None:
         try:
             plain = secrets.decrypt(value, key)
         except secrets.SecretUnreadable:
-            raise RuntimeError(f"SECRETS_KEY does not open the setting {key}; clear it in the app, or set "
-                               "the key it was saved under, then run the downgrade again.") from None
+            raise RuntimeError(f"SECRETS_KEY does not open the setting {key}. Run alembic upgrade head, enter "
+                               "the setting again in the app, then start the rollback again (ROLLBACK.md).") from None
         _set(conn, key, plain)

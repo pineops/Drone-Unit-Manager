@@ -50,6 +50,7 @@
         "title": "Restoring a backup on a new install",
         "summary": "If you are moving to a new install and have a backup file from the old one, restore it from the setup screen instead of starting empty.",
         "steps": [
+          "Before the new install first starts, the person who runs the server gives it the same secrets key (SECRETS_KEY) the old install used.",
           "On the setup screen, choose **Restore from a backup instead?**.",
           "Choose the backup file from the old install. It ends in .zip.age; a backup made before version 4 ends in .zip.",
           "Paste the **Backup secret key**, the secret key from the key pair the backup was made with (it starts with AGE-SECRET-KEY-1). Leave it empty for a .zip from before version 4.",
@@ -58,6 +59,7 @@
         ],
         "notes": [
           "The secret key is used for this restore only. It is never saved, and a wrong key changes nothing.",
+          "The backup secret key opens the file, but the email password and Skydio key inside it are locked with the old install's secrets key. With a different secrets key the restore still finishes, but those cannot be read: no sign-in code can be emailed and Skydio does not sync. The person who runs the server then makes a one-time sign-in link, and an admin enters the email password and Skydio key again in **Integrations**. **Server Warnings** in Settings lists what still cannot be read.",
           "Before anything is replaced, the app saves a snapshot of the install's own data, keeping the newest three. See **Restoring a backup** under Backup & Restore.",
           "If the restore would remove or change items under legal hold, the screen lists them. You must type RESTORE HELD ITEMS before it continues.",
           "If the backup was made before passwords were included, the setup screen shows **Reactivate Administrator** instead. Enter the username of an administrator from the restored data, a new password and the install token, then choose **Reactivate & Sign In**. After you sign in, reset the other users' passwords and re-enter any saved keys and email passwords."
