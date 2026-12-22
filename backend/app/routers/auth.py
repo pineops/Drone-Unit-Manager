@@ -1009,6 +1009,15 @@ def _end_access_after_change(db: Session, target: User, changes: dict, keep_sess
         email_codes.end_codes(db, target.id)
 
 
+def _revoke_tokens_after_change(db: Session, target: User, changes: dict, admin: User) -> None:
+    """A token works only for an active admin, so deactivating or demoting its
+    owner revokes it for good, in the same transaction as the change."""
+    if "is_active" in changes and not target.is_active:
+        api_tokens_service.revoke_owner_tokens(db, target, admin, "owner deactivated")
+    elif "role" in changes and target.role != "admin":
+        api_tokens_service.revoke_owner_tokens(db, target, admin, "owner is no longer an admin")
+
+
 @router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404, 409, 503))
 def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotated[User, Depends(require_admin)],
                 db: DBSession):
@@ -1045,6 +1054,7 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
                    target.username, changes=changes)
+    _revoke_tokens_after_change(db, target, changes, admin)
     db.commit()
     if confirmed_change:
         start_email_change(db, target, confirmed_change, actor=admin)

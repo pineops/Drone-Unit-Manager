@@ -522,7 +522,9 @@ def test_api_token_refused_on_permissions_routes(client, admin_headers):
 
 
 @pytest.mark.usefixtures("probe_route")
-def test_api_token_follows_owner_permissions(client, db, pilot_user, admin_headers):
+def test_api_token_owned_by_a_non_admin_is_refused(client, db, pilot_user):
+    """A token acts only for an active admin, so the pilot role's permissions
+    never come into it: a pilot's token is refused outright."""
     raw = api_tokens_service.generate_token()
     db.add(ApiToken(
         name="Pilot token",
@@ -531,14 +533,9 @@ def test_api_token_follows_owner_permissions(client, db, pilot_user, admin_heade
         user_id=pilot_user.id,
     ))
     db.commit()
-    assert client.get(PROBE_URL, headers=_bearer(raw)).status_code == 200
-    _put(
-        client, admin_headers,
-        _change(PILOT, FLIGHTS_VIEW, NO),
-        _change(PILOT, FLIGHTS_CREATE, NO),
-        _change(PILOT, FLIGHTS_EDIT, NONE),
-    )
-    assert client.get(PROBE_URL, headers=_bearer(raw)).status_code == 403
+    resp = client.get(PROBE_URL, headers=_bearer(raw))
+    assert resp.status_code == 401
+    assert "no longer an active admin" in resp.text
 
 
 # Resolved values on the signed-in user ---------------------------------------

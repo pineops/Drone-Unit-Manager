@@ -8,8 +8,9 @@ sync, the token API itself) is denied to all tokens. The audit log is reachable
 only by a token that names the "audit" scope, and the import routes under
 /api/export only by a token that names the "flights" scope (or all areas).
 
-A token acts for its owner only while the owner is an active admin, checked on
-every request: deactivating or demoting the owner stops the token at once.
+A token acts for its owner only while the owner is an active admin. Deactivating
+or demoting the owner revokes every token they made (``revoke_owner_tokens``),
+and the owner is still checked on every request as a backstop.
 """
 
 import hashlib
@@ -128,3 +129,18 @@ def authenticate_api_token(db: Session, raw: str, method: str, path: str) -> Use
         token.last_used_at = now
         db.commit()
     return user
+
+
+def revoke_owner_tokens(db: Session, owner: User, actor: User, reason: str) -> int:
+    """Revoke every live token ``owner`` made, in the caller's transaction, and
+    audit each one as the manual revoke does. Returns how many were revoked."""
+    from app.services.audit import log_action
+
+    tokens = (db.query(ApiToken)
+              .filter(ApiToken.user_id == owner.id, ApiToken.revoked_at.is_(None)).all())
+    now = datetime.now(timezone.utc)
+    for token in tokens:
+        token.revoked_at = now
+        log_action(db, actor.id, actor.display_name, "delete", "api_token", token.id, token.name,
+                   details=f"revoked: {reason}")
+    return len(tokens)

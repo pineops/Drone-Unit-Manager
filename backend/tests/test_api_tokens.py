@@ -6,6 +6,8 @@ area scopes gate by route prefix, and sensitive areas (auth, settings,
 the token API itself) are denied to every token.
 """
 
+import pytest
+
 from app.models.api_token import ApiToken
 
 
@@ -134,6 +136,8 @@ def test_token_stops_when_owner_deactivated(client, db, admin_headers, admin_use
 
 
 def test_token_stops_when_owner_no_longer_admin(client, db, admin_headers, admin_user):
+    """The request-time owner check, a backstop for a role changed outside the
+    Users screen: the Users screen also revokes the token (see below)."""
     token = _create_token(client, admin_headers, scopes=["fleet"])["token"]
     assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 200
 
@@ -183,3 +187,52 @@ def test_flights_scope_reaches_imports(client, admin_headers):
     # Past the scope check: refused for the missing file, not for scope.
     resp = client.post("/api/export/flights/import", headers=_bearer(token))
     assert resp.status_code != 403, resp.text
+
+
+def _second_admin_token(db, user):
+    """``user`` made an admin, with a token of their own."""
+    from app.services import api_tokens as api_tokens_service
+    user.role = "admin"
+    raw = api_tokens_service.generate_token()
+    token = ApiToken(name="Second admin token", token_hash=api_tokens_service.hash_token(raw),
+                     token_prefix=raw[:12], user_id=user.id)
+    db.add(token)
+    db.commit()
+    return raw, token.id
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"role": "supervisor"}, "owner is no longer an admin"),
+    ({"is_active": False}, "owner deactivated"),
+])
+def test_demoting_or_deactivating_the_owner_revokes_their_tokens(
+        client, db, admin_headers, admin_user, supervisor_user, change, reason):
+    from app.models.audit_log import AuditLog
+    raw, token_id = _second_admin_token(db, supervisor_user)
+    assert client.get("/api/vehicles", headers=_bearer(raw)).status_code == 200
+
+    resp = client.patch(f"/api/auth/users/{supervisor_user.id}", headers=admin_headers, json=change)
+    assert resp.status_code == 200, resp.text
+
+    db.expire_all()
+    assert db.get(ApiToken, token_id).revoked_at is not None
+    entry = db.query(AuditLog).filter(AuditLog.entity_type == "api_token", AuditLog.entity_id == token_id).one()
+    assert entry.details == f"revoked: {reason}"
+    assert entry.user_id == admin_user.id
+
+    # Revoked, not suspended: undoing the change does not bring the token back.
+    undo = {"role": "admin"} if "role" in change else {"is_active": True}
+    assert client.patch(f"/api/auth/users/{supervisor_user.id}", headers=admin_headers, json=undo).status_code == 200
+    assert client.get("/api/vehicles", headers=_bearer(raw)).status_code == 401
+
+
+def test_other_user_changes_leave_tokens_alone(client, db, admin_headers, supervisor_user):
+    raw, token_id = _second_admin_token(db, supervisor_user)
+
+    resp = client.patch(f"/api/auth/users/{supervisor_user.id}", headers=admin_headers,
+                        json={"display_name": "Renamed Admin"})
+
+    assert resp.status_code == 200, resp.text
+    db.expire_all()
+    assert db.get(ApiToken, token_id).revoked_at is None
+    assert client.get("/api/vehicles", headers=_bearer(raw)).status_code == 200
