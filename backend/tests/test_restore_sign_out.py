@@ -123,3 +123,27 @@ def test_restore_sh_runs_the_step_on_the_restored_file_before_it_is_moved_into_p
 
 def test_the_script_step_takes_no_paths():
     assert restore_sign_ins.main(["/elsewhere/other.db"]) == 2
+
+
+def test_the_script_step_starts_the_dormant_clock_at_the_restore(tmp_path):
+    """As the in-app restore does: an old backup would otherwise lock every
+    account at its first sign-in. A lock already set stays."""
+    path = tmp_path / "restored.db"
+    engine = _database_file(path)
+    long_ago = datetime.now(timezone.utc) - timedelta(days=400)
+    with Session(engine) as session:
+        user = session.query(User).one()
+        user.last_sign_in_at = long_ago
+        user.locked_at = long_ago
+        user.lock_reason = "inactivity"
+        session.commit()
+    engine.dispose()
+
+    before = datetime.now(timezone.utc)
+    restore_sign_ins.end_sign_ins(str(path))
+
+    with Session(engine) as session:
+        user = session.query(User).one()
+        assert user.last_sign_in_at >= before - timedelta(seconds=1)
+        assert user.locked_at is not None
+    engine.dispose()
