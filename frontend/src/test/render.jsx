@@ -24,7 +24,7 @@ function Providers({ children }) {
 // the role's default permissions plus any `permissions` overrides.
 function seedUser({ user, role, permissions }) {
   if (!user && !role) return
-  localStorage.setItem('token', 'test-token')
+  localStorage.setItem('signedIn', 'test-session')
   const base = user || { id: 1, username: 'admin', role }
   localStorage.setItem('user', JSON.stringify(withPermissions(base, permissions)))
 }

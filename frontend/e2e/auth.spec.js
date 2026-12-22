@@ -35,17 +35,16 @@ test.describe('auth + role gating', () => {
       await expect(page.getByText(/invalid credentials/i)).toBeVisible({ timeout: 15_000 })
       await expect(page).toHaveURL(/\/login/, { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible()
-      const token = await page.evaluate(() => localStorage.getItem('token'))
-      expect(token).toBeNull()
+      const cookies = await page.context().cookies()
+      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
     })
   })
 
   test.describe('own account', () => {
     test.use({ storageState: { cookies: [], origins: [] } })
 
-    test('logout clears the session and returns to login', async ({ page }) => {
-      // Its own account: logging out revokes every session of the user, so
-      // doing it as the shared admin would sign out every later test.
+    test('logout ends the session and returns to login', async ({ page }) => {
+      // Its own account, so nothing here can touch the shared admin sign-in.
       await page.goto('/login')
       await page.getByLabel('Username').fill('e2elogout')
       await page.getByLabel('Password', { exact: true }).fill('E2eLogoutPass1')
@@ -59,10 +58,31 @@ test.describe('auth + role gating', () => {
       await expect(page).toHaveURL(/\/login/, { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible()
 
-      // Token is gone from localStorage.
-      const token = await page.evaluate(() => localStorage.getItem('token'))
-      expect(token).toBeNull()
+      // The session cookie is gone, the page keeps no credential, and the
+      // app does not let the browser back in.
+      const cookies = await page.context().cookies()
+      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
+      expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
+      await page.goto('/')
+      await expect(page).toHaveURL(/\/login/, { timeout: 15_000 })
     })
+  })
+
+  test('the session is an HttpOnly cookie, not a stored token', async ({ page }) => {
+    await page.goto('/')
+    await expectAuthenticated(page)
+    const session = (await page.context().cookies()).find(c => c.name === 'dum_session')
+    expect(session).toBeTruthy()
+    expect(session.httpOnly).toBe(true)
+    expect(session.sameSite).toBe('Lax')
+    expect(await page.evaluate(() => document.cookie)).not.toContain('dum_session')
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
+  })
+
+  test('settings lists this device among the signed-in devices', async ({ page }) => {
+    await page.goto('/settings')
+    const card = page.locator('section', { has: page.getByRole('heading', { name: 'Signed-in Devices' }) })
+    await expect(card.getByText('This device')).toBeVisible({ timeout: 15_000 })
   })
 
   test('admin sees the Audit Log nav item', async ({ page }) => {

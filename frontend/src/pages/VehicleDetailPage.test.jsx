@@ -130,8 +130,8 @@ describe('VehicleDetailPage', () => {
     expect(screen.getByRole('button', { name: /Add Registration/ })).toBeInTheDocument()
   })
 
-  it('loads the vehicle photo with the session token and shows it from a blob URL', async () => {
-    let auth = null
+  it('loads the vehicle photo with the session cookie and shows it from a blob URL', async () => {
+    let auth = 'unset'
     mockMount({ vehicle: () => HttpResponse.json({ ...VEHICLE, photo_url: '/api/vehicles/7/photo/view' }) })
     server.use(http.get('/api/vehicles/7/photo/view', ({ request }) => {
       auth = request.headers.get('Authorization')
@@ -140,7 +140,8 @@ describe('VehicleDetailPage', () => {
     render()
     const img = await screen.findByRole('img', { name: /DJI Mavic 3 \(Falcon\)/ })
     expect(img.getAttribute('src')).toMatch(/^blob:/)
-    expect(auth).toBe('Bearer test-token')
+    // The cookie goes with the request; no Authorization header is added.
+    expect(auth).toBeNull()
   })
 
   it('previews the registration expiry as the same date three years on', async () => {

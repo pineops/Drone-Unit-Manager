@@ -4,10 +4,10 @@ import { api } from '@/api/client'
 const API_PREFIX = '/api/'
 
 /**
- * A src for an <img> showing a file behind the API's bearer auth. A bare img
- * request carries no Authorization header and gets a 401, so the file is
- * fetched with the session token and shown from a blob: URL, which is revoked
- * when the url changes or the component unmounts.
+ * A src for an <img> showing a file behind the API's sign-in. The file is
+ * fetched with the session cookie and shown from a blob: URL, which is revoked
+ * when the url changes or the component unmounts, so a failed or refused load
+ * shows the caller's placeholder rather than a broken image.
  * @param {string|null|undefined} url - e.g. "/api/pilots/7/photo/view".
  * @returns {string|null} The blob: URL, a url outside /api/ unchanged, or
  *   null while loading, when the fetch fails, or when there is no url.

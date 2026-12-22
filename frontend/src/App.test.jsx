@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe('App routes', () => {
   it.each(['/currency', '/currency/anything'])('sends %s to the Flight Requirements tab', async (path) => {
-    localStorage.setItem('token', 'test-token')
+    localStorage.setItem('signedIn', 'test-session')
     localStorage.setItem('user', JSON.stringify({ id: 1, username: 'admin', role: 'admin' }))
     server.use(
       http.get('/api/auth/setup-required', () => HttpResponse.json({ setup_required: false })),

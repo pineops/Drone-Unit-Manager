@@ -29,6 +29,9 @@ const proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], 
     PYTHONPATH: '.',
     DATA_DIR: dataDir,
     SECRET_KEY: 'e2e-secret-key-do-not-use-in-prod',
+    // The browser reaches the app through the Vite dev server, which proxies
+    // /api here. Plain http, so the cookie is dum_session without Secure.
+    PUBLIC_ORIGIN: 'http://localhost:5173',
     TZ: 'America/Chicago',
   },
   stdio: 'inherit',

@@ -14,7 +14,7 @@ afterEach(() => setDisplayTimezone(null))
 
 describe('timezone bootstrap', () => {
   it('sets the display timezone from the settings endpoint after login', async () => {
-    localStorage.setItem('token', 'test-token')
+    localStorage.setItem('signedIn', 'test-session')
     localStorage.setItem('user', JSON.stringify({ id: 1, username: 'admin', role: 'admin' }))
     server.use(
       http.get('/api/auth/setup-required', () => HttpResponse.json({ setup_required: false })),

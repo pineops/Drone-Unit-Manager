@@ -1,6 +1,7 @@
 /**
  * Centralized API client for all backend communication.
- * Handles authentication headers, token management, and error sanitization.
+ * Sends the HttpOnly session cookie with every request (page scripts never see
+ * it), returns to sign-in when the session has ended, and sanitizes errors.
  */
 
 /** @type {string} Base URL prefix for all API requests. */
@@ -15,21 +16,33 @@ const INLINE_SAFE_TYPES = new Set([
   'application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff',
 ])
 
+/** Same-origin requests carry the session cookie; it is never sent elsewhere. */
+const CREDENTIALS = 'same-origin'
+
+/** Requests whose 401 means something other than an ended session: a wrong
+ *  password at sign-in, and signing out of a session that already ended. */
+const NO_REDIRECT_ON_401 = new Set(['/auth/login', '/auth/logout'])
+
+/** localStorage key that says this browser is signed in. Not a credential: the
+ *  session is the HttpOnly cookie. Each sign-in writes a new value, so other
+ *  tabs can tell a sign-in from a sign-out, and its removal signs every tab out. */
+export const SIGNED_IN_KEY = 'signedIn'
+
 /** Module-level guard so several concurrent 401s trigger only one logout +
  *  redirect, instead of each clobbering location.href and stacking toasts. */
 let sessionExpired = false
 
-/** Clear stored credentials and redirect to login exactly once per session. */
+/** Forget the signed-in user and return to sign-in exactly once per session. */
 function handleUnauthorized() {
   if (sessionExpired) return
   sessionExpired = true
-  localStorage.removeItem('token')
+  localStorage.removeItem(SIGNED_IN_KEY)
   localStorage.removeItem('user')
   globalThis.location.href = '/login'
 }
 
 /** Re-arm the once-per-session logout guard after a successful (re-)login, so a
- *  future 401 in the same tab can again clear credentials and redirect. */
+ *  future 401 in the same tab can again return to sign-in. */
 export function resetSessionExpired() {
   sessionExpired = false
 }
@@ -155,8 +168,8 @@ async function throwSanitizedError(res) {
 }
 
 /**
- * Core fetch wrapper that attaches auth headers and handles common error cases.
- * On 401 responses, clears stored credentials and redirects to login.
+ * Core fetch wrapper that sends the session cookie and handles common error cases.
+ * On 401 responses, returns to sign-in.
  * Sanitizes error messages to prevent leaking internal server details.
  * @param {string} path - API endpoint path (appended to API_BASE).
  * @param {RequestInit} [options={}] - Fetch options (method, body, headers, etc.).
@@ -164,14 +177,10 @@ async function throwSanitizedError(res) {
  * @throws {Error} On non-OK responses with a sanitized error message.
  */
 async function request(path, options = {}) {
-  const token = localStorage.getItem('token')
   const { signal: callerSignal, timeout, ...rest } = options
   const headers = {
     'Content-Type': 'application/json',
     ...options.headers,
-  }
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`
   }
 
   // Abort the request if it outlives the timeout, while still honoring a
@@ -182,7 +191,7 @@ async function request(path, options = {}) {
 
   let res
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...rest, headers, signal })
+    res = await fetch(`${API_BASE}${path}`, { ...rest, headers, signal, credentials: CREDENTIALS })
   } catch (err) {
     if (err?.name === 'TimeoutError') {
       throw new Error('The request timed out. Please try again.')
@@ -192,11 +201,11 @@ async function request(path, options = {}) {
     if (timeoutId) clearTimeout(timeoutId)
   }
 
-  // Automatic session expiry: clear credentials and redirect on 401 (once).
-  // A 401 from the login request itself is a bad-credentials error, not an
-  // expired session, so let it fall through to the sanitization path below and
-  // surface the real detail for LoginPage to render inline.
-  if (res.status === 401 && path !== '/auth/login') {
+  // Automatic session expiry: return to sign-in on 401 (once). A 401 from the
+  // login request itself is a bad-credentials error, not an expired session, so
+  // let it fall through to the sanitization path below and surface the real
+  // detail for LoginPage to render inline.
+  if (res.status === 401 && !NO_REDIRECT_ON_401.has(path)) {
     handleUnauthorized()
     throw httpError('Session expired. Please log in again.', 401)
   }
@@ -214,7 +223,7 @@ async function request(path, options = {}) {
 /**
  * Run a fetch with the same timeout/AbortController behavior request() uses,
  * honoring a caller-provided signal (whichever fires first wins). On 401 it
- * clears credentials and redirects via handleUnauthorized(). Used by the
+ * returns to sign-in via handleUnauthorized(). Used by the
  * blob-download and upload helpers so they get parity with request().
  * @param {string} url - Fully qualified URL to fetch.
  * @param {RequestInit} init - Fetch init (method, headers, body).
@@ -238,7 +247,7 @@ async function fetchWithTimeout(url, init, options = {}) {
 
   let res
   try {
-    res = await fetch(url, { ...init, signal })
+    res = await fetch(url, { ...init, signal, credentials: CREDENTIALS })
   } catch (err) {
     if (err?.name === 'TimeoutError') {
       throw new Error('The request timed out. Please try again.')
@@ -290,7 +299,7 @@ export function getSection(allowed, path, fallback, options) {
 
 /**
  * API client with convenience methods for each HTTP verb.
- * All methods automatically include auth tokens and handle errors.
+ * All methods send the session cookie and handle errors.
  */
 export const api = {
   /** @param {string} path - GET endpoint. @param {RequestInit} [options] - Extra fetch options (e.g. { signal }). @returns {Promise<Object>} */
@@ -314,13 +323,9 @@ export const api = {
    * @returns {Promise<void>}
    */
   downloadPost: async (path, body, options = {}) => {
-    const token = localStorage.getItem('token')
     const res = await fetchWithTimeout(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }, options)
     if (!res.ok) throw new Error('Download failed')
@@ -346,10 +351,7 @@ export const api = {
    */
   download: async (path, options = {}) => {
     const { onProgress, ...fetchOptions } = options
-    const token = localStorage.getItem('token')
-    const res = await fetchWithTimeout(`${API_BASE}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }, fetchOptions)
+    const res = await fetchWithTimeout(`${API_BASE}${path}`, {}, fetchOptions)
     if (!res.ok) throw new Error('Download failed')
     const blob = onProgress && res.body ? await readWithProgress(res, onProgress) : await res.blob()
     const filename = parseFilename(res.headers.get('Content-Disposition'), 'export.csv')
@@ -371,10 +373,7 @@ export const api = {
    * @returns {Promise<void>}
    */
   openFile: async (path, options = {}) => {
-    const token = localStorage.getItem('token')
-    const res = await fetchWithTimeout(`${API_BASE}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }, options)
+    const res = await fetchWithTimeout(`${API_BASE}${path}`, {}, options)
     if (!res.ok) throw new Error('Could not open file')
     const type = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase()
     const data = await res.blob()
@@ -394,17 +393,14 @@ export const api = {
     URL.revokeObjectURL(url)
   },
   /**
-   * GET a stored file as a Blob with the session token, for images an <img>
-   * cannot load itself (a bare img request sends no Authorization header).
+   * GET a stored file as a Blob with the session cookie, for files shown from a
+   * blob: URL (a decoded preview, or a load whose failure must be reported).
    * @param {string} path - API endpoint path serving the file.
    * @param {{timeout?: number, signal?: AbortSignal}} [options={}]
    * @returns {Promise<Blob>}
    */
   blob: async (path, options = {}) => {
-    const token = localStorage.getItem('token')
-    const res = await fetchWithTimeout(`${API_BASE}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }, options)
+    const res = await fetchWithTimeout(`${API_BASE}${path}`, {}, options)
     if (!res.ok) throw httpError('Could not load file', res.status)
     return res.blob()
   },
@@ -420,14 +416,9 @@ export const api = {
    * @returns {Promise<Object>} Parsed JSON response body.
    */
   upload: async (path, formData, extraHeaders = {}, options = {}) => {
-    const token = localStorage.getItem('token')
-    const headers = {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...extraHeaders,
-    }
     const res = await fetchWithTimeout(`${API_BASE}${path}`, {
       method: 'POST',
-      headers,
+      headers: extraHeaders,
       body: formData,
     }, options)
     if (!res.ok) {

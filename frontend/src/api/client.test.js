@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { http, HttpResponse, delay } from 'msw'
 import { server } from '@/test/server'
-import { api, getIfAllowed, getSection, resetSessionExpired } from '@/api/client'
+import { api, getIfAllowed, getSection, resetSessionExpired, SIGNED_IN_KEY } from '@/api/client'
 
 beforeEach(() => {
   // sessionExpired is module-level state; re-arm it so the 401 guard tests
@@ -19,15 +19,19 @@ describe('api verbs', () => {
     expect(await api.get('/things')).toEqual({ ok: true })
   })
 
-  it('GET sends Authorization when a token is stored', async () => {
+  it('GET sends the session cookie and never an Authorization header', async () => {
+    // A sign-in token left from before sessions moved to a cookie is ignored.
     localStorage.setItem('token', 'abc123')
-    let auth = null
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    let auth = 'unset'
     server.use(http.get('/api/things', ({ request }) => {
       auth = request.headers.get('Authorization')
       return HttpResponse.json({})
     }))
     await api.get('/things')
-    expect(auth).toBe('Bearer abc123')
+    expect(auth).toBeNull()
+    expect(fetchSpy.mock.calls[0][1].credentials).toBe('same-origin')
+    fetchSpy.mockRestore()
   })
 
   it('GET omits Authorization when no token is stored', async () => {
@@ -92,11 +96,11 @@ describe('api verbs', () => {
 })
 
 describe('401 handling', () => {
-  it('throws session-expired, clears credentials, and redirects once across concurrent 401s', async () => {
+  it('throws session-expired, forgets the sign-in, and redirects once across concurrent 401s', async () => {
     // Stub a writable href but keep a real origin so fetch can still resolve
     // the relative /api URL.
     vi.stubGlobal('location', { href: 'http://localhost/', origin: 'http://localhost' })
-    localStorage.setItem('token', 'x')
+    localStorage.setItem(SIGNED_IN_KEY, 'x')
     localStorage.setItem('user', JSON.stringify({ id: 1 }))
     server.use(http.get('/api/secure', () => new HttpResponse(null, { status: 401 })))
 
@@ -107,7 +111,7 @@ describe('401 handling', () => {
       expect(r.reason).toBeInstanceOf(Error)
       expect(r.reason.message).toBe('Session expired. Please log in again.')
     }
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
     expect(globalThis.location.href).toBe('/login')
   })
@@ -135,7 +139,7 @@ describe('401 handling', () => {
     // global 401 handler must be exempt for /auth/login so LoginPage can show
     // an inline error instead of clearing storage and redirecting.
     vi.stubGlobal('location', { href: 'http://localhost/login', origin: 'http://localhost' })
-    localStorage.setItem('token', 'x')
+    localStorage.setItem(SIGNED_IN_KEY, 'x')
     localStorage.setItem('user', JSON.stringify({ id: 1 }))
     server.use(http.post('/api/auth/login', () =>
       HttpResponse.json({ detail: 'Invalid credentials' }, { status: 401 })))
@@ -144,10 +148,20 @@ describe('401 handling', () => {
     await expect(api.post('/auth/login', { username: 'a', password: 'b' }))
       .rejects.toThrow('Invalid credentials')
 
-    // No credential clearing and no redirect.
-    expect(localStorage.getItem('token')).toBe('x')
+    // No sign-out and no redirect.
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toBe('x')
     expect(localStorage.getItem('user')).toBe(JSON.stringify({ id: 1 }))
     expect(globalThis.location.href).toBe('http://localhost/login')
+  })
+
+  it('does NOT redirect on a 401 from /auth/logout', async () => {
+    // Signing out of a session the server already ended is not an expiry to
+    // report; the caller has already signed this browser out.
+    vi.stubGlobal('location', { href: 'http://localhost/', origin: 'http://localhost' })
+    server.use(http.post('/api/auth/logout', () => new HttpResponse(null, { status: 401 })))
+
+    await expect(api.post('/auth/logout')).rejects.toThrow()
+    expect(globalThis.location.href).toBe('http://localhost/')
   })
 })
 
@@ -389,15 +403,18 @@ describe('upload', () => {
     expect(err.message).not.toContain('/app/')
   })
 
-  it('sends Authorization when a token is stored', async () => {
+  it('never sends Authorization, even with an old token stored', async () => {
     localStorage.setItem('token', 'tok')
-    let auth = null
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    let auth = 'unset'
     server.use(http.post('/api/import', ({ request }) => {
       auth = request.headers.get('Authorization')
       return HttpResponse.json({})
     }))
     await api.upload('/import', new FormData())
-    expect(auth).toBe('Bearer tok')
+    expect(auth).toBeNull()
+    expect(fetchSpy.mock.calls[0][1].credentials).toBe('same-origin')
+    fetchSpy.mockRestore()
   })
 
   it('omits Authorization when no token is stored', async () => {
@@ -411,17 +428,17 @@ describe('upload', () => {
   })
 })
 
-describe('download auth headers', () => {
-  it('api.download sends Authorization when a token is stored', async () => {
+describe('download credentials', () => {
+  it('api.download never sends Authorization, even with an old token stored', async () => {
     const { spy } = spyOnAnchor()
     localStorage.setItem('token', 'tok')
-    let auth = null
+    let auth = 'unset'
     server.use(http.get('/api/file', ({ request }) => {
       auth = request.headers.get('Authorization')
       return new HttpResponse('data')
     }))
     await api.download('/file')
-    expect(auth).toBe('Bearer tok')
+    expect(auth).toBeNull()
     spy.mockRestore()
   })
 
@@ -437,16 +454,16 @@ describe('download auth headers', () => {
     spy.mockRestore()
   })
 
-  it('api.downloadPost sends Authorization when a token is stored', async () => {
+  it('api.downloadPost never sends Authorization, even with an old token stored', async () => {
     const { spy } = spyOnAnchor()
     localStorage.setItem('token', 'tok')
-    let auth = null
+    let auth = 'unset'
     server.use(http.post('/api/file', ({ request }) => {
       auth = request.headers.get('Authorization')
       return new HttpResponse('data')
     }))
     await api.downloadPost('/file', { q: 1 })
-    expect(auth).toBe('Bearer tok')
+    expect(auth).toBeNull()
     spy.mockRestore()
   })
 

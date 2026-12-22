@@ -29,12 +29,12 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
   })
 
-  it('submits credentials, stores the token on success', async () => {
+  it('submits credentials and marks this browser signed in on success', async () => {
     let body = null
     server.use(http.post('/api/auth/login', async ({ request }) => {
       body = await request.json()
+      // The session itself is the HttpOnly cookie the server sets.
       return HttpResponse.json({
-        token: 'jwt-success',
         user: { id: 1, username: 'admin', role: 'admin' },
       })
     }))
@@ -44,11 +44,12 @@ describe('LoginPage', () => {
     await user.type(screen.getByLabelText('Password'), 'hunter2pass')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
 
-    await waitFor(() => expect(localStorage.getItem('token')).toBe('jwt-success'))
+    await waitFor(() => expect(localStorage.getItem('signedIn')).toBeTruthy())
+    expect(localStorage.getItem('token')).toBeNull()
     expect(body).toEqual({ username: 'admin', password: 'hunter2pass' })
   })
 
-  it('shows an inline error on bad credentials and does not store a token', async () => {
+  it('shows an inline error on bad credentials and does not mark the browser signed in', async () => {
     server.use(http.post('/api/auth/login', () =>
       HttpResponse.json({ detail: 'Invalid username or password' }, { status: 401 })))
 
@@ -64,7 +65,7 @@ describe('LoginPage', () => {
     // The real backend detail surfaces inline (not "Session expired"), and the
     // form is still shown (no redirect).
     expect(await screen.findByText('Invalid username or password')).toBeInTheDocument()
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
   })
 })

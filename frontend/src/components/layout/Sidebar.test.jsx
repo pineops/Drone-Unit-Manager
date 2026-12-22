@@ -147,11 +147,11 @@ describe('Sidebar logout', () => {
       <Sidebar mobileOpen={false} onMobileClose={() => {}} />, { role: 'admin' })
 
     await screen.findByRole('link', { name: /Dashboard/ })
-    expect(localStorage.getItem('token')).toBe('test-token')
+    expect(localStorage.getItem('signedIn')).toBe('test-session')
 
     await user.click(screen.getByRole('button', { name: 'Log out' }))
-    // logout() clears the stored credentials.
-    expect(localStorage.getItem('token')).toBeNull()
+    // logout() forgets this browser's sign-in.
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
   })
 })
