@@ -30,8 +30,8 @@ const ACTIONS = [
   'enrich_run', 'export', 'hold', 'import', 'link', 'login', 'login_blocked', 'login_failed',
   'logout', 'merge', 'password_change', 'password_reset', 'purge', 'reactivate', 'read', 'recalculate',
   'release_hold', 'reset', 'restore', 'restore_held_item', 'retire', 'send_notices', 'send_reminders', 'send_test',
-  'setup', 'sync', 'sync_deep', 'sync_run', 'telemetry_sync', 'unapprove', 'unlink', 'update',
-  'upload', 'view',
+  'sessions_ended', 'setup', 'sign_out_others', 'sync', 'sync_deep', 'sync_run', 'telemetry_sync', 'unapprove',
+  'unlink', 'update', 'upload', 'view',
 ]
 
 // Roughly what the 200px details column fits at this font size. Only used to

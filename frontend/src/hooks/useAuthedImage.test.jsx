@@ -9,9 +9,9 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('useAuthedImage', () => {
-  it('fetches an /api/ image with the session token and returns a blob URL', async () => {
-    localStorage.setItem('token', 'test-token')
-    let auth = null
+  it('fetches an /api/ image with the session cookie and returns a blob URL', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    let auth = 'unset'
     server.use(http.get('/api/pilots/7/photo/view', ({ request }) => {
       auth = request.headers.get('Authorization')
       return new HttpResponse(PNG, { headers: { 'Content-Type': 'image/png' } })
@@ -20,7 +20,8 @@ describe('useAuthedImage', () => {
     const { result } = renderHook(() => useAuthedImage('/api/pilots/7/photo/view?t=1'))
     expect(result.current).toBeNull()
     await waitFor(() => expect(result.current).toBe('blob:pilot-7'))
-    expect(auth).toBe('Bearer test-token')
+    expect(auth).toBeNull()
+    expect(fetchSpy.mock.calls[0][1].credentials).toBe('same-origin')
   })
 
   it('revokes the blob URL on unmount', async () => {

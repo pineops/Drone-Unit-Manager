@@ -61,7 +61,7 @@ describe('SetupPage', () => {
     server.use(http.post('/api/auth/setup', async ({ request }) => {
       body = await request.json()
       sentToken = request.headers.get('X-Install-Token')
-      return HttpResponse.json({ token: 'setup-token' })
+      return HttpResponse.json({ user: { id: 1, username: 'admin', role: 'admin' } })
     }))
 
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
@@ -77,7 +77,9 @@ describe('SetupPage', () => {
     expect(await screen.findByText('Account created')).toBeInTheDocument()
     expect(body.username).toBe('admin')
     expect(sentToken).toBe('the-install-token')
-    expect(localStorage.getItem('token')).toBe('setup-token')
+    // Signed in by the session cookie the server set; the page keeps only a marker.
+    expect(localStorage.getItem('signedIn')).toBeTruthy()
+    expect(localStorage.getItem('token')).toBeNull()
   })
 
   it('shows the recovery banner and lands on the admin-fields step in recovery mode', () => {
@@ -96,7 +98,7 @@ describe('SetupPage', () => {
     let sentToken = null
     server.use(http.post('/api/auth/setup', async ({ request }) => {
       sentToken = request.headers.get('X-Install-Token')
-      return HttpResponse.json({ token: 't', user: { id: 1, username: 'chief', role: 'admin' } })
+      return HttpResponse.json({ user: { id: 1, username: 'chief', role: 'admin' } })
     }))
     const { user } = renderWithProviders(<SetupPage recovery />, { route: '/setup' })
     await user.type(screen.getByLabelText('Username'), 'chief')
@@ -112,7 +114,7 @@ describe('SetupPage', () => {
     // Writable location so the redirect does not navigate the jsdom window.
     vi.stubGlobal('location', { href: 'http://localhost/setup', origin: 'http://localhost' })
     server.use(http.post('/api/auth/setup', () =>
-      HttpResponse.json({ token: 'reclaimed', user: { id: 1, username: 'chief', role: 'admin' } })))
+      HttpResponse.json({ user: { id: 1, username: 'chief', role: 'admin' } })))
     const { user } = renderWithProviders(<SetupPage recovery />, { route: '/setup' })
     await user.type(screen.getByLabelText('Username'), 'chief')
     await user.type(screen.getByLabelText('Password'), 'Recovered1234')
@@ -121,7 +123,7 @@ describe('SetupPage', () => {
     await user.click(screen.getByRole('button', { name: /Reactivate & Sign In/ }))
 
     await waitFor(() => expect(globalThis.location.href).toBe('/'))
-    expect(localStorage.getItem('token')).toBe('reclaimed')
+    expect(localStorage.getItem('signedIn')).toBeTruthy()
     expect(screen.queryByText('Account created')).not.toBeInTheDocument()
   })
 
@@ -145,7 +147,7 @@ describe('SetupPage', () => {
     let setupBody = null
     server.use(http.post('/api/auth/setup', async ({ request }) => {
       setupBody = await request.json()
-      return HttpResponse.json({ token: 't', user: { id: 1, username: 'admin', role: 'admin' } })
+      return HttpResponse.json({ user: { id: 1, username: 'admin', role: 'admin' } })
     }))
     const { user } = renderWithProviders(<SetupPage />)
 

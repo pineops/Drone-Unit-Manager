@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { api } from '@/api/client'
+import { api, SIGNED_IN_KEY } from '@/api/client'
 import { Shield, ArrowRight, Upload, Loader2, Image as ImageIcon, Mail, Plug, FileUp, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { QuadcopterIcon } from '@/components/icons/QuadcopterIcon'
 import { TIMEZONES, inSequence } from '@/lib/utils'
@@ -127,7 +127,8 @@ export default function SetupPage({ recovery = false }) {
     setLoading(true)
     try {
       const result = await api.post('/auth/setup', form, { headers: { 'X-Install-Token': installToken } })
-      localStorage.setItem('token', result.token)
+      // Setup signs the new admin in by cookie; mark this browser signed in.
+      localStorage.setItem(SIGNED_IN_KEY, String(Date.now()))
       // A reclaimed install already has its logo, settings and data, so go
       // straight into the app. A fresh install moves to optional setup (logo,
       // Skydio, SMTP, initial import).

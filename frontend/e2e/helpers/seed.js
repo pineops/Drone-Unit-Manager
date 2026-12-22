@@ -2,19 +2,30 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const API = 'http://localhost:8000/api'
+// What start-backend.mjs sets PUBLIC_ORIGIN to. A change made with the session
+// cookie must name it, as the browser does for the app's own pages.
+const APP_ORIGIN = 'http://localhost:5173'
+// The session cookie's name on a plain-http origin.
+const SESSION_COOKIE = 'dum_session'
 
-// Prefer getAdminToken() over apiLogin() in specs — the suite shares a per-IP
+// Prefer getAdminToken() over apiLogin() in specs: the suite shares a per-IP
 // 5-logins/60s rate limit; only global-setup and auth.spec should spend real logins.
-// Reads the admin JWT straight from the storageState global-setup wrote; no HTTP.
+// Reads the admin session cookie straight from the storageState global-setup
+// wrote; no HTTP.
 function tokenFromState(name) {
   const file = path.resolve(process.cwd(), `e2e/.auth/${name}.json`)
   const state = JSON.parse(readFileSync(file, 'utf8'))
-  for (const origin of state.origins ?? []) {
-    for (const item of origin.localStorage ?? []) {
-      if (item.name === 'token') return item.value
-    }
-  }
-  throw new Error(`tokenFromState: no localStorage 'token' in ${file}`)
+  const cookie = (state.cookies ?? []).find(c => c.name === SESSION_COOKIE)
+  if (cookie) return cookie.value
+  throw new Error(`tokenFromState: no ${SESSION_COOKIE} cookie in ${file}`)
+}
+
+/** The session cookie a sign-in response set. */
+function sessionFromResponse(res) {
+  const header = res.headersArray().find(h => h.name.toLowerCase() === 'set-cookie' &&
+    h.value.startsWith(`${SESSION_COOKIE}=`))
+  if (!header) throw new Error(`no ${SESSION_COOKIE} cookie in the sign-in response`)
+  return header.value.split(';')[0].slice(SESSION_COOKIE.length + 1)
 }
 
 export function getAdminToken() {
@@ -29,15 +40,17 @@ export function getPilotToken() {
 export async function apiLogin(request, username, password) {
   const res = await request.post(`${API}/auth/login`, { data: { username, password } })
   if (!res.ok()) throw new Error(`login failed: ${res.status()} ${await res.text()}`)
-  return (await res.json()).token
+  return sessionFromResponse(res)
 }
 
+/** Calls the API as the session `token` names, from the app's own origin. */
 export function api(request, token) {
-  const headers = { Authorization: `Bearer ${token}` }
+  const headers = { Cookie: `${SESSION_COOKIE}=${token}`, Origin: APP_ORIGIN }
   return {
     get: (p) => request.get(`${API}${p}`, { headers }),
     post: (p, data) => request.post(`${API}${p}`, { headers, data }),
     patch: (p, data) => request.patch(`${API}${p}`, { headers, data }),
+    put: (p, data) => request.put(`${API}${p}`, { headers, data }),
     del: (p) => request.delete(`${API}${p}`, { headers }),
   }
 }

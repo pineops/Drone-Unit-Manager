@@ -3,16 +3,16 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import {
-  apiLogin, createUser, createVehicle, createPilotRecord,
+  api, apiLogin, createUser, createVehicle, createPilotRecord,
   createFlight, createCertType, createPilotCertification,
 } from './helpers/seed.js'
 
 const APP = 'http://localhost:5173'
 const ADMIN = { username: 'e2eadmin', password: 'E2eAdminPass1', display: 'E2E Admin', org: 'E2E Unit' }
 const PILOT = { username: 'e2epilot', password: 'E2ePilotPass1' }
-// Signing out revokes every session the user has, so the logout test uses its
-// own account: signing out as the shared admin would revoke the saved admin
-// login every later test runs with.
+// Signing out ends only that browser's session, but the logout test still uses
+// its own account, so nothing it does can touch the saved admin sign-in every
+// later test runs with.
 const LOGOUT_USER = { username: 'e2elogout', password: 'E2eLogoutPass1' }
 
 // start-backend.mjs points the e2e backend's DATA_DIR here; the backend writes
@@ -52,12 +52,22 @@ export default async function globalSetup() {
 
   // Landed authenticated on the dashboard: the sidebar nav is present.
   await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
+
+  // 2) The server, and the page's idle lock, end a session after the idle
+  //    limit without use. The saved sign-ins must outlast a long serial run, so
+  //    set the longest limit over the API, then reload so the page reads it and
+  //    the saved state carries it.
+  const reqCtx = await playwrightRequest.newContext()
+  const adminToken = await apiLogin(reqCtx, ADMIN.username, ADMIN.password)
+  const idle = await api(reqCtx, adminToken).put('/settings', { key: 'idle_lock_minutes', value: '720' })
+  if (!idle.ok()) throw new Error(`idle limit: ${idle.status()} ${await idle.text()}`)
+  await page.reload()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).waitFor({ timeout: 15_000 })
+  await page.waitForFunction(() => localStorage.getItem('idleLockMinutes') === '720', null, { timeout: 15_000 })
   await page.context().storageState({ path: 'e2e/.auth/admin.json' })
   await page.close()
 
-  // 2) Seed a pilot-role login + a small deterministic baseline via the API.
-  const reqCtx = await playwrightRequest.newContext()
-  const adminToken = await apiLogin(reqCtx, ADMIN.username, ADMIN.password)
+  // 3) Seed a pilot-role login + a small deterministic baseline via the API.
 
   await createUser(reqCtx, adminToken, {
     username: PILOT.username, password: PILOT.password, role: 'pilot', display_name: 'E2E Pilot',
@@ -89,7 +99,7 @@ export default async function globalSetup() {
     status: 'complete', issue_date: '2020-01-01', expiration_date: '2022-01-01',
   })
 
-  // 3) Save the pilot storageState by logging in through the real UI.
+  // 4) Save the pilot storageState by logging in through the real UI.
   const pilotPage = await (await browser.newContext()).newPage()
   await pilotPage.goto(`${APP}/login`)
   await pilotPage.getByLabel('Username').fill(PILOT.username)

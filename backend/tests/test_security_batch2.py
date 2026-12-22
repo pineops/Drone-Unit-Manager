@@ -1,4 +1,4 @@
-"""Batch 2 session and auth hardening: token revocation, token lifetime,
+"""Batch 2 session and auth hardening: sessions end when the account changes,
 disabled-account logins, password length, restore hygiene, API token expiry and
 the install token log."""
 
@@ -6,16 +6,15 @@ import logging
 from datetime import datetime, timedelta
 
 import pytest
-import jwt
 
 from app.config import settings
 from app.models.api_token import ApiToken
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.routers import backup as backup_router
-from app.routers.auth import ALGORITHM, create_token
 from app.services.api_tokens import generate_token, hash_token
 from tests.conftest import _seed_user, ADMIN_PASSWORD, PILOT_PASSWORD
+from tests.session_auth import cookie_headers, response_cookie, session_cookie
 
 ME = "/api/auth/me"
 NEW_PASSWORD = "BrandNewPassw0rd!"
@@ -29,73 +28,106 @@ def _login(client, username, password):
     return client.post("/api/auth/login", json={"username": username, "password": password})
 
 
-# 1. Tokens are revoked when the account changes ------------------------------
+def _sign_in(client, username, password):
+    """Sign in and return the session cookie value. The client's own cookie jar
+    is emptied so each request below names its session explicitly."""
+    resp = _login(client, username, password)
+    assert resp.status_code == 200, resp.text
+    raw = response_cookie(resp)
+    client.cookies.clear()
+    return raw
 
-def test_password_change_revokes_old_token_and_issues_a_working_one(client, pilot_user):
-    old = _login(client, "pilot", PILOT_PASSWORD).json()["token"]
-    resp = client.post("/api/auth/change-password", headers=_bearer(old),
+
+# 1. Sessions end when the account changes -------------------------------------
+
+def test_password_change_ends_the_old_session_and_issues_a_working_one(client, pilot_user):
+    old = _sign_in(client, "pilot", PILOT_PASSWORD)
+    resp = client.post("/api/auth/change-password", headers=cookie_headers(old),
                        json={"current_password": PILOT_PASSWORD, "new_password": NEW_PASSWORD})
     assert resp.status_code == 200
-    assert client.get(ME, headers=_bearer(old)).status_code == 401
-    assert client.get(ME, headers=_bearer(resp.json()["token"])).status_code == 200
+    assert "token" not in resp.json()
+    new = response_cookie(resp)
+    client.cookies.clear()
+    assert new and new != old
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
+    assert client.get(ME, headers=cookie_headers(new)).status_code == 200
 
 
-def test_admin_password_reset_revokes_the_users_tokens(client, pilot_user, admin_headers):
-    old = _login(client, "pilot", PILOT_PASSWORD).json()["token"]
+def test_password_change_ends_the_users_other_devices(client, pilot_user):
+    here = _sign_in(client, "pilot", PILOT_PASSWORD)
+    elsewhere = _sign_in(client, "pilot", PILOT_PASSWORD)
+    client.post("/api/auth/change-password", headers=cookie_headers(here),
+                json={"current_password": PILOT_PASSWORD, "new_password": NEW_PASSWORD})
+    client.cookies.clear()
+    assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 401
+
+
+def test_admin_password_reset_ends_the_users_sessions(client, pilot_user, admin_headers):
+    old = _sign_in(client, "pilot", PILOT_PASSWORD)
     client.post(f"/api/auth/users/{pilot_user.id}/reset-password", headers=admin_headers,
                 json={"new_password": NEW_PASSWORD})
-    assert client.get(ME, headers=_bearer(old)).status_code == 401
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
 
 
-def test_role_change_revokes_the_users_tokens(client, pilot_user, admin_headers):
-    old = _login(client, "pilot", PILOT_PASSWORD).json()["token"]
+def test_role_change_ends_the_users_sessions(client, pilot_user, admin_headers):
+    old = _sign_in(client, "pilot", PILOT_PASSWORD)
     client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers, json={"role": "viewer"})
-    assert client.get(ME, headers=_bearer(old)).status_code == 401
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
+
+
+def test_deactivation_ends_the_users_sessions(client, db, pilot_user, admin_headers):
+    old = _sign_in(client, "pilot", PILOT_PASSWORD)
+    client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers, json={"is_active": False})
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
+    pilot_user.is_active = True
+    db.commit()
+    # Turning the account back on does not bring the session back.
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
 
 
 def test_unrelated_profile_edit_keeps_the_session(client, pilot_user, admin_headers):
-    old = _login(client, "pilot", PILOT_PASSWORD).json()["token"]
+    old = _sign_in(client, "pilot", PILOT_PASSWORD)
     client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers, json={"display_name": "Renamed"})
-    assert client.get(ME, headers=_bearer(old)).status_code == 200
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 200
 
 
-def test_logout_revokes_the_token(client, pilot_user):
-    token = _login(client, "pilot", PILOT_PASSWORD).json()["token"]
-    assert client.post("/api/auth/logout", headers=_bearer(token)).status_code == 200
-    assert client.get(ME, headers=_bearer(token)).status_code == 401
+def test_logout_ends_only_this_session(client, pilot_user):
+    here = _sign_in(client, "pilot", PILOT_PASSWORD)
+    elsewhere = _sign_in(client, "pilot", PILOT_PASSWORD)
+    resp = client.post("/api/auth/logout", headers=cookie_headers(here))
+    assert resp.status_code == 200
+    client.cookies.clear()
+    assert client.get(ME, headers=cookie_headers(here)).status_code == 401
+    assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 200
 
 
-def test_revoked_token_cannot_fetch_photos_or_import_backups(client, db, admin_user, tmp_path, monkeypatch):
-    """Image serving and backup import decode tokens on their own paths; a
-    revoked token must be refused there too, not only by the main dependency."""
+def test_ended_session_cannot_fetch_photos_or_import_backups(client, db, admin_user, tmp_path, monkeypatch):
+    """Image serving and backup import check the session on their own paths; an
+    ended session must be refused there too, not only by the main dependency."""
     from app.models.photo import Photo
     monkeypatch.setattr("app.routers.photos.UPLOAD_DIR", str(tmp_path))
     (tmp_path / "p.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     photo = Photo(filename="p.png", original_filename="p.png", mime_type="image/png")
     db.add(photo)
     db.commit()
-    token = create_token(admin_user.id, admin_user.token_version)
-    assert client.get(f"/api/photos/{photo.id}/view", headers=_bearer(token)).status_code == 200
+    raw = session_cookie(admin_user)
+    assert client.get(f"/api/photos/{photo.id}/view", headers=cookie_headers(raw)).status_code == 200
 
-    client.post("/api/auth/logout", headers=_bearer(token))
-    assert client.get(f"/api/photos/{photo.id}/view", headers=_bearer(token)).status_code == 401
-    resp = client.post("/api/backup/import", headers=_bearer(token),
+    client.post("/api/auth/logout", headers=cookie_headers(raw))
+    client.cookies.clear()
+    assert client.get(f"/api/photos/{photo.id}/view", headers=cookie_headers(raw)).status_code == 401
+    resp = client.post("/api/backup/import", headers=cookie_headers(raw),
                        files={"file": ("b.zip", b"PK\x05\x06" + b"\x00" * 18, "application/zip")})
     assert resp.status_code == 401
 
 
-def test_token_from_before_versioning_still_works(client, pilot_user):
-    """Upgrading must not sign everyone out: a token with no version claim is
-    read as version 0, which is where every existing user starts."""
-    now = datetime.utcnow()
-    legacy = jwt.encode({"sub": str(pilot_user.id), "iat": now, "exp": now + timedelta(hours=1)},
-                        settings.SECRET_KEY, algorithm=ALGORITHM)
-    assert client.get(ME, headers=_bearer(legacy)).status_code == 200
-
-
-def test_login_token_lasts_twelve_hours():
-    claims = jwt.decode(create_token(1), options={"verify_signature": False})
-    assert claims["exp"] - claims["iat"] == 12 * 3600
+def test_a_bearer_that_is_not_an_api_token_is_refused(client, admin_user):
+    """Sign-in tokens are gone: a bearer must be an API token, and the cookie
+    is never read alongside one."""
+    raw = session_cookie(admin_user)
+    assert client.get(ME, headers=_bearer(raw)).status_code == 401
+    headers = {**cookie_headers(raw), **_bearer("not-an-api-token")}
+    assert client.get(ME, headers=headers).status_code == 401
 
 
 # 2. Login and password rules ---------------------------------------------------
@@ -150,15 +182,16 @@ def test_restore_keeps_hashes_and_tokens_and_keeps_the_audit_trail(db, admin_use
     assert local.user_id is None  # detached from the replaced user id, name kept
 
 
-def test_login_token_from_before_a_restore_stops_working(client, db, admin_user):
-    """Users come back by id, so without a fresh version a pre-restore token
-    for id N would sign in as whoever is id N in the backup."""
-    old = create_token(admin_user.id, admin_user.token_version)
+def test_session_from_before_a_restore_stops_working(client, db, admin_user):
+    """Users come back by id, so a session kept across a restore for id N would
+    sign in as whoever is id N in the backup. A restore ends every session."""
+    old = session_cookie(admin_user)
     backup_router._restore_main_tables(db, {"users": [
         {"id": admin_user.id, "username": "someone_else", "password_hash": "", "display_name": "Else",
          "role": "admin", "is_active": True},
     ]})
-    assert client.get(ME, headers=_bearer(old)).status_code == 401
+    db.commit()
+    assert client.get(ME, headers=cookie_headers(old)).status_code == 401
 
 
 # 4. API tokens can expire -------------------------------------------------------

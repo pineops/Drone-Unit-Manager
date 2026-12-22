@@ -9,6 +9,13 @@ export const handlers = [
     const stored = localStorage.getItem('user')
     return HttpResponse.json(stored ? JSON.parse(stored) : withPermissions({ id: 1, username: 'admin', role: 'admin' }))
   }),
+  // Sign-out ends the session; the server always answers 200.
+  http.post('/api/auth/logout', () => HttpResponse.json({ ok: true })),
+  // Settings > General lists where the user is signed in: this browser only.
+  http.get('/api/auth/sessions', () => HttpResponse.json([{
+    id: 1, label: 'Chrome on Windows', created_at: '2026-12-01T15:00:00Z',
+    last_seen_at: '2026-12-01T15:30:00Z', current: true,
+  }])),
   http.get('/api/settings/idle_lock_minutes', () =>
     HttpResponse.json({ key: 'idle_lock_minutes', value: '30' })),
   // No unit default layout for the Dashboard and Analytics.

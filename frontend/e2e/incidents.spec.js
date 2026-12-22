@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { createVehicle } from './helpers/seed.js'
+import { createVehicle, getAdminToken } from './helpers/seed.js'
 import { gotoSection } from './helpers/app.js'
 
 // Cross-cutting journey: reporting an incident with the grounding flag set, for
@@ -30,10 +30,8 @@ import { gotoSection } from './helpers/app.js'
 // Login budget: the backend rate-limits logins to 5 per 60s per IP and the
 // serial suite already sits near that ceiling (only global-setup + auth.spec
 // spend real logins). So this spec does NOT call apiLogin; it reuses the admin
-// JWT already present in the admin storageState (localStorage `token`) for the
-// one prerequisite API call. No extra login is spent. (getAdminToken() in
-// helpers/seed.js reads that same token from the storageState file for specs
-// that don't already have a page open.)
+// session cookie saved in the admin storageState for the one prerequisite API
+// call. No extra login is spent.
 
 test.describe('incident grounding journey', () => {
   test('reporting a grounding incident flips an active vehicle to maintenance', async ({ page, request }) => {
@@ -41,10 +39,10 @@ test.describe('incident grounding journey', () => {
     const serial = `E2E-GND-${stamp}`
 
     // --- Step 1: prerequisite ACTIVE vehicle (API seed helper only) ---
-    // Reuse the admin JWT from the loaded admin storageState instead of logging
-    // in again (see "Login budget" note above).
+    // Reuse the admin session from the loaded admin storageState instead of
+    // logging in again (see "Login budget" note above).
     await page.goto('/')
-    const token = await page.evaluate(() => localStorage.getItem('token'))
+    const token = getAdminToken()
     expect(token).toBeTruthy()
     const vehicle = await createVehicle(request, token, {
       serial_number: serial,

@@ -11,14 +11,14 @@ from app.models.checklist import ChecklistCompletion, ChecklistTemplate
 from app.models.flight import Flight
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from tests.conftest import _seed_user
 
 
 @pytest.fixture
 def supervisor_headers(db):
     user = _seed_user(db, username="sup", role="supervisor", password="SuperPassw0rd!!")
-    return {"Authorization": f"Bearer {create_token(user.id)}"}
+    return session_headers(user)
 
 
 def _parse(stamp):

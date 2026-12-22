@@ -170,6 +170,28 @@ an older image, so a rollback needs the data folder copied before the upgrade
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
 
+## Roll back a release with migration 0019 (sessions)
+
+4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
+
+Migration 0019 creates the `sessions` table. An older image cannot undo it,
+so run the downgrade inside the new image before switching back:
+
+1. In the app, take a backup first (Settings, General, Backup & Restore,
+   Export Backup), and copy the data folder as well.
+2. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0018_rolling_requirements
+
+3. Check it reported `Running downgrade 0019_sessions -> 0018_rolling_requirements`.
+4. Set the Repository to the older tag and Apply. The data folder and Extra
+   Parameters stay as they are. `PUBLIC_ORIGIN` can stay; the older release
+   ignores it.
+
+The downgrade drops the `sessions` table, so everyone signs in again on the
+older release. No other data changes: the `users.token_version` column the
+older release uses was kept. API tokens keep working on both.
+
 ## Roll back a release with migration 0011 (role permissions)
 
 3.3.0 is the first release with this migration, so its rollback target is 3.2.3.

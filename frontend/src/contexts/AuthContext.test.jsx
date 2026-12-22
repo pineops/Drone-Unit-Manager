@@ -35,12 +35,11 @@ describe('useAuth guard', () => {
 })
 
 describe('login', () => {
-  it('POSTs /api/auth/login, stores token, sets user, and re-arms the session guard', async () => {
+  it('POSTs /api/auth/login, marks the browser signed in, sets user, and re-arms the session guard', async () => {
     let body = null
     server.use(http.post('/api/auth/login', async ({ request }) => {
       body = await request.json()
       return HttpResponse.json({
-        token: 'jwt-123',
         user: { id: 5, username: 'pat', role: 'pilot' },
       })
     }))
@@ -52,17 +51,19 @@ describe('login', () => {
     })
 
     expect(body).toEqual({ username: 'pat', password: 'secret' })
-    expect(localStorage.getItem('token')).toBe('jwt-123')
+    // The session is the HttpOnly cookie; the page keeps only a marker.
+    expect(localStorage.getItem('signedIn')).toBeTruthy()
+    expect(localStorage.getItem('token')).toBeNull()
     expect(result.current.user).toEqual({ id: 5, username: 'pat', role: 'pilot' })
     expect(returned).toEqual({ id: 5, username: 'pat', role: 'pilot' })
   })
 })
 
 describe('logout', () => {
-  it('clears stored token + user and resets user to null', async () => {
+  it('forgets the sign-in and the user and resets user to null', async () => {
     server.use(
       http.post('/api/auth/login', () =>
-        HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'admin' } })),
+        HttpResponse.json({ user: { id: 1, username: 'a', role: 'admin' } })),
       http.post('/api/auth/logout', () => HttpResponse.json({ ok: true })),
     )
     localStorage.setItem('user', JSON.stringify({ id: 1 }))
@@ -76,46 +77,50 @@ describe('logout', () => {
     act(() => {
       result.current.logout()
     })
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
     expect(result.current.user).toBeNull()
   })
 
-  // Clearing the browser's copy alone would leave a copied token working until
-  // it expired, so logout also revokes on the server, with the old token.
-  it('revokes the session on the server with the token it held', async () => {
-    let authHeader = null
+  // Forgetting the browser's marker alone would leave the session cookie
+  // working, so logout ends the session on the server too.
+  it('ends the session on the server', async () => {
+    let loggedOut = false
     server.use(
       http.post('/api/auth/login', () =>
-        HttpResponse.json({ token: 'tok-to-revoke', user: { id: 1, username: 'a', role: 'admin' } })),
-      http.post('/api/auth/logout', ({ request }) => {
-        authHeader = request.headers.get('Authorization')
+        HttpResponse.json({ user: { id: 1, username: 'a', role: 'admin' } })),
+      http.post('/api/auth/logout', () => {
+        loggedOut = true
         return HttpResponse.json({ ok: true })
       }),
     )
     const { result } = renderAuth()
     await act(async () => { await result.current.login('a', 'b') })
     act(() => { result.current.logout() })
-    await waitFor(() => expect(authHeader).toBe('Bearer tok-to-revoke'))
+    await waitFor(() => expect(loggedOut).toBe(true))
   })
 })
 
 describe('idle lock', () => {
   async function signIn() {
     server.use(http.post('/api/auth/login', () =>
-      HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'pilot' } })))
+      HttpResponse.json({ user: { id: 1, username: 'a', role: 'pilot' } })))
     const view = renderAuth()
     await act(async () => { await view.result.current.login('a', 'b') })
     return view
   }
 
   it('signs out a browser left idle past the limit and leaves a notice', async () => {
+    let loggedOut = false
+    server.use(http.post('/api/auth/logout', () => { loggedOut = true; return HttpResponse.json({ ok: true }) }))
     const { result } = await signIn()
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now() - IDLE_LIMIT_MS - 1000))
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(result.current.user).toBeNull()
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(sessionStorage.getItem(IDLE_NOTICE_KEY)).toBe('1')
+    // The lock ends the session on the server, not only in this browser.
+    await waitFor(() => expect(loggedOut).toBe(true))
   })
 
   it('keeps a recently active session signed in', async () => {
@@ -127,14 +132,75 @@ describe('idle lock', () => {
 
   it('locks on load when the stored session went idle, without calling /auth/me', async () => {
     let meCalled = false
-    server.use(http.get('/api/auth/me', () => { meCalled = true; return HttpResponse.json({ id: 1 }) }))
-    localStorage.setItem('token', 'old-token')
+    let loggedOut = false
+    server.use(
+      http.get('/api/auth/me', () => { meCalled = true; return HttpResponse.json({ id: 1 }) }),
+      http.post('/api/auth/logout', () => { loggedOut = true; return HttpResponse.json({ ok: true }) }),
+    )
+    localStorage.setItem('signedIn', 'old-token')
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now() - IDLE_LIMIT_MS - 1000))
     const { result } = renderAuth()
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toBeNull()
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(meCalled).toBe(false)
+    await waitFor(() => expect(loggedOut).toBe(true))
+  })
+
+  it('drops a sign-in token left from before sessions moved to a cookie', async () => {
+    localStorage.setItem('token', 'old-jwt')
+    const { result } = renderAuth()
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(result.current.user).toBeNull()
+  })
+
+  it('asks the server while there is input, so its idle limit matches this one', async () => {
+    const { result } = await signIn()
+    let calls = 0
+    server.use(http.get('/api/auth/me', () => { calls += 1; return HttpResponse.json({ id: 1, username: 'a', role: 'pilot' }) }))
+    const later = Date.now() + 6 * 60 * 1000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(later - 1000))
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(calls).toBe(1))
+    // Not again until another interval has passed.
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    vi.restoreAllMocks()
+    await act(async () => {})
+    expect(calls).toBe(1)
+    expect(result.current.user).not.toBeNull()
+  })
+
+  it('input tells the server at most once a minute', async () => {
+    await signIn()
+    let calls = 0
+    server.use(http.get('/api/auth/me', () => { calls += 1; return HttpResponse.json({ id: 1, username: 'a', role: 'pilot' }) }))
+    act(() => { globalThis.dispatchEvent(new Event('keydown')) })
+    await act(async () => {})
+    expect(calls).toBe(0)
+
+    const later = Date.now() + 61 * 1000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    act(() => { globalThis.dispatchEvent(new Event('keydown')) })
+    await waitFor(() => expect(calls).toBe(1))
+    act(() => { globalThis.dispatchEvent(new Event('pointerdown')) })
+    vi.restoreAllMocks()
+    await act(async () => {})
+    expect(calls).toBe(1)
+  })
+
+  it('asks nothing while there has been no input', async () => {
+    await signIn()
+    let calls = 0
+    server.use(http.get('/api/auth/me', () => { calls += 1; return HttpResponse.json({ id: 1 }) }))
+    const signedInAt = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(signedInAt + 6 * 60 * 1000)
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(signedInAt - 60 * 1000))
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    vi.restoreAllMocks()
+    await act(async () => {})
+    expect(calls).toBe(0)
   })
 })
 
@@ -144,7 +210,7 @@ describe('configured idle limit', () => {
   async function signInWithLimit(limit) {
     server.use(
       http.post('/api/auth/login', () =>
-        HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'pilot' } })),
+        HttpResponse.json({ user: { id: 1, username: 'a', role: 'pilot' } })),
       http.get('/api/settings/idle_lock_minutes', () => limit()),
     )
     const view = renderAuth()
@@ -196,7 +262,7 @@ describe('configured idle limit', () => {
   })
 
   it('uses the stored limit when the page is reopened', async () => {
-    localStorage.setItem('token', 'old-token')
+    localStorage.setItem('signedIn', 'old-token')
     localStorage.setItem('idleLockMinutes', '480')
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now() - 120 * MINUTE))
     server.use(
@@ -212,7 +278,7 @@ describe('all tabs lock together', () => {
   async function signIn() {
     server.use(
       http.post('/api/auth/login', () =>
-        HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'pilot' } })),
+        HttpResponse.json({ user: { id: 1, username: 'a', role: 'pilot' } })),
       http.get('/api/settings/idle_lock_minutes', () =>
         HttpResponse.json({ key: 'idle_lock_minutes', value: '30' })),
     )
@@ -230,27 +296,27 @@ describe('all tabs lock together', () => {
 
   it('logout in another tab locks this tab', async () => {
     const { result } = await signIn()
-    otherTabRemoves('token')
+    otherTabRemoves('signedIn')
     expect(result.current.user).toBeNull()
   })
 
   it('idle lock in another tab locks this tab', async () => {
     const { result } = await signIn()
     localStorage.removeItem(LAST_ACTIVITY_KEY)
-    otherTabRemoves('token')
+    otherTabRemoves('signedIn')
     expect(result.current.user).toBeNull()
   })
 
   it('an idle lock in another tab leaves the notice here too', async () => {
     await signIn()
     localStorage.setItem(IDLE_LOCKED_KEY, '1')
-    otherTabRemoves('token')
+    otherTabRemoves('signedIn')
     expect(sessionStorage.getItem(IDLE_NOTICE_KEY)).toBe('1')
   })
 
   it('a logout in another tab leaves no notice here', async () => {
     await signIn()
-    otherTabRemoves('token')
+    otherTabRemoves('signedIn')
     expect(sessionStorage.getItem(IDLE_NOTICE_KEY)).toBeNull()
   })
 
@@ -278,27 +344,27 @@ describe('all tabs lock together', () => {
   describe('a different sign-in in another tab', () => {
     const OTHER = { id: 2, username: 'b', role: 'viewer' }
 
-    it('loads the user the new token belongs to', async () => {
+    it('loads the user the new sign-in belongs to', async () => {
       const { result } = await signIn()
       server.use(http.get('/api/auth/me', () => HttpResponse.json(OTHER)))
-      localStorage.setItem('token', 't2')
-      act(() => { globalThis.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: 't2' })) })
+      localStorage.setItem('signedIn', 't2')
+      act(() => { globalThis.dispatchEvent(new StorageEvent('storage', { key: 'signedIn', newValue: 't2' })) })
       await waitFor(() => expect(result.current.user).toEqual(OTHER))
     })
 
     it('is caught at the next check when this tab missed the event', async () => {
       const { result } = await signIn()
       server.use(http.get('/api/auth/me', () => HttpResponse.json(OTHER)))
-      localStorage.setItem('token', 't2')
+      localStorage.setItem('signedIn', 't2')
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       await waitFor(() => expect(result.current.user).toEqual(OTHER))
     })
 
-    it('signs this tab out when the new token is refused', async () => {
+    it('signs this tab out when the new sign-in is refused', async () => {
       vi.stubGlobal('location', { href: 'http://localhost/', origin: 'http://localhost' })
       const { result } = await signIn()
       server.use(http.get('/api/auth/me', () => new HttpResponse(null, { status: 401 })))
-      localStorage.setItem('token', 't2')
+      localStorage.setItem('signedIn', 't2')
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       await waitFor(() => expect(result.current.user).toBeNull())
     })
@@ -308,14 +374,17 @@ describe('all tabs lock together', () => {
       let answerOlder
       const olderAnswered = new Promise(resolve => { answerOlder = resolve })
       const { result } = await signIn()
-      server.use(http.get('/api/auth/me', async ({ request }) => {
-        if (request.headers.get('Authorization') !== 'Bearer t2') return HttpResponse.json(THIRD)
+      // The first reload (for t2) answers only after the second (for t3).
+      let calls = 0
+      server.use(http.get('/api/auth/me', async () => {
+        calls += 1
+        if (calls > 1) return HttpResponse.json(THIRD)
         await olderAnswered
         return HttpResponse.json(OTHER)
       }))
       const otherTabSignsIn = (token) => {
-        localStorage.setItem('token', token)
-        act(() => { globalThis.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: token })) })
+        localStorage.setItem('signedIn', token)
+        act(() => { globalThis.dispatchEvent(new StorageEvent('storage', { key: 'signedIn', newValue: token })) })
       }
       otherTabSignsIn('t2')
       otherTabSignsIn('t3')
@@ -327,7 +396,7 @@ describe('all tabs lock together', () => {
       expect(result.current.user).toEqual(THIRD)
     })
 
-    it('asks nothing while the token is the one this tab signed in with', async () => {
+    it('asks nothing while the sign-in is the one this tab signed in with', async () => {
       let calls = 0
       await signIn()
       server.use(http.get('/api/auth/me', () => { calls += 1; return HttpResponse.json(OTHER) }))
@@ -345,7 +414,7 @@ describe('all tabs lock together', () => {
 
   it('input in a locked tab does not renew the stamp', async () => {
     const { result } = await signIn()
-    localStorage.removeItem('token')
+    localStorage.removeItem('signedIn')
     localStorage.removeItem(LAST_ACTIVITY_KEY)
     const later = Date.now() + 60 * 1000
     vi.spyOn(Date, 'now').mockReturnValue(later)
@@ -356,9 +425,9 @@ describe('all tabs lock together', () => {
     expect(result.current.user).toBeNull()
   })
 
-  it('a missing stamp with no token counts as locked', async () => {
+  it('a missing stamp with no sign-in counts as locked', async () => {
     const { result } = await signIn()
-    localStorage.removeItem('token')
+    localStorage.removeItem('signedIn')
     localStorage.removeItem(LAST_ACTIVITY_KEY)
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(result.current.user).toBeNull()
@@ -368,7 +437,7 @@ describe('all tabs lock together', () => {
 describe('updateUser', () => {
   it('merges partial updates into the current user', async () => {
     server.use(http.post('/api/auth/login', () =>
-      HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'admin' } })))
+      HttpResponse.json({ user: { id: 1, username: 'a', role: 'admin' } })))
 
     const { result } = renderAuth()
     await act(async () => {
@@ -395,7 +464,7 @@ describe('isAdmin', () => {
     ['viewer', false],
   ])('role %s yields isAdmin %s, even with no permissions map', async (role, expected) => {
     server.use(http.post('/api/auth/login', () =>
-      HttpResponse.json({ token: 't', user: { id: 1, username: 'u', role } })))
+      HttpResponse.json({ user: { id: 1, username: 'u', role } })))
 
     const { result } = renderAuth()
     await act(async () => {
@@ -424,7 +493,7 @@ describe('isAdmin', () => {
 describe('permission helpers', () => {
   async function signedInWith(permissions) {
     server.use(http.post('/api/auth/login', () =>
-      HttpResponse.json({ token: 't', user: { id: 1, username: 'u', role: 'pilot', permissions } })))
+      HttpResponse.json({ user: { id: 1, username: 'u', role: 'pilot', permissions } })))
     const view = renderAuth()
     await act(async () => { await view.result.current.login('u', 'p') })
     return view.result
@@ -448,7 +517,7 @@ describe('permission helpers', () => {
 
   it('a missing map grants nothing, even to an admin', async () => {
     server.use(http.post('/api/auth/login', () =>
-      HttpResponse.json({ token: 't', user: { id: 1, username: 'a', role: 'admin' } })))
+      HttpResponse.json({ user: { id: 1, username: 'a', role: 'admin' } })))
     const { result } = renderAuth()
     await act(async () => { await result.current.login('a', 'p') })
     expect(result.current.can('flights.view')).toBe(false)
@@ -486,7 +555,7 @@ describe('permission helpers', () => {
   })
 
   it('loads the permissions the first time from /auth/me', async () => {
-    localStorage.setItem('token', 'stored-token')
+    localStorage.setItem('signedIn', 'stored-token')
     server.use(http.get('/api/auth/me', () =>
       HttpResponse.json({ id: 9, username: 'me', role: 'pilot', permissions: { 'flights.view': 'yes' } })))
     const { result } = renderAuth()
@@ -495,8 +564,8 @@ describe('permission helpers', () => {
 })
 
 describe('mount validation', () => {
-  it('with a stored token, a successful /auth/me sets the user', async () => {
-    localStorage.setItem('token', 'stored-token')
+  it('when marked signed in, a successful /auth/me sets the user', async () => {
+    localStorage.setItem('signedIn', 'stored-token')
     server.use(http.get('/api/auth/me', () =>
       HttpResponse.json({ id: 9, username: 'me', role: 'supervisor' })))
 
@@ -506,35 +575,35 @@ describe('mount validation', () => {
     expect(result.current.loading).toBe(false)
   })
 
-  it('with a stored token, a failed /auth/me clears token + user', async () => {
-    localStorage.setItem('token', 'bad-token')
+  it('when marked signed in, a failed /auth/me forgets the sign-in and user', async () => {
+    localStorage.setItem('signedIn', 'bad-token')
     localStorage.setItem('user', JSON.stringify({ id: 1 }))
     server.use(http.get('/api/auth/me', () => new HttpResponse(null, { status: 500 })))
 
     const { result } = renderAuth()
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toBeNull()
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
   })
 
-  it('with a stored token, a 401 /auth/me clears token + user', async () => {
+  it('when marked signed in, a 401 /auth/me forgets the sign-in and user', async () => {
     // A 401 also drives the client's handleUnauthorized redirect; stub a
     // writable location so it does not navigate the jsdom window.
     vi.stubGlobal('location', { href: 'http://localhost/', origin: 'http://localhost' })
-    localStorage.setItem('token', 'expired-token')
+    localStorage.setItem('signedIn', 'expired-token')
     localStorage.setItem('user', JSON.stringify({ id: 1 }))
     server.use(http.get('/api/auth/me', () => new HttpResponse(null, { status: 401 })))
 
     const { result } = renderAuth()
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toBeNull()
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
   })
 
-  it('without a stored token, mount finishes loading without calling /auth/me', async () => {
-    // No token set; the effect's else-branch just flips loading false.
+  it('when not marked signed in, mount finishes loading without calling /auth/me', async () => {
+    // No marker set; the effect's else-branch just flips loading false.
     const { result } = renderAuth()
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.user).toBeNull()
@@ -548,12 +617,13 @@ describe('refresh on window focus', () => {
   async function signIn(meHandler) {
     const calls = { me: 0 }
     server.use(
-      http.post('/api/auth/login', () => HttpResponse.json({ token: 't', user: ME })),
+      http.post('/api/auth/login', () => HttpResponse.json({ user: ME })),
       http.get('/api/auth/me', (info) => { calls.me += 1; return meHandler(info) }),
     )
     const view = renderAuth()
     await act(async () => { await view.result.current.login('a', 'b') })
-    return { ...view, calls }
+    // The marker this sign-in recorded; a refresh must leave it as it is.
+    return { ...view, calls, marker: localStorage.getItem('signedIn') }
   }
 
   async function focusLater(ms = PAST_THROTTLE_MS) {
@@ -595,7 +665,7 @@ describe('refresh on window focus', () => {
 
   it('keeps the user on a network failure and on a server error', async () => {
     const responses = [() => HttpResponse.error(), () => HttpResponse.json({ detail: 'boom' }, { status: 500 })]
-    const { result, calls } = await signIn(() => responses[calls.me - 1]())
+    const { result, calls, marker } = await signIn(() => responses[calls.me - 1]())
     await focusLater()
     await waitFor(() => expect(calls.me).toBe(1))
     await act(async () => {})
@@ -604,19 +674,19 @@ describe('refresh on window focus', () => {
     await waitFor(() => expect(calls.me).toBe(2))
     await act(async () => {})
     expect(result.current.user).toEqual(ME)
-    expect(localStorage.getItem('token')).toBe('t')
+    expect(localStorage.getItem('signedIn')).toBe(marker)
   })
 
   it.each([
     ['a 200 with an empty body', () => new HttpResponse('', { status: 200 })],
     ['a 204', () => new HttpResponse(null, { status: 204 })],
   ])('keeps the user on %s', async (_name, respond) => {
-    const { result, calls } = await signIn(respond)
+    const { result, calls, marker } = await signIn(respond)
     await focusLater()
     await waitFor(() => expect(calls.me).toBe(1))
     await act(async () => {})
     expect(result.current.user).toEqual(ME)
-    expect(localStorage.getItem('token')).toBe('t')
+    expect(localStorage.getItem('signedIn')).toBe(marker)
   })
 
   it('clears the session on a 401', async () => {
@@ -624,7 +694,7 @@ describe('refresh on window focus', () => {
     const { result } = await signIn(() => new HttpResponse(null, { status: 401 }))
     await focusLater()
     await waitFor(() => expect(result.current.user).toBeNull())
-    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
   })
 
   it('does not ask after signing out', async () => {

@@ -91,7 +91,7 @@ class ProfileUpdate(UserUpdate):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=255)
     new_password: str = Field(min_length=8, max_length=255)
 
 
@@ -129,10 +129,9 @@ class SetupRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=150)
+    password: str = Field(max_length=255)
 
 
 class LoginResponse(BaseModel):
-    token: str
     user: UserOut

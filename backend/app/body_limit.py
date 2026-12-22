@@ -35,13 +35,6 @@ UPLOAD_PATHS = frozenset({
     "/api/vehicles/{vehicle_id}/photo",
 })
 
-# JSON routes whose ordinary requests can pass the default.
-LARGE_JSON_PATHS = frozenset({
-    # The reports page sends the logo inside the request, as base64, and a logo
-    # may be as large as any upload.
-    "/api/reports/generate",
-})
-
 DEFAULT_BODY_LIMIT = 1024 * 1024
 
 # Multipart framing (boundaries, part headers, small form fields) on top of
@@ -50,7 +43,7 @@ FORM_OVERHEAD = 1024 * 1024
 
 
 _SINGLE_FILE_SIZED = re.compile(
-    "|".join(re.sub(r"\{\w+\}", "[^/]+", path) for path in sorted(UPLOAD_PATHS | LARGE_JSON_PATHS))
+    "|".join(re.sub(r"\{\w+\}", "[^/]+", path) for path in sorted(UPLOAD_PATHS))
 )
 
 

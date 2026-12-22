@@ -99,7 +99,7 @@ def test_low_ceiling_gives_caution(client, admin_headers, mock_httpx):
 
 def test_no_weather_data_gives_unknown(client, admin_headers, mock_httpx):
     mock_httpx(_weather_handler())
-    advisory = _briefing(client, admin_headers, lat=999, lon=999)["advisory"]
+    advisory = _briefing(client, admin_headers, lat=-89, lon=179)["advisory"]
     assert advisory["status"] == "unknown"
     assert "All conditions within safe operating limits" not in advisory["reasons"]
 

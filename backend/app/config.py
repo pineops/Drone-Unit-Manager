@@ -4,7 +4,31 @@ import os
 import secrets
 from pathlib import Path
 
+from urllib.parse import urlsplit
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
+
+
+def normalized_origin(value: str) -> str:
+    """``value`` as a browser writes an origin: lower-case scheme and host, the
+    port only when given, no trailing slash. Raises ValueError for anything
+    that is not an http or https origin."""
+    try:
+        parts = urlsplit(value.strip())
+        port = parts.port
+    except ValueError as e:
+        raise ValueError("PUBLIC_ORIGIN must look like https://dum.example.gov") from e
+    if (parts.scheme.lower() not in ("http", "https") or not parts.hostname or parts.username
+            or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment):
+        raise ValueError("PUBLIC_ORIGIN must look like https://dum.example.gov, with no path")
+    scheme, host = parts.scheme.lower(), parts.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    # A browser leaves the scheme's default port out of the Origin it sends.
+    if port is None or (scheme, port) in (("http", 80), ("https", 443)):
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 class Settings(BaseSettings):
@@ -15,13 +39,18 @@ class Settings(BaseSettings):
     """
 
     APP_NAME: str = "Drone Unit Manager"
-    SECRET_KEY: str = ""  # JWT signing key (resolved in model_post_init)
+    SECRET_KEY: str = ""  # Signing key (resolved in model_post_init); sessions do not use it
     DATABASE_URL: str = ""  # SQLite connection string (auto-generated if blank)
     TELEMETRY_DATABASE_URL: str = ""  # Separate DB for high-volume telemetry data
     DATA_DIR: Path = Path(__file__).parent.parent / "data"  # Root data directory
     UPLOAD_DIR: Path = Path("")  # File upload storage path
     MEDIA_CACHE_DIR: Path = Path("")  # Cached media (thumbnails, etc.)
-    SESSION_EXPIRE_MINUTES: int = 720  # JWT token lifetime (12 hours); the browser also locks after 30 min idle
+    SESSION_EXPIRE_MINUTES: int = 720  # Absolute session lifetime (12 hours); the idle limit is a setting
+    # The address people use to reach the app, scheme and host only, for
+    # example https://dum.example.gov. Required at startup. The session cookie
+    # follows its scheme (Secure with the __Host- prefix on https://, neither on
+    # http://), and every change made with the cookie must come from it.
+    PUBLIC_ORIGIN: str = ""
     # Extra origins allowed to call the API from a browser. None by default: the
     # app serves its own pages, and the Vite dev server proxies /api, so neither
     # needs one. Set as a JSON list, e.g. CORS_ORIGINS=["http://localhost:5173"].
@@ -50,6 +79,23 @@ class Settings(BaseSettings):
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
+    @field_validator("PUBLIC_ORIGIN")
+    @classmethod
+    def _check_public_origin(cls, value: str) -> str:
+        """Blank, or an http(s) origin with no path, kept in the form a browser
+        sends in its Origin header."""
+        return normalized_origin(value) if value.strip() else ""
+
+    @property
+    def secure_cookies(self) -> bool:
+        """False only for an http:// origin; unset counts as https://, so an
+        unconfigured app never sends the cookie in the clear."""
+        return not self.PUBLIC_ORIGIN.startswith("http://")
+
+    @property
+    def session_cookie_name(self) -> str:
+        return "__Host-dum_session" if self.secure_cookies else "dum_session"
+
     def model_post_init(self, __context):
         """Derive default paths from DATA_DIR and ensure all directories exist."""
         if not self.DATABASE_URL:
@@ -66,7 +112,7 @@ class Settings(BaseSettings):
         self._resolve_secret_key()
 
     def _resolve_secret_key(self) -> None:
-        """Resolve the JWT signing key without failing open.
+        """Resolve the signing key without failing open.
 
         Order of precedence:
         1. SECRET_KEY from the environment (set by entrypoint.sh in prod) — used

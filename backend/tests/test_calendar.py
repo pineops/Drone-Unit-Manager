@@ -13,7 +13,7 @@ hold by default, and is not exercised here.
 """
 
 from app.models.calendar_event import CalendarEvent
-from app.routers.auth import create_token
+from tests.session_auth import session_headers
 from tests.conftest import _seed_user
 
 EVENTS_URL = "/api/calendar/events"
@@ -31,7 +31,7 @@ def _event_payload(**overrides):
 
 def test_create_event_requires_pilot_viewer_403(client, db):
     viewer = _seed_user(db, username="viewer", role="viewer", password="ViewerPassw0rd!")
-    headers = {"Authorization": f"Bearer {create_token(viewer.id)}"}
+    headers = session_headers(viewer)
 
     resp = client.post(EVENTS_URL, headers=headers, json=_event_payload())
     assert resp.status_code == 403, resp.text

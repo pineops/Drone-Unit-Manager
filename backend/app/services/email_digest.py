@@ -380,7 +380,7 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session) -> bo
         True if the email was sent successfully, False otherwise.
     """
     smtp_host = _get_setting(db, "smtp_host")
-    smtp_port = int(_get_setting(db, "smtp_port", "587"))
+    smtp_port = int(_get_setting(db, "smtp_port") or "587")
     smtp_user = _get_setting(db, "smtp_username")
     smtp_pass = _get_setting(db, "smtp_password")
     smtp_from = _get_setting(db, "smtp_from_address")

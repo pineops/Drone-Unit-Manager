@@ -29,6 +29,7 @@ MAINTENANCE_ALERT_HOUR = 6
 TELEMETRY_SYNC_JOB_ID = "skydio_telemetry_sync"
 REQUIREMENTS_DAILY_JOB_ID = "requirements_daily"
 TRACK_FILL_JOB_ID = "track_fill"
+SESSION_PRUNE_JOB_ID = "session_prune"
 # Misses saved this many days back are emailed if not yet announced, wherever
 # they were saved (this job, or a page load or edit that closed the period).
 MISS_SWEEP_DAYS = 14
@@ -203,6 +204,22 @@ def _run_track_fill():
                         result["checked"], result["filled"], result["geocoded"])
     except Exception:
         logger.exception("Track fill failed")
+
+
+def run_session_prune():
+    """Delete sessions past their end or their idle limit (scheduled hourly).
+    Resolved per call, so a test's engine is used."""
+    from app import database
+    from app.services.sessions import prune_sessions
+    db = database.SessionLocal()
+    try:
+        ended = prune_sessions(db)
+        if ended:
+            logger.info("Removed %d ended sessions", ended)
+    except Exception:
+        logger.exception("Session prune failed")
+    finally:
+        db.close()
 
 
 def _track_fill_job_kwargs() -> dict:
@@ -475,6 +492,14 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         **_track_fill_job_kwargs(),
+    )
+
+    _scheduler.add_job(
+        run_session_prune,
+        trigger=IntervalTrigger(hours=1),
+        id=SESSION_PRUNE_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
     )
 
     if interval_minutes:

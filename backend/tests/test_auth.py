@@ -46,11 +46,13 @@ def _install_token_path_exists():
     return os.path.exists(_install_token_path())
 
 
-def test_login_correct_credentials_returns_token(client, admin_user):
+def test_login_correct_credentials_sets_the_session_cookie(client, admin_user):
     resp = client.post(LOGIN_URL, json={"username": "admin", "password": ADMIN_PASSWORD})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["token"]
+    # The credential is in the HttpOnly cookie only, never in the body.
+    assert "token" not in body
+    assert resp.cookies.get("__Host-dum_session")
     assert body["user"]["username"] == "admin"
     assert body["user"]["role"] == "admin"
 
@@ -130,6 +132,9 @@ def test_initial_setup_creates_admin_and_seeds_defaults(client, db, tmp_path, mo
     })
     assert resp.status_code == 200, resp.text
     assert resp.json()["user"]["role"] == "admin"
+    # Signed in at once, by cookie only.
+    assert "token" not in resp.json()
+    assert resp.cookies.get("__Host-dum_session")
     # Fresh install seeds default folders and flight purposes.
     assert db.query(Folder).count() > 0
     assert db.query(FlightPurpose).count() > 0

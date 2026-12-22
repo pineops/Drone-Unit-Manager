@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { api, detailText } from '@/api/client'
+import { api, detailText, SIGNED_IN_KEY } from '@/api/client'
 import { inSequence } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
@@ -562,15 +562,14 @@ function EditModal({ photo, pilots, onClose, onSuccess }) {
       fd.append('date_taken', dateTaken)
       fd.append('pilot_ids', selectedPilots.join(','))
 
-      const token = localStorage.getItem('token')
       const API_URL = import.meta.env.VITE_API_URL || '/api'
       const res = await fetch(`${API_URL}/photos/${photo.id}`, {
         method: 'PATCH',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'same-origin',
         body: fd,
       })
       if (res.status === 401) {
-        localStorage.removeItem('token')
+        localStorage.removeItem(SIGNED_IN_KEY)
         localStorage.removeItem('user')
         globalThis.location.href = '/login'
         throw new Error('Unauthorized')

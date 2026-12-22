@@ -1,7 +1,6 @@
 """Document, photo and media routes enforce the role permission grid."""
 
 import os
-import time
 from datetime import datetime
 
 import pytest
@@ -13,7 +12,6 @@ from app.models.media import MediaFile
 from app.models.photo import Photo
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
-from app.routers.photos import _sign_photo
 from app.services.permissions import LEVEL, REGISTRY
 
 PERMISSIONS_URL = "/api/permissions"
@@ -229,7 +227,7 @@ def test_purge_admin_only(client, db, supervisor_headers, admin_headers):
     assert client.delete(f"{PHOTOS_URL}/{photo.id}/purge", headers=admin_headers).status_code == 200
 
 
-def test_view_off_blocks_list_view_and_signed_url_minting(client, db, admin_headers, pilot_headers):
+def test_view_off_blocks_list_and_view(client, db, admin_headers, pilot_headers):
     doc = _doc(db)
     photo = _photo(db)
     assert client.get(PHOTOS_URL, headers=pilot_headers).status_code == 200
@@ -237,7 +235,6 @@ def test_view_off_blocks_list_view_and_signed_url_minting(client, db, admin_head
     assert client.get(DOCS_URL, headers=pilot_headers).status_code == 403
     assert client.get(f"{DOCS_URL}/{doc.id}/view", headers=pilot_headers).status_code == 403
     assert client.get(PHOTOS_URL, headers=pilot_headers).status_code == 403
-    assert client.get(f"{PHOTOS_URL}/{photo.id}/signed-urls", headers=pilot_headers).status_code == 403
     assert client.get(MEDIA_URL, headers=pilot_headers).status_code == 403
     assert client.get(f"{MEDIA_URL}/count", headers=pilot_headers).status_code == 403
 
@@ -252,17 +249,22 @@ def test_view_off_blocks_serving_by_login_token(client, db, admin_headers, pilot
         assert client.get(f"{PHOTOS_URL}/{photo.id}/{action}", headers=pilot_headers).status_code == 403
 
 
-def test_issued_signed_url_still_valid_until_expiry(client, db, admin_headers, pilot_headers, upload_dir):
+def test_listed_photo_urls_serve_to_the_session_while_view_is_on(client, db, admin_headers, pilot_headers,
+                                                                 upload_dir):
+    """The list gives plain URLs; an <img> loading them sends the session cookie,
+    and the routes check files.view on every load, so turning it off takes effect
+    at once (a signed URL used to stay valid until it expired)."""
     photo = _photo(db, filename="served.png")
     with open(os.path.join(upload_dir, "served.png"), "wb") as f:
         f.write(PNG)
-    urls = client.get(f"{PHOTOS_URL}/{photo.id}/signed-urls", headers=pilot_headers).json()
+    [listed] = client.get(PHOTOS_URL, headers=pilot_headers).json()
+    assert (listed["view_url"], listed["thumbnail_url"]) == (
+        f"/photos/{photo.id}/view", f"/photos/{photo.id}/thumbnail")
+    for url in (listed["view_url"], listed["thumbnail_url"]):
+        assert client.get("/api" + url, headers=pilot_headers).status_code == 200
     _view_off(client, admin_headers)
-    assert client.get("/api" + urls["view_url"]).status_code == 200
-    assert client.get("/api" + urls["thumbnail_url"]).status_code == 200
-    sig, exp = _sign_photo(photo.id, "view", ttl=-10)
-    assert exp < int(time.time())
-    assert client.get(f"{PHOTOS_URL}/{photo.id}/view?sig={sig}&exp={exp}").status_code == 401
+    for url in (listed["view_url"], listed["thumbnail_url"]):
+        assert client.get("/api" + url, headers=pilot_headers).status_code == 403
 
 
 def test_media_delete_needs_all(client, db, admin_headers, pilot_headers, supervisor_headers):

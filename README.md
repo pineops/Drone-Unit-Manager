@@ -136,15 +136,17 @@ The application runs as a single Docker container with no external dependencies.
 - Request body limit of 1 MB on ordinary routes, with larger limits only for uploads and backups, and Excel import limits of 100,000 rows and 512 MB unpacked
 - Activity audit log that records every change to unit data automatically, with the login name and full old and new values, plus summary entries for imports, syncs and scheduled jobs
 - Path traversal prevention on document uploads (entity_type allowlist + filename sanitization + realpath check) and backup ZIP extraction (zip-slip rejection)
-- JWT authentication with configurable secret key
-- Short-lived HMAC-signed photo URLs (10-minute TTL) for `<img>` tags — replaces the older JWT-in-query-param pattern
+- Server-side sessions in an HttpOnly, SameSite=Lax cookie (`__Host-` prefixed and Secure on https), ended by the server after the idle limit, after 12 hours, on sign-out, and when a password, role, email or active status changes
+- Each user sees their signed-in devices and can sign out of any of them; admins can sign a user out everywhere
+- Changes made with the session cookie must come from `PUBLIC_ORIGIN` (Origin or Sec-Fetch-Site check); API tokens are exempt
+- Photos and files are served to the session cookie with the same permission checks as the rest of the API
 - Password policy enforcement (12+ characters, uppercase, number)
 - File type whitelist validation on all uploads
 - CORS restricted to specific methods and headers
 - Request ID tracking (X-Request-ID header)
 - Settings access control: non-admin users only see non-sensitive keys (org name/logo, sidebar, weather defaults). SMTP and integration secrets are admin-only and render as a presence marker even to admins.
 - Linking and unlinking photos to flights and incidents follows the role permission grid (custody permission; Supervisor and Admin by default); pilots and viewers can view linked photos but not attach or detach them by default
-- Backup import requires Admin JWT once any user exists, or a one-time install token (printed to container logs) on a fresh install
+- Backup import requires an admin session once any user exists, or a one-time install token (printed to container logs) on a fresh install
 
 ## Quick Start
 
@@ -156,10 +158,11 @@ docker run -d \
   -p 3014:8000 \
   -v /path/to/data:/app/data \
   -e TZ=America/Chicago \
+  -e PUBLIC_ORIGIN=http://localhost:3014 \
   ghcr.io/pineops/drone-unit-manager:latest
 ```
 
-Open `http://localhost:3014` and complete the setup wizard.
+Open `http://localhost:3014` and complete the setup wizard. `PUBLIC_ORIGIN` must be the address you open; on a network, use the https address people type.
 
 ### Docker Compose
 
@@ -173,6 +176,7 @@ services:
       - ./data:/app/data
     environment:
       - TZ=America/Chicago
+      - PUBLIC_ORIGIN=http://localhost:3014
     restart: unless-stopped
 ```
 
@@ -206,9 +210,10 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `8000` | Internal server port |
-| `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | JWT signing + photo URL signing key. Set explicitly to share sessions across containers. |
+| `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session` without Secure, and the app logs a warning. Changes made with the cookie must come from this origin. |
+| `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | Signing key for internal values. Sign-ins are server-side sessions and do not use it. |
 | `TZ` | `UTC` | Timezone |
-| `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly. |
+| `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly, and then only API-token callers benefit: a change made with the sign-in cookie from any origin other than `PUBLIC_ORIGIN` is refused. |
 
 ### First-Run Setup
 
@@ -294,6 +299,8 @@ Interactive API documentation (`/docs` for Swagger UI, `/redoc` for ReDoc, and t
 ## Reverse Proxy
 
 By default the app identifies every client by the address it connects from and ignores `X-Forwarded-For` and `CF-Connecting-IP`. If the app sits behind a reverse proxy or tunnel, set `TRUSTED_PROXIES` to that proxy's address (comma-separated IPs or CIDR ranges) so the real client address is used for login rate limits and the audit log. Until it is set, clients behind the proxy share one rate limit and the app logs a warning.
+
+Set `PUBLIC_ORIGIN` to the https address the proxy serves (for example `https://dum.example.gov`), not the container's own address. Browsers send that address as the Origin of every change, and the app refuses changes made with the sign-in cookie from any other.
 
 ## Backup and Restore
 

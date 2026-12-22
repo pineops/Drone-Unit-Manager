@@ -1,15 +1,17 @@
 /**
  * Authentication context providing user state, login/logout, and permission checks.
- * Persists auth token in localStorage and validates on mount via /auth/me.
+ * The session is an HttpOnly cookie the server keeps; localStorage holds only a
+ * signed-in marker, and the user is restored on mount from /auth/me.
  */
 import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react'
-import { api, resetSessionExpired } from '@/api/client'
+import { api, resetSessionExpired, SIGNED_IN_KEY } from '@/api/client'
 import { IDLE_LOCK_MINUTES } from '@/lib/idleLock'
 
 const AuthContext = createContext(null)
 
-// The server token lives 12 hours whatever limit is chosen; the lock covers a
-// screen left unattended.
+// The server ends a session after the same idle limit without a request, and
+// after 12 hours whatever limit is chosen; the lock covers a screen left
+// unattended and ends the session on the server too.
 const DEFAULT_IDLE_MINUTES = 30
 /** The limit used when none has been read, or the read failed. */
 export const IDLE_LIMIT_MS = DEFAULT_IDLE_MINUTES * 60 * 1000
@@ -34,6 +36,13 @@ const LEVELS = new Set(['own', 'all'])
 // Permissions can change while someone is signed in, so they are fetched again
 // when the window regains focus, at most this often.
 const USER_REFRESH_MS = 60 * 1000
+// The server counts requests, not input, toward its idle limit. Input sends a
+// request once the last one is this old, so the server's last use follows the
+// person; the periodic check also sends one at most every KEEPALIVE_MS.
+const ACTIVITY_KEEPALIVE_MS = 60 * 1000
+const KEEPALIVE_MS = 5 * 60 * 1000
+// Sign-in tokens were kept here before sessions moved to a cookie.
+const LEGACY_TOKEN_KEY = 'token'
 
 /** A listed number of minutes, or the default for anything else. */
 function parseIdleMinutes(value) {
@@ -55,30 +64,41 @@ function loadIdleLimit() {
     .then(minutes => { localStorage.setItem(IDLE_MINUTES_KEY, String(minutes)) })
 }
 
-// Once another tab signs out or locks, the token is gone and input here must
+// Once another tab signs out or locks, the marker is gone and input here must
 // not stamp activity, or it would revive the session for the other tabs.
 function markActivity() {
-  if (!localStorage.getItem('token')) return
+  if (!localStorage.getItem(SIGNED_IN_KEY)) return
   localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
 }
 
+function lastActivity() {
+  return Number(localStorage.getItem(LAST_ACTIVITY_KEY))
+}
+
 function idleExpired() {
-  const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY))
+  const last = lastActivity()
   return last > 0 && Date.now() - last > idleLimitMs()
 }
 
+/** A new marker value for each sign-in. */
+function newMarker() {
+  return String(Date.now())
+}
+
 function clearLocalSession() {
-  localStorage.removeItem('token')
+  localStorage.removeItem(SIGNED_IN_KEY)
   localStorage.removeItem('user')
   localStorage.removeItem(LAST_ACTIVITY_KEY)
 }
 
-// Written before the token is removed, so the other tabs read it when they
-// hear the removal.
+// Written before the marker is removed, so the other tabs read it when they
+// hear the removal. Ends the session on the server as well (best effort: the
+// server ends it anyway once its own idle limit passes).
 function lockForInactivity() {
   sessionStorage.setItem(IDLE_NOTICE_KEY, '1')
   localStorage.setItem(IDLE_LOCKED_KEY, '1')
   clearLocalSession()
+  api.post('/auth/logout').catch(() => {})
 }
 
 /** Keep the same object when nothing changed, so a focus does not reload pages
@@ -89,16 +109,16 @@ const replaceIfChanged = (next) => (current) => (
 
 /** Fetch the signed-in user again. A failed or empty answer keeps the current
  *  user unless the session itself has ended. An answer is dropped once the
- *  stored token has changed, so an older reload cannot overwrite a newer one. */
+ *  signed-in marker has changed, so an older reload cannot overwrite a newer one. */
 function reloadUser(isActive, setUser) {
-  const token = localStorage.getItem('token')
+  const token = localStorage.getItem(SIGNED_IN_KEY)
   return api.get('/auth/me')
     .then(next => {
-      if (isActive() && localStorage.getItem('token') === token && next?.id) setUser(replaceIfChanged(next))
+      if (isActive() && localStorage.getItem(SIGNED_IN_KEY) === token && next?.id) setUser(replaceIfChanged(next))
     })
     .catch(err => {
-      // The api client drops the token on a 401 itself, so a missing one still counts.
-      const stored = localStorage.getItem('token') ?? token
+      // The api client drops the marker on a 401 itself, so a missing one still counts.
+      const stored = localStorage.getItem(SIGNED_IN_KEY) ?? token
       if (isActive() && stored === token && err.status === 401) {
         clearLocalSession()
         setUser(null)
@@ -108,7 +128,7 @@ function reloadUser(isActive, setUser) {
 
 /**
  * Provides authentication state and actions to the component tree.
- * On mount, validates the stored token against the backend.
+ * On mount, restores the signed-in user from the session cookie.
  * @param {Object} props
  * @param {React.ReactNode} props.children - Child components.
  * @returns {JSX.Element}
@@ -118,7 +138,8 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const token = localStorage.getItem('token')
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+    const token = localStorage.getItem(SIGNED_IN_KEY)
     if (token && idleExpired()) {
       // Reopened after sitting idle past the limit: lock before any request.
       lockForInactivity()
@@ -135,26 +156,33 @@ export function AuthProvider({ children }) {
 
   // Idle lock. Runs while someone is signed in: input stamps activity, and a
   // periodic check (plus one whenever the tab is shown again) signs out after
-  // IDLE_LIMIT_MS without any. The lock only drops this browser's token; it does
-  // not revoke the user's other devices the way an explicit logout does.
+  // IDLE_LIMIT_MS without any. The lock ends this browser's session only; the
+  // user's other devices stay signed in. While there is input, a request goes
+  // to the server every KEEPALIVE_MS, so its idle limit matches this one.
   const signedIn = Boolean(user)
   useEffect(() => {
     if (!signedIn) return undefined
     markActivity()
     let active = true
-    // The token this tab signed in with. Another one means a sign-in elsewhere,
+    // The marker this tab signed in with. Another one means a sign-in elsewhere,
     // possibly as someone else, that this tab may have missed.
-    let knownToken = localStorage.getItem('token')
+    let knownToken = localStorage.getItem(SIGNED_IN_KEY)
     let lastWrite = Date.now()
+    let lastKeepalive = Date.now()
     const onActivity = () => {
       const now = Date.now()
       if (now - lastWrite > ACTIVITY_WRITE_MS) {
         lastWrite = now
         markActivity()
       }
+      const token = localStorage.getItem(SIGNED_IN_KEY)
+      if (token && token === knownToken && now - lastKeepalive > ACTIVITY_KEEPALIVE_MS) {
+        lastKeepalive = now
+        reloadUser(() => active, setUser)
+      }
     }
     const check = () => {
-      const token = localStorage.getItem('token')
+      const token = localStorage.getItem(SIGNED_IN_KEY)
       if (!token) {
         // Signed out or locked in another tab, whose storage event may not have arrived.
         if (localStorage.getItem(IDLE_LOCKED_KEY)) sessionStorage.setItem(IDLE_NOTICE_KEY, '1')
@@ -165,13 +193,16 @@ export function AuthProvider({ children }) {
       } else if (token !== knownToken) {
         knownToken = token
         reloadUser(() => active, setUser)
+      } else if (Date.now() - lastKeepalive >= KEEPALIVE_MS && lastActivity() > lastKeepalive) {
+        lastKeepalive = Date.now()
+        reloadUser(() => active, setUser)
       }
     }
     ACTIVITY_EVENTS.forEach(e => globalThis.addEventListener(e, onActivity, { passive: true }))
-    // Another tab signing out or locking removes the shared token, and signing
+    // Another tab signing out or locking removes the shared marker, and signing
     // in replaces it.
     const onStorage = (e) => {
-      if (e.key === 'token' || e.key === null) check()
+      if (e.key === SIGNED_IN_KEY || e.key === null) check()
     }
     globalThis.addEventListener('storage', onStorage)
     document.addEventListener('visibilitychange', check)
@@ -204,14 +235,14 @@ export function AuthProvider({ children }) {
   }, [signedIn])
 
   /**
-   * Authenticate with username and password, store the token, and set user state.
+   * Authenticate with username and password; the server sets the session cookie.
    * @param {string} username
    * @param {string} password
    * @returns {Promise<Object>} The authenticated user object.
    */
   const login = useCallback(async (username, password) => {
     const data = await api.post('/auth/login', { username, password })
-    localStorage.setItem('token', data.token)
+    localStorage.setItem(SIGNED_IN_KEY, newMarker())
     markActivity()
     sessionStorage.removeItem(IDLE_NOTICE_KEY)
     localStorage.removeItem(IDLE_LOCKED_KEY)
@@ -222,12 +253,10 @@ export function AuthProvider({ children }) {
     return data.user
   }, [])
 
-  /** Sign out: revoke this user's tokens on the server (so a copied token stops
-   *  working too), then clear local credentials. The revoke is best effort; the
-   *  local sign-out happens even if the server cannot be reached. */
+  /** Sign out of this browser: end its session on the server and drop the
+   *  cookie. Other devices stay signed in. The request is best effort; the local
+   *  sign-out happens even if the server cannot be reached. */
   const logout = useCallback(() => {
-    // request() reads the token before its first await, so clearing it on the
-    // next line does not strip the header from this call.
     api.post('/auth/logout').catch(() => {})
     localStorage.removeItem(IDLE_LOCKED_KEY)
     clearLocalSession()

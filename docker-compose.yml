@@ -8,6 +8,8 @@ services:
     volumes:
       - dum-data:/app/data
     environment:
+      # The address people type to reach the app, for example https://dum.example.gov
+      - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the address people use to reach the app}
       - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
       - TZ=${TZ:-America/Chicago}
       # Address of your reverse proxy, if any, so client addresses are read from its headers

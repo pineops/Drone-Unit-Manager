@@ -7,10 +7,8 @@ and secure file serving with path-traversal prevention.
 import contextlib
 import functools
 import hashlib
-import hmac
 import io
 import os
-import time
 import uuid
 import shutil
 import logging
@@ -20,12 +18,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Iterator, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Form, Request
+from fastapi import APIRouter, Depends, HTTPException, Form, Request
 from fastapi.responses import FileResponse, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image as PILImage
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.constants import MIME_JPEG, MIME_PNG, PHOTO_NOT_FOUND, FLIGHT_NOT_FOUND, INCIDENT_NOT_FOUND, UTC_OFFSET
@@ -41,8 +37,10 @@ from app.routers.auth import require_permission
 from app.services import evidence
 from app.services import permissions as permissions_service
 from app.services.audit import compute_changes, log_action
-from app.services.audit_capture import add_folded, delete_links, set_actor
-from app.services.file_validation import mime_for_filename, user_file_headers
+from app.services.audit_capture import add_folded, delete_links
+from app.services.file_validation import (
+    PHOTO_MAX_PIXELS, check_pixel_limit, exceeds_pixel_limit, mime_for_filename, user_file_headers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,95 +68,19 @@ _failed_thumbnails: set[tuple[int, int, int]] = set()
 
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".tif"}
 
-# Cap decoded pixel count to defend against decompression-bomb images that
-# would otherwise OOM the worker during thumbnail generation.
-PILImage.MAX_IMAGE_PIXELS = 50_000_000
 
-_security = HTTPBearer(auto_error=False)
-
-# Signed image URLs replace the old ?token=<JWT> auth path. The JWT was a
-# long-lived bearer credential that landed in browser history, referer
-# headers, and reverse-proxy access logs. Signed URLs are short-lived,
-# scoped to a single photo + action, and cannot be reused to access other
-# endpoints if leaked.
-SIGNED_URL_TTL_SECONDS = 600  # 10 minutes
-
-
-def _sig_payload(photo_id: int, action: str, exp: int, viewer: int | None) -> bytes:
-    """What a photo URL signs. The viewer, when present, is bound in so the
-    view can be audited against the user it was issued to."""
-    suffix = f":{viewer}" if viewer is not None else ""
-    return f"{photo_id}:{action}:{exp}{suffix}".encode()
-
-
-def _sign_photo(photo_id: int, action: str, ttl: int = SIGNED_URL_TTL_SECONDS,
-                viewer: int | None = None) -> tuple[str, int]:
-    """Create (signature, expires_at_epoch) for a photo URL. Action is
-    typically 'view' or 'thumbnail'."""
-    exp = int(time.time()) + ttl
-    payload = _sig_payload(photo_id, action, exp, viewer)
-    sig = hmac.new(settings.SECRET_KEY.encode(), payload, hashlib.sha256).hexdigest()
-    return sig, exp
-
-
-def _verify_photo_sig(photo_id: int, action: str, sig: str | None, exp: int | None,
-                      viewer: int | None = None) -> bool:
-    """Constant-time validation of a photo signature. Returns True iff the
-    signature matches AND the URL has not yet expired."""
-    if not sig or exp is None:
-        return False
-    if exp < int(time.time()):
-        return False
-    payload = _sig_payload(photo_id, action, exp, viewer)
-    expected = hmac.new(settings.SECRET_KEY.encode(), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, expected)
-
-
-def _photo_urls(photo_id: int, viewer: int | None = None) -> dict:
-    """Build a fresh pair of signed URLs (view + thumbnail) for a photo.
+def _photo_urls(photo_id: int) -> dict:
+    """The view and thumbnail URLs for a photo. An <img> loading them sends the
+    session cookie on its own, and the routes check files.view as any other
+    request is checked.
 
     Returned URLs are relative to the /api base (no leading /api), so the
     frontend's API client (which prepends its own '/api' base) gets the right
-    final URL. Previously the leading '/api' produced '/api/api/photos/...'
-    and broke every <img> tag on MediaPage."""
-    view_sig, view_exp = _sign_photo(photo_id, "view", viewer=viewer)
-    thumb_sig, thumb_exp = _sign_photo(photo_id, "thumbnail")
-    viewer_param = f"&u={viewer}" if viewer is not None else ""
+    final URL."""
     return {
-        "view_url": f"/photos/{photo_id}/view?sig={view_sig}&exp={view_exp}{viewer_param}",
-        "thumbnail_url": f"/photos/{photo_id}/thumbnail?sig={thumb_sig}&exp={thumb_exp}",
-        "urls_expire_at": min(view_exp, thumb_exp),
+        "view_url": f"/photos/{photo_id}/view",
+        "thumbnail_url": f"/photos/{photo_id}/thumbnail",
     }
-
-
-def _authenticate_image_request(
-    photo_id: int,
-    action: str,
-    credentials: HTTPAuthorizationCredentials | None,
-    sig: str | None,
-    exp: int | None,
-    db: Session,
-    request: Request,
-    viewer: int | None = None,
-) -> int | None:
-    """Allow either (a) a valid Bearer token, a login JWT or an API token (for
-    API clients), or (b) a fresh signed URL for this photo_id+action. Raises 401
-    on failure.
-
-    Returns the id of the user the request is for: the bearer's, or the one the
-    signed URL was issued to (None for a URL issued without one). A signature
-    needs no permission check, since one is only issued to a user holding
-    files.view; a bearer is checked for files.view here, and an API token for
-    its scopes too."""
-    if _verify_photo_sig(photo_id, action, sig, exp, viewer):
-        return viewer
-    if credentials:
-        from app.routers.auth import get_current_user
-        user = get_current_user(credentials, db, request)  # 401 if invalid or revoked, 403 out of scope
-        if not permissions_service.can(db, user, FILES_VIEW):
-            raise HTTPException(403, "You do not have permission to do this")
-        return user.id
-    raise HTTPException(401, "Not authenticated")
 
 
 def _live_photo(db, photo_id: int) -> Photo:
@@ -213,10 +135,11 @@ def _render_thumbnail(file_path: str) -> PILImage.Image | None:
     """Decode an image and shrink it to thumbnail size, or None if it cannot be decoded."""
     try:
         img = PILImage.open(file_path)
+        check_pixel_limit(img, PHOTO_MAX_PIXELS)  # from the header, before any pixel data is decoded
         img.load()  # force decode now so a decompression bomb trips the guard here
         img.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 10), PILImage.LANCZOS)
         return _jpeg_ready(img)
-    except (IOError, OSError, ValueError, PILImage.DecompressionBombError) as e:
+    except (OSError, ValueError, PILImage.DecompressionBombError, PILImage.DecompressionBombWarning) as e:
         logger.warning("Thumbnail generation failed: %s", type(e).__name__)
         return None
 
@@ -380,9 +303,15 @@ def upload_photo(db: DBSession, upload: UploadPermissionForm):
     if not is_image(first):
         raise HTTPException(400, "File content is not a recognized image")
     photo.file_size, photo.sha256 = _stream_to_disk(file.file, file_path, first, chunk_size, settings.MAX_UPLOAD_SIZE)
+    if exceeds_pixel_limit(file_path, PHOTO_MAX_PIXELS):
+        os.remove(file_path)
+        raise HTTPException(400, f"Image is too large. Maximum is {PHOTO_MAX_PIXELS // 1_000_000} megapixels")
 
-    # Generate thumbnail
-    photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
+    # Generate thumbnail, sharing the decode slots with thumbnails built on request.
+    # With no slot free in time the photo is saved without one; the first view builds it.
+    with _waited_for(_thumbnail_builds) as ready:
+        if ready:
+            photo.thumbnail_path = _generate_thumbnail(file_path, photo_dir, stored_name)
 
     # Create pilot associations
     _attach_photo_pilots(db, photo.id, fields.pilot_ids)
@@ -394,8 +323,8 @@ def upload_photo(db: DBSession, upload: UploadPermissionForm):
     return {"id": photo.id, "message": "Photo uploaded successfully"}
 
 
-def _photo_list_item(p, pilot_ids_for_photo, pilots_map, viewer: int | None = None) -> dict:
-    """Serialize one photo (with its resolved pilot names/ids and signed URLs)
+def _photo_list_item(p, pilot_ids_for_photo, pilots_map) -> dict:
+    """Serialize one photo (with its resolved pilot names/ids and its URLs)
     for the list endpoint."""
     pilot_names = []
     pilot_ids_list = []
@@ -404,7 +333,7 @@ def _photo_list_item(p, pilot_ids_for_photo, pilots_map, viewer: int | None = No
         if pilot:
             pilot_names.append(f"{pilot.first_name} {pilot.last_name}".strip())
             pilot_ids_list.append(pilot.id)
-    urls = _photo_urls(p.id, viewer)
+    urls = _photo_urls(p.id)
     return {
         "id": p.id,
         "filename": p.original_filename,
@@ -459,7 +388,7 @@ def list_photos(db: DBSession, user: ViewUser, flight_id: int | None = None, inc
         photo_assoc.setdefault(a.photo_id, []).append(a.pilot_id)
 
     result = [
-        _photo_list_item(p, photo_assoc.get(p.id, []), pilots_map, user.id)
+        _photo_list_item(p, photo_assoc.get(p.id, []), pilots_map)
         for p in photos
     ]
     return result
@@ -482,37 +411,22 @@ def _serve_image(path: Path, mime: str | None = None) -> FileResponse:
     return FileResponse(str(path), media_type=mime, headers=user_file_headers(mime))
 
 
-def _record_full_view(db, viewer_id: int | None, photo) -> None:
+def _record_full_view(db, viewer: User, photo) -> None:
     """Audit one serve of the full-resolution image."""
-    viewer = db.get(User, viewer_id) if viewer_id is not None else None
-    if viewer:
-        set_actor(db, viewer)
-    log_action(db, viewer_id, viewer.display_name if viewer else "Signed link", "view", "photo",
-               photo.id, photo.original_filename)
+    log_action(db, viewer.id, viewer.display_name, "view", "photo", photo.id, photo.original_filename)
     db.commit()
 
 
 @router.get("/{photo_id}/view", responses=responses(401, 404))
-def view_photo(
-    photo_id: int,
-    db: DBSession,
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_security)] = None,
-    sig: Annotated[str | None, Query()] = None,
-    exp: Annotated[int | None, Query()] = None,
-    u: Annotated[int | None, Query()] = None,
-):
-    """Serve the full-resolution photo file.
-
-    Accepts EITHER a Bearer login JWT or API token (for API clients) OR a signed URL with
-    sig+exp query params (for <img src='...'> tags from the SPA). Every view
-    of the full image is audited; thumbnails are not."""
-    viewer_id = _authenticate_image_request(photo_id, "view", credentials, sig, exp, db, request, u)
+def view_photo(photo_id: int, db: DBSession, user: ViewUser):
+    """Serve the full-resolution photo file to a session or API token holding
+    files.view. An <img> tag sends the session cookie on its own. Every view of
+    the full image is audited; thumbnails are not."""
     photo = _live_photo(db, photo_id)
     resolved = _resolve_photo_path(photo)
     if not resolved:
         raise HTTPException(404, "File not found on disk")
-    _record_full_view(db, viewer_id, photo)
+    _record_full_view(db, user, photo)
     return _serve_image(resolved)
 
 
@@ -592,19 +506,11 @@ def _build_and_keep(db, photo_id: int, source: Path, failure_key: tuple[int, int
 
 
 @router.get("/{photo_id}/thumbnail", responses=responses(401, 404))
-def view_thumbnail(
-    photo_id: int,
-    db: DBSession,
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_security)] = None,
-    sig: Annotated[str | None, Query()] = None,
-    exp: Annotated[int | None, Query()] = None,
-):
-    """Serve the photo thumbnail. Same auth options as view_photo.
+def view_thumbnail(photo_id: int, db: DBSession, _user: ViewUser):
+    """Serve the photo thumbnail, to the same callers as view_photo.
 
     A missing thumbnail is built and kept. The full image is never served
     here: if no thumbnail can be built, a placeholder is."""
-    _authenticate_image_request(photo_id, "thumbnail", credentials, sig, exp, db, request)
     photo = _live_photo(db, photo_id)
     stored = _stored_thumbnail(photo)
     if stored:
@@ -616,14 +522,6 @@ def view_thumbnail(
     if built is None:
         return Response(placeholder_thumbnail(), media_type=MIME_PNG, headers=user_file_headers(MIME_PNG))
     return _serve_image(built, MIME_JPEG)
-
-
-@router.get("/{photo_id}/signed-urls", responses=responses(401, 404))
-def get_signed_urls(photo_id: int, db: DBSession, user: ViewUser):
-    """Issue a fresh pair of short-lived signed URLs for one photo. Used
-    when an existing URL has expired (e.g. user idle past TTL)."""
-    _live_photo(db, photo_id)
-    return _photo_urls(photo_id, user.id)
 
 
 async def _sent_form_fields(request: Request) -> frozenset[str]:

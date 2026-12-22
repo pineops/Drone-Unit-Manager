@@ -598,3 +598,100 @@ Setup: an admin and a supervisor login.
 - [ ] Signed out, `/api/health/details` returns 401; as the supervisor (API token or session), 403
 - [ ] As the admin, it returns the version, both databases, warnings and `api_docs`
 - [ ] Settings, General shows the admin "Drone Unit Manager 3.7.2" at the bottom; the supervisor sees no version line
+
+## 43. Security Redesign Phase 1: Housekeeping and Privacy (4.0.0)
+
+Setup: an admin login and a copy of the unit's Excel workbook (Pilot Info sheet).
+
+### 43.1 Partner Training certification
+- [ ] Before importing, on the Certifications page, edit the existing training-partner certification type and rename it "Partner Training"
+- [ ] Import the workbook; pilots with a date in the training-partner column get "Partner Training", and no second training type appears
+
+### 43.2 Privacy scan
+- [ ] The pull request shows a passing "Privacy scan" check
+
+## 44. Security Redesign Phase 2: Input and Resource Limits (4.0.0)
+
+Setup: an admin login, a small photo (JPEG or PNG), a full-size drone photo (48 to 64 megapixels), an image between 50 and 120 megapixels (for example a 10000 x 6000 PNG made in an image editor), and one over 120 megapixels (for example 12000 x 11000).
+
+### 44.1 Sign-in fields
+- [ ] Sign in with a normal account; it works as before
+- [ ] Paste a username longer than 150 characters and submit; the sign-in is refused, and the Audit Log shows no failed sign-in entry for it
+
+### 44.2 Images
+- [ ] Upload the small photo on the Media page; it appears with a thumbnail
+- [ ] Upload the full-size drone photo and the 50 to 120 megapixel image; both are accepted (a thumbnail may take a moment to appear on first view)
+- [ ] Upload the image over 120 megapixels; it is refused with a message naming the 120 megapixel limit, and nothing is added to the gallery
+- [ ] On Settings, upload the 50 to 120 megapixel image as the organization logo; it is refused with a message naming the 50 megapixel limit, and the existing logo stays
+- [ ] Generate a PDF report; the existing logo still prints in the masthead
+
+### 44.3 Error messages
+- [ ] Import a flights CSV with one broken row (for example letters in a number column); the result names the row and says it could not be imported, without a Python error text
+- [ ] The container log (`docker logs`) shows the detail for that row
+
+### 44.4 Locations and weather
+- [ ] On the Weather page, click the map twice at almost the same spot; both fill the same address
+- [ ] Look up an address on Settings (organization default location); it resolves as before
+
+### 44.5 Reports
+- [ ] The Reports page shows the organization logo from Settings and has no logo picker
+- [ ] Generate each report type; each runs, and the PDF masthead shows the logo saved in Settings
+
+### 44.6 SMTP and Skydio
+- [ ] On Integrations, set the SMTP port to 70000 and save; the save is refused with a message about the port range
+- [ ] Set it back to the real port and save; the test email still sends
+- [ ] Clear the port and save; the save is accepted, and the sender uses port 587 (the test email arrives if the mail server takes 587)
+- [ ] Test the Skydio connection; it succeeds, and the container log shows "Skydio credentials valid" with no account details
+- [ ] Run a sync; flight details and telemetry download as before
+
+## 45. Security Redesign Phase 3: Sessions, Cross-Site Protection and File Serving (4.0.0)
+
+Setup: `PUBLIC_ORIGIN` set to the staging https address, an admin login, a pilot login, two browsers (or one normal and one private window) and a phone, and an API token with read access to flights.
+
+### 45.1 Upgrade
+- [ ] Start the new image without `PUBLIC_ORIGIN`; it refuses to start and the log names `PUBLIC_ORIGIN`
+- [ ] Set it and start; the log shows migration 0019 ran
+- [ ] A browser signed in before the upgrade lands on the sign-in screen at its next action, and signing in works
+- [ ] Open the app by the server's IP address and port instead and sign in; it is refused with "This app is set up for <the staging address>; open it there."
+- [ ] The API token still reads flights with `curl -H "Authorization: Bearer dum_..."`
+
+### 45.2 The cookie
+- [ ] After signing in, the browser's developer tools show a `__Host-dum_session` cookie marked HttpOnly, Secure, SameSite Lax and Path `/`, with no expiry date
+- [ ] Local storage holds no token
+- [ ] Close every window of that browser and reopen the app; it asks to sign in again
+
+### 45.3 Signing out
+- [ ] Sign in as the pilot in browser A and browser B; Settings, General, Signed-in Devices lists both, with "This device" on the one you are using
+- [ ] Log out in browser A; browser B is still signed in
+- [ ] Sign in again in A; in B choose Sign out on A's row; A's next action goes to the sign-in screen
+- [ ] Sign in on the phone, then in B choose Sign out other devices and confirm; the phone is signed out, B stays, and the card says how many devices were signed out
+- [ ] With no other device signed in, Sign out other devices is greyed out and says why
+- [ ] As the admin, open Edit user for the pilot and choose Sign out of all devices; every pilot browser is signed out, and the Audit Log shows the entry
+
+### 45.4 Account changes
+- [ ] Change the pilot's own password in browser A; A stays signed in, B is signed out
+- [ ] Change the pilot's own email in A; A stays signed in, B is signed out
+- [ ] As the admin, change the pilot's role, then deactivate and reactivate the account; each time the pilot's browsers are signed out
+
+### 45.5 Idle limit on the server
+- [ ] Set Idle lock to 30 minutes. Sign in, leave the tab open and untouched for 31 minutes, then click; the sign-in screen shows the idle notice
+- [ ] Keep using one page without moving to another for over 30 minutes (scroll and type now and then); it stays signed in
+
+### 45.6 Cross-site protection
+- [ ] From a page on another origin (for example a local HTML file with a form that POSTs to `/api/auth/sessions/end-others`), submit while signed in; the request is refused and nothing is signed out
+- [ ] Changes made in the app itself (save a flight, upload a photo, change a setting) work as before
+- [ ] An API token with write access can still create a record
+
+### 45.7 Photos and files
+- [ ] The Media gallery, linked photos on a flight and pilot and vehicle photos show as before
+- [ ] Open a photo's full-size link in a private window that is not signed in; it is refused
+- [ ] Turn off Files, View for the pilot role; the pilot's gallery and photo links are refused at once
+
+### 45.8 Backups and readiness
+- [ ] Restore a backup; everyone, including the admin who restored it, signs in again
+- [ ] Settings, General shows the admin the Email Readiness card listing active users with no email address; a supervisor does not see it
+
+### 45.9 Accessibility
+- [ ] On Signed-in Devices, every control is reachable with Tab, shows a visible focus ring, and each Sign out button names its device to a screen reader
+- [ ] After signing out a device, focus moves to the card heading and the result is announced
+- [ ] At 320 px wide, the card and the Email Readiness card reflow without sideways scrolling

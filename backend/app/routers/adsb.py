@@ -19,6 +19,8 @@ from app.deps import CurrentUser
 
 logger = logging.getLogger(__name__)
 
+ADSB_UNAVAILABLE = "ADS-B data is unavailable right now"
+
 router = APIRouter(prefix="/api/adsb", tags=["adsb"])
 
 # In-memory cache to keep polling light on the upstream feed
@@ -98,7 +100,7 @@ def get_nearby_aircraft(
                     "stale": True,
                 }
         # No cache available — return empty result instead of error
-        return {"aircraft": [], "count": 0, "cached": False, "error": str(e)}
+        return {"aircraft": [], "count": 0, "cached": False, "error": ADSB_UNAVAILABLE}
 
     # Parse and clean aircraft data
     raw_aircraft = data.get("ac", [])

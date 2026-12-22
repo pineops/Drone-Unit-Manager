@@ -6,6 +6,7 @@ __pycache__/
 dist/
 build/
 backend/venv/
+backend/.venv/
 backend/data/
 *.db
 *.db-wal

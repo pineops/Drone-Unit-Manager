@@ -136,3 +136,75 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report
           retention-days: 7
+
+  # Adapted from pineops/signal90 .github/workflows/ci.yml (privacy job) at a4c206d.
+  privacy:
+    name: Privacy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The terms live in the PRIVACY_TERMS secret, one per line, never in the repo. A pull request from a fork or
+      # from Dependabot gets no secrets, so it is checked for key patterns only. Each commit's own additions and every
+      # commit message are scanned, so a term added and removed again is still caught. Matches are counted, never
+      # printed, because the log is public.
+      - name: Scan new lines and commit messages
+        env:
+          PRIVACY_TERMS: ${{ secrets.PRIVACY_TERMS }}
+          NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          keys='sk_(live|test)_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github''_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}'
+          # AI attribution in a commit message. Plain co-author lines are allowed: GitHub adds one to every Dependabot
+          # squash merge.
+          ai='co-authored-by:.*(claude|anthropic|openai|copilot)'
+          # The repository owner's public GitHub identity is allowed (it is in merge commit messages). GitHub names
+          # hold only letters, digits and hyphens, so the name is safe in the sed pattern.
+          strip="s/[0-9]*\\+?$REPO_OWNER@users\\.noreply\\.github\\.com//g; s/$REPO_OWNER//g"
+          if [ -n "$PRIVACY_TERMS" ]; then
+            terms=$(printf '%s\n' "$PRIVACY_TERMS" | tr -d '\r' | grep -v '^[[:space:]]*$' | paste -sd'|')
+          elif [ "$NO_SECRETS" = "true" ]; then
+            echo "::notice::This run gets no secrets, so only key patterns and AI attribution are checked."
+            terms=""
+          else
+            echo "::error::The PRIVACY_TERMS secret is not set."
+            exit 1
+          fi
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+          fi
+          base=$(git merge-base "$BASE_SHA" HEAD)
+          # The added lines of a patch, without its headers: inside each hunk, a line with a "+" in the hunk's prefix
+          # columns (one per parent, so a merge's combined diff counts too).
+          added_lines() {
+            awk '/^diff --/ { h = 0; next } /^@@+ / { match($0, /^@+/); n = RLENGTH - 1; h = 1; next } h && index(substr($0, 1, n), "+") { print substr($0, n + 1) }'
+          }
+          # Each commit's own additions, every merge the branch brings against its first parent, and the net change
+          # against the base. On a push with no previous commit, the base is the root commit, whose own files are not
+          # rescanned.
+          added=$({
+            git log -p -U0 --cc --format= "$base..HEAD"
+            git rev-list --merges "$base..HEAD" | while IFS= read -r merge; do git diff -U0 "$merge^1" "$merge"; done
+            git diff -U0 "$base" HEAD
+          } | added_lines)
+          messages=$(git log --format='%an %ae%n%B' "$base..HEAD")
+          # Lines of $1 that match the extended pattern $2, ignoring case, after the allowed identity is removed.
+          count() { printf '%s\n' "$1" | sed -E "$strip" | grep -c -i -E "$2" || true; }
+          term_lines=0
+          term_messages=$(count "$messages" "$ai")
+          if [ -n "$terms" ]; then
+            term_lines=$(count "$added" "$terms")
+            term_messages=$(count "$messages" "$terms|$ai")
+          fi
+          key_lines=$(printf '%s\n' "$added" | grep -c -E "$keys" || true)
+          key_messages=$(printf '%s\n' "$messages" | grep -c -E "$keys" || true)
+          if [ "$term_lines$term_messages$key_lines$key_messages" != "0000" ]; then
+            echo "::error::Private terms or key patterns found: $term_lines added lines and $term_messages commit message lines with a term or AI attribution, $key_lines added lines and $key_messages commit message lines with a key pattern. Run the scan locally to see them."
+            exit 1
+          fi
+          echo "No private terms or key patterns in $(git rev-list --count "$base..HEAD") commits."

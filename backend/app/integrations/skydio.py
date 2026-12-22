@@ -4,7 +4,7 @@ import logging
 import math
 import time
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -419,9 +419,8 @@ class SkydioProvider(DroneProvider):
     def validate_credentials(self, creds: ProviderCredentials) -> bool:
         """Validate credentials by calling the whoami endpoint."""
         try:
-            resp = self._request("GET", f"{BASE_URL}/whoami", creds)
-            data = resp.json()
-            logger.info("Skydio credentials valid. User: %s", data)
+            self._request("GET", f"{BASE_URL}/whoami", creds).json()  # a valid answer is JSON
+            logger.info("Skydio credentials valid")
             return True
         except Exception as exc:
             _log_provider_error("validate Skydio credentials", exc)
@@ -466,7 +465,6 @@ class SkydioProvider(DroneProvider):
         raw = self._paginate(f"{BASE_URL}/flights", creds, params=params)
         if raw:
             logger.info("First flight raw keys: %s", list(raw[0].keys()))
-            logger.info("First flight raw data: %s", {k: raw[0][k] for k in list(raw[0].keys())[:20]})
 
         flights = [_map_raw_flight(f) for f in raw]
         logger.info("Fetched %d flights from Skydio", len(flights))
@@ -569,7 +567,7 @@ class SkydioProvider(DroneProvider):
         Any other failure raises, so a caller never mistakes an outage or a
         bad token for a deleted flight."""
         try:
-            resp = self._request("GET", f"{BASE_URL}/flight/{flight_id}", creds, timeout=15)
+            resp = self._request("GET", f"{BASE_URL}/flight/{quote(str(flight_id), safe='')}", creds, timeout=15)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 return None
@@ -593,7 +591,7 @@ class SkydioProvider(DroneProvider):
         failed fetch is not recorded as a flight with no telemetry."""
         resp = self._request(
             "GET",
-            f"{TELEMETRY_BASE}/flight/{flight_id}/telemetry",
+            f"{TELEMETRY_BASE}/flight/{quote(str(flight_id), safe='')}/telemetry",
             creds,
             timeout=60.0,
         )

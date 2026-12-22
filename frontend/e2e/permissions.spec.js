@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import { api, getAdminToken, getPilotToken, createFlight } from './helpers/seed.js'
 
 // Role permissions journey: the admin grants the pilot role "Delete flights" at
@@ -7,14 +7,17 @@ import { api, getAdminToken, getPilotToken, createFlight } from './helpers/seed.
 // default for flight delete is None, so the grid change is what makes the
 // difference. The pilot's requests go over the API with its saved login, so the
 // shared login rate limit is not spent. The grid is reset afterwards so later
-// specs see the defaults.
+// specs see the defaults. The pilot's requests use a context of their own: the
+// test's request fixture carries the admin session cookie, which would ride
+// along with the pilot's.
 
 const PILOT_DELETE_CELL = 'Pilot, Flights, Delete'
 
 test.describe('role permissions journey', () => {
   test('admin grants pilots flight delete at Own, pilot deletes only their own flight', async ({ page, request }) => {
     const adminToken = getAdminToken()
-    const pilot = api(request, getPilotToken())
+    const pilotRequest = await playwrightRequest.newContext()
+    const pilot = api(pilotRequest, getPilotToken())
 
     try {
       await page.goto('/settings')
@@ -37,6 +40,7 @@ test.describe('role permissions journey', () => {
       expect(remaining.ok()).toBe(true)
     } finally {
       await api(request, adminToken).post('/permissions/reset', {})
+      await pilotRequest.dispose()
     }
   })
 })

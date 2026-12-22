@@ -3,6 +3,7 @@ import logging
 from dataclasses import asdict
 from datetime import datetime
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -106,6 +107,8 @@ def _run_telemetry(db) -> dict:
 
 
 TOKEN_NOT_CONFIGURED = "Skydio API token not configured. Save a token under Integrations first."
+TOKEN_REJECTED = "Skydio rejected the token"
+SKYDIO_UNREACHABLE = "Skydio could not be reached"
 
 
 def _require_token(db) -> None:
@@ -127,6 +130,12 @@ def _start_job(kind: str, work, actor: dict) -> dict:
         set_actor(db, actor)
         try:
             return work(db)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 403):
+                raise jobs.JobFailed(TOKEN_REJECTED) from exc
+            raise jobs.JobFailed(SKYDIO_UNREACHABLE) from exc
+        except httpx.HTTPError as exc:
+            raise jobs.JobFailed(SKYDIO_UNREACHABLE) from exc
         finally:
             db.close()
 

@@ -7,6 +7,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Modal } from '@/components/ui/Modal'
 import RolePermissionsGrid from '@/components/settings/RolePermissionsGrid'
 import DigestPreferencesCard from '@/components/settings/DigestPreferencesCard'
+import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
+import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { DEFAULT_ORG_LOCATION } from '@/lib/location'
@@ -225,6 +227,8 @@ function SettingsTabs() {
   const [pwForm, setPwForm] = useState({ current_password: '', new_password: '', confirm_password: '' })
   const [pwMsg, setPwMsg] = useState(null)
   const [changingPw, setChangingPw] = useState(false)
+  // Bumped when a password change signs the other devices out, so their list reloads.
+  const [devicesVersion, setDevicesVersion] = useState(0)
 
   // Edit user state
   const [editUser, setEditUser] = useState(null)
@@ -260,13 +264,33 @@ function SettingsTabs() {
     finally { setSavingEditUser(false) }
   }
 
+  // Closes the edit window first, so the confirmation is not a dialog on a dialog.
+  const handleEndUserSessions = (u) => {
+    setEditUser(null)
+    requestConfirm({
+      title: 'Sign out of all devices',
+      message: `This signs ${u.display_name} out on every device. They can sign in again with their password.`,
+      confirmLabel: 'Sign out of all devices',
+      onConfirm: async () => {
+        try {
+          const result = await api.post(`/auth/users/${u.id}/end-sessions`)
+          const count = result?.sessions_ended ?? 0
+          toast.success(`${u.display_name} was signed out of ${count} ${count === 1 ? 'device' : 'devices'}`)
+        } catch (err) { toast.error(err.message) }
+      },
+    })
+  }
+
   const handleSaveProfile = async () => {
     const displayName = profile.display_name.trim()
     if (isAdmin && !displayName) { toast.error('Required: Display Name'); return }
     setSavingProfile(true)
     try {
       const payload = isAdmin ? { display_name: displayName, email: profile.email } : { email: profile.email }
+      // A new email address signs the other devices out, so their list reloads.
+      const emailChanged = (profile.email || '') !== (currentUser?.email || '')
       updateUser(await api.patch('/auth/me', payload))
+      if (emailChanged) setDevicesVersion(v => v + 1)
       toast.success('Profile saved')
     } catch (err) { toast.error(err.message) }
     finally { setSavingProfile(false) }
@@ -464,14 +488,14 @@ function SettingsTabs() {
     }
     setChangingPw(true)
     try {
+      // Changing the password ends every session, this one included; the
+      // server sets a new session cookie so this browser carries on.
       const result = await api.post('/auth/change-password', {
         current_password: pwForm.current_password,
         new_password: pwForm.new_password,
       })
-      // Changing the password revokes every earlier token, this one included;
-      // the server returns a fresh one so this session carries on.
-      if (result.token) localStorage.setItem('token', result.token)
       setPwMsg({ ok: true, message: `${result.message}. Other signed-in devices were signed out.` })
+      setDevicesVersion(v => v + 1)
       setPwForm({ current_password: '', new_password: '', confirm_password: '' })
     } catch (err) {
       setPwMsg({ ok: false, message: err.message })
@@ -1438,6 +1462,15 @@ function SettingsTabs() {
                   ))}
                 </select>
               </div>
+              {editUser.id !== currentUser?.id && (
+                <div className="pt-1">
+                  <button type="button" onClick={() => handleEndUserSessions(editUser)}
+                    className="px-3 py-1.5 bg-secondary text-secondary-foreground rounded-lg text-sm hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Sign out of all devices
+                  </button>
+                  <p className="text-xs text-muted-foreground mt-1">Ends this user's sign-ins everywhere, for example after a lost phone.</p>
+                </div>
+              )}
               <div className="flex gap-2 pt-2">
                 <button onClick={handleSaveEditUser} disabled={savingEditUser}
                   className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
@@ -1494,6 +1527,8 @@ function SettingsTabs() {
       <div className="space-y-6 max-w-2xl">
       {renderProfile()}
       {renderChangePassword()}
+      <SignedInDevicesCard key={devicesVersion} />
+      {isAdmin && <EmailReadinessCard />}
       <DigestPreferencesCard />
       {renderOrganization()}
       {renderCertLabels()}

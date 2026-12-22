@@ -27,6 +27,8 @@ import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.constants import ROW_NOT_IMPORTED
+from app.logsafe import for_log
 from app.models.flight import Flight
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
@@ -485,7 +487,8 @@ def import_brinc_csv(db: Session, file_bytes: bytes, geocode: bool = True) -> di
             if newest is None or flight.takeoff_time > newest:
                 newest = flight.takeoff_time
         except Exception as exc:
-            result["errors"].append(f"Row {line_no}: {exc}")
+            logger.warning("BRINC row %d not imported: %s", line_no, for_log(exc))
+            result["errors"].append(f"Row {line_no}: {ROW_NOT_IMPORTED}")
 
     if not spec.header_is_utc:
         warning = _timezone_warning(spec, newest)

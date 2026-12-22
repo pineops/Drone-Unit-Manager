@@ -82,6 +82,8 @@ RESTORE = "Backup restore replaces whole tables, and the restore route logs one 
 TELEMETRY = "Telemetry is a separate database and is never recorded in the audit log."
 RECORDED = "Goes through record_bulk with the record IDs and values."
 LINKS = "Hands the deleted rows' IDs and values to record_bulk, or to the route's own entry."
+SESSIONS = ("Sessions are left out of the audit log (they hold sign-in secrets); each route that ends "
+            "them logs its own entry, and pruning ended ones is housekeeping.")
 
 ALLOWED_WRITES = {
     ("routers/backup.py", "_restore_main_tables"): RESTORE,
@@ -91,6 +93,8 @@ ALLOWED_WRITES = {
     ("services/sync_manager.py", "_store_telemetry_points"): TELEMETRY,
     ("services/audit_capture.py", "update_recorded"): RECORDED,
     ("services/audit_capture.py", "_delete_rows"): LINKS,
+    ("services/sessions.py", "end_sessions"): SESSIONS,
+    ("services/sessions.py", "prune_sessions"): SESSIONS,
 }
 _WRITE_METHODS = {UPDATE, DELETE}
 _TABLE_WRITE_METHODS = {"insert", UPDATE, DELETE}

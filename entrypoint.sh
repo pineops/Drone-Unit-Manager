@@ -43,7 +43,7 @@ fi
 # Generate secret key if not provided
 if [[ -z "${SECRET_KEY}" || "${SECRET_KEY}" = "change-me-in-production" ]]; then
     if [[ ! -f "$DATA_DIR/.secret_key" ]]; then
-        # Owner-only from the moment it exists: this key signs every login token.
+        # Owner-only from the moment it exists: this is the app's signing key.
         (umask 077 && python -c "import secrets; print(secrets.token_hex(32))" > "$DATA_DIR/.secret_key")
         echo "Generated new secret key"
     fi

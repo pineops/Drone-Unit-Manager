@@ -13,6 +13,43 @@ Behind a reverse proxy or tunnel, set `TRUSTED_PROXIES` before upgrading (see
 "Reverse Proxy" in the README). The login lock counts failures per address, so
 without it every visitor shares the proxy's address.
 
+## 4.0.0: what changes on upgrade
+
+- **Set `PUBLIC_ORIGIN` first.** The app will not start without it. Set it
+  to the address people type to reach the app, scheme and host only, for
+  example `https://dum.example.gov` (on Unraid, the new **Public Origin**
+  field). Behind a proxy or tunnel, it is the proxy's https address, not the
+  container's. With `http://` the app starts but logs a warning: the
+  sign-in cookie cannot be marked Secure. Signing in from any other address
+  (for example the server's IP) is refused with a message naming the
+  configured one.
+- **Everyone signs in again.** Sign-ins move from a token kept in the browser
+  to a server session in an HttpOnly cookie. Sign-ins from before the upgrade
+  stop working; each person sees the sign-in screen once.
+- **API tokens keep working.** Scripts that send `Authorization: Bearer dum_...`
+  need no change. Any other bearer value is now refused.
+- **Migration 0019 runs on start.** It adds the `sessions` table. To go back,
+  see "Roll back a release with migration 0019 (sessions)" in `ROLLBACK.md`.
+- **The server ends idle sessions.** A session ends after the **Idle lock**
+  time without a request (30 minutes unless an admin changed it), and after
+  12 hours whatever happens. An open page that is being used keeps itself
+  signed in.
+- **Log out signs out this browser only.** Other devices stay signed in.
+  Settings, General has a **Signed-in Devices** card to see and sign out the
+  others. Admins can sign a user out everywhere from **Edit user**. Changing a
+  password, role, email or active status still signs that person out
+  everywhere.
+- **Changes must come from the app's own address.** A change made with the
+  sign-in cookie from any other origin is refused with 403. API tokens are
+  not affected.
+- **Photo links are plain links.** Photos load with the sign-in cookie and the
+  same permission checks as the rest of the app; the signed, expiring links
+  are gone. A copied photo link does nothing for someone who is not signed in.
+- **Backups never hold sessions.** Restoring a backup signs everyone out.
+- **Email Readiness.** Admins see, on Settings, General, which active users
+  have no email address. A coming update sends sign-in codes by email, so add
+  the missing addresses now.
+
 ## 3.7.2: what changes on upgrade
 
 - **No new migration.** To go back to 3.7.1, change the Repository tag.
