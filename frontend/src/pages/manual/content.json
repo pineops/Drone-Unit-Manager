@@ -31,10 +31,10 @@
         "summary": "The first time Drone Unit Manager starts, it asks you to set up your unit and create the first administrator. This happens once.",
         "steps": [
           "Open the app address in your browser. The setup screen appears.",
-          "On the **Organization** step, enter **Organization Name**, pick your **Time Zone**, enter **Your Name** and **Email Address**. Only your name is required. Then choose **Continue**.",
+          "On the **Organization** step, enter **Organization Name**, pick your **Time Zone**, enter **Your Name** and **Email Address**. Your name and email address are required: sign-in codes go to the address, so you need it to sign in again. Then choose **Continue**.",
           "On the **Create Admin Account** step, choose a **Username** and a **Password**, and type the password again in **Confirm Password**.",
           "Enter the **Install Token** (see the notes below), then choose **Create Account & Start**.",
-          "On the next screen, set up any of the optional items you want: **Organization Logo**, **Skydio Integration**, email sending, and **Initial Flight Log Import**. Each one is separate, so skip what you do not need.",
+          "On the next screen, set up any of the optional items you want: **Organization Logo**, **Skydio Integration**, email sending, and **Initial Flight Log Import**. Each one is separate, so skip what you do not need. Set up email sending before you sign out, or the next sign-in needs the command in **Sign-in security**.",
           "Choose **Go to Dashboard**."
         ],
         "notes": [
@@ -171,9 +171,9 @@
           "A code works for 10 minutes, only in the browser where you entered your password, and for up to 5 tries.",
           "Admins and supervisors always enter a code. Pilots and viewers do too, unless an admin turned that off.",
           "Do not tick **Trust this device** on a shared or public computer.",
-          "**Sign out other devices**, an admin choosing **Sign out of all devices**, and a password change or reset make every device enter a code again.",
+          "**Sign out other devices**, an admin choosing **Sign out of all devices**, and a password change or reset make every device enter a code again. **Sign out other devices** also ends this browser's trust: it stays signed in for the normal 12 hours at most.",
           "If your account has no email address, the screen says so. Ask an admin to add one.",
-          "Your first code also confirms that your email address is yours."
+          "The first code you enter also confirms that your email address is yours. A confirmation link does the same."
         ]
       },
       {
@@ -181,8 +181,8 @@
         "title": "Too many wrong passwords",
         "summary": "Wrong passwords slow down anyone guessing, without locking the real person out.",
         "notes": [
-          "Five wrong passwords for one account from the same network address within 15 minutes pause sign-in to that account from that address. The screen says how long to wait. Other addresses are not affected.",
-          "Ten wrong passwords for one account, from anywhere, never lock the owner out. They make the next sign-in to that account ask for the emailed code, even on a trusted device or for a role that normally skips it.",
+          "Five password attempts for one account from the same network address within 15 minutes, right or wrong, pause sign-in to that account from that address. The screen says how long to wait. Other addresses are not affected. Entering your current password to change your password or email counts too.",
+          "Ten wrong passwords for one account, from anywhere, never lock the owner out. They mark the account: its next sign-in asks for the emailed code, even on a trusted device or for a role that normally skips it. The mark stays until someone signs in to the account with a code, or its password is reset.",
           "An address with 15 wrong passwords within 15 minutes, for any accounts, is blocked from signing in for 15 minutes. Blocks in a row last 1 hour, then 24 hours. Private and local network addresses are never blocked.",
           "A successful sign-in clears the counts for your account and address.",
           "An admin can lift a block early, and can trust an office address so it is never blocked. See **Sign-in security** under Settings."
@@ -200,7 +200,7 @@
         ],
         "notes": [
           "The screen gives the same answer whether or not an account matched, so it cannot be used to find out who has an account.",
-          "A link goes only to a confirmed address, works once and lasts 1 hour. Asking again makes the earlier link stop working.",
+          "A link goes only to a confirmed address, works once and lasts 1 hour. Asking again sends another link that ends when the first one does; any of them works, once.",
           "Setting the password this way signs you out everywhere, makes every device enter a code again, and unlocks an account locked for not being used.",
           "No email address on your account? Ask an admin to reset your password."
         ]
@@ -227,7 +227,7 @@
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
           "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
-          "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own email or password, this device stays signed in."
+          "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own password, this device stays signed in. When you confirm a new email address, the browser where you open the link stays signed in if you are signed in there; every other one is signed out."
         ]
       },
       {
@@ -252,14 +252,14 @@
         "summary": "Keep your email up to date and change your own password. Everyone can do both.",
         "steps": [
           "Open **Settings**. On the **General** tab, find the **My Profile** card.",
-          "Change your **Email** and choose **Save Profile**. The app emails a link to the new address; open it to make the change. Until then, codes go to the current address.",
+          "Change your **Email**, enter your **Current password** in the box that appears, and choose **Save Profile**. The app emails a link to the new address; open it to make the change. Until then, codes go to the current address.",
           "To change your password, find the **Change Password** card just below **My Profile**. Enter **Current Password**, **New Password** and **Confirm New Password**, then choose **Change Password**."
         ],
         "notes": [
           "A password needs at least 12 characters, one capital letter and one number.",
           "You need your current password to set a new one. After the change, the app keeps you signed in on this device and signs you out everywhere else.",
           "Only an admin can change a display name. Everyone can change their own email.",
-          "The old address is told about the change. Opening the link signs you out on every other device.",
+          "The old address is told about the change. Opening the link signs you out everywhere except the browser where you open it, if you are signed in there.",
           "Under the **Email** field the card says whether your address is confirmed. **Send a confirmation link** confirms it without waiting for a sign-in code.",
           "If you forget your password, choose **Forgot your password?** on the sign-in screen, or ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
           "Changing or resetting a password signs that person out on every other device."
@@ -2664,7 +2664,7 @@
         "steps": [
           "Open **Settings**, then the **Users** tab.",
           "In **User Management**, choose **Add User**.",
-          "Fill in **Username**, **Display Name** and **Password**. The password needs at least 12 characters.",
+          "Fill in **Username**, **Display Name**, **Email** and **Password**. The email is required: sign-in codes and reset links go to it. The password needs at least 12 characters.",
           "Pick the **Role**: Admin, Supervisor, Pilot or Viewer.",
           "Under **Link to Pilot**, pick the pilot record that belongs to this person, then choose **Create User**.",
           "To change a role later, use the menu in the **Role** column.",
@@ -2682,6 +2682,7 @@
           "Every user needs an email address to receive sign-in codes. The **Email Readiness** card on the **General** tab lists active users with none, and says whether email sending is set up.",
           "Changing the email of a user whose address is confirmed sends a link to the new address; the change happens when it is opened. A badge shows the address it is waiting for. An address that was never confirmed changes at once.",
           "Badges on a row show **Email not confirmed** and **Locked: not used**.",
+          "For an address that is not confirmed yet, **Edit user** has **Send a confirmation link**. The address is confirmed by the first sign-in code entered, or when that link is opened.",
           "What each role can do is set in **Role Permissions**, below the user list. See **Changing what each role can do** under Signing In and Your Account.",
           "Your own password and profile are covered under **Your profile and password**."
         ]
@@ -2746,7 +2747,7 @@
         "notes": [
           "An admin must set up email sending first. See **Setting up email sending**.",
           "The digest lists only what your role can see.",
-          "It goes to the email on your account once that address is confirmed. Admins and supervisors can type another address under **Send to another address**; the app emails it a link, and the digest goes there once the link is opened.",
+          "It goes to the email on your account once that address is confirmed. Admins and supervisors can type another address under **Send to another address**; the app emails it a link, and the digest goes there once the link is opened. Until then the card says **Waiting for confirmation**; saving again sends a new link.",
           "**Preview** and **Send Test** use your saved choices, so save first. A test can be sent only a few times in ten minutes. A test does not replace the scheduled digest.",
           "The card lists your recent sends, with the date, the status and the number of items."
         ]

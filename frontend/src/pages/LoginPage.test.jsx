@@ -18,12 +18,14 @@ describe('LoginPage', () => {
     first.unmount()
 
     renderWithProviders(<LoginPage />, { route: '/login' })
-    expect(screen.queryByRole('status')).toBeNull()
+    // The status line stays in the page, empty, so later text is announced.
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('renders the sign-in form without crashing', () => {
     renderWithProviders(<LoginPage />, { route: '/login' })
-    expect(screen.getByRole('heading', { name: 'Drone Unit Manager' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign in to your account' })).toBeInTheDocument()
+    expect(screen.getByText('Drone Unit Manager')).toBeInTheDocument()
     expect(screen.getByLabelText('Username')).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
@@ -117,6 +119,7 @@ describe('LoginPage', () => {
       expect(field).toHaveAttribute('autocomplete', 'one-time-code')
       expect(field).toHaveAttribute('inputmode', 'numeric')
       expect(screen.getByRole('status')).toHaveTextContent('We emailed a 6-digit code')
+      expect(field.getAttribute('aria-describedby').split(' ')).toContain(screen.getByRole('status').id)
       expect(localStorage.getItem('signedIn')).toBeNull()
     })
 
@@ -148,7 +151,7 @@ describe('LoginPage', () => {
       const { user } = await reachCodeStep()
       await user.click(screen.getByRole('button', { name: 'Send a new code' }))
       await waitFor(() => expect(resent).toBe(true))
-      expect(await screen.findByRole('status')).toHaveTextContent('Only the newest code works.')
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Only the newest code works.'))
     })
 
     it('goes back to the password step and focuses the username', async () => {

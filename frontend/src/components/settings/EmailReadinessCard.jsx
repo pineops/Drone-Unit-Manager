@@ -66,7 +66,8 @@ export default function EmailReadinessCard() {
       {unconfirmed > 0 && (
         <p className="text-sm text-muted-foreground mt-2">
           {unconfirmed === 1 ? '1 address is' : `${unconfirmed} addresses are`} not confirmed yet. Each is confirmed
-          by the first sign-in code sent to it. Digests and reminders go only to confirmed addresses.
+          by the first sign-in code entered, or a confirmation link (Edit user on the <strong>Users</strong> tab sends
+          one). Digests and reminders go only to confirmed addresses.
         </p>
       )}
     </section>

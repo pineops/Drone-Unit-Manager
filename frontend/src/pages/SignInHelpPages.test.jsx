@@ -11,7 +11,7 @@ import SignInLinkPage from './SignInLinkPage'
 const SAME_ANSWER = "If an account matches, a reset link is on its way to that account's email address."
 
 function openLink(path, token = 'tok-123') {
-  window.history.replaceState(null, '', `${path}?token=${token}`)
+  window.history.replaceState(null, '', `${path}#token=${token}`)
 }
 
 afterEach(() => {
@@ -28,7 +28,8 @@ describe('ForgotPasswordPage', () => {
     const { user } = renderWithProviders(<ForgotPasswordPage />, { route: '/forgot-password' })
     await user.type(screen.getByLabelText('Username or email address'), 'pat@example.test')
     await user.click(screen.getByRole('button', { name: 'Send Reset Link' }))
-    expect(await screen.findByRole('status')).toHaveTextContent(SAME_ANSWER)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(SAME_ANSWER))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
     expect(body).toEqual({ identifier: 'pat@example.test' })
   })
 })
@@ -42,11 +43,11 @@ describe('ResetPasswordPage', () => {
       return HttpResponse.json({ ok: true, message: 'Your password is changed. Sign in with it now.' })
     }))
     const { user } = renderWithProviders(<ResetPasswordPage />, { route: '/reset-password' })
-    expect(window.location.search).toBe('')
+    expect(window.location.hash).toBe('')
     await user.type(screen.getByLabelText('New password'), 'FreshPassw0rd!!')
     await user.type(screen.getByLabelText('New password again'), 'FreshPassw0rd!!')
     await user.click(screen.getByRole('button', { name: 'Set Password' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Your password is changed.')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Your password is changed.'))
     expect(body).toEqual({ token: 'tok-123', new_password: 'FreshPassw0rd!!' })
   })
 
@@ -87,8 +88,20 @@ describe('ConfirmEmailPage', () => {
     const { user } = renderWithProviders(<ConfirmEmailPage />, { route: '/confirm-email' })
     expect(calls).toBe(0)
     await user.click(screen.getByRole('button', { name: 'Confirm This Address' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Your email address is confirmed.')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Your email address is confirmed.'))
     expect(calls).toBe(1)
+    expect(screen.getByRole('status')).not.toHaveTextContent('signed out')
+  })
+
+  it('says when opening the link signed other devices out', async () => {
+    openLink('/confirm-email')
+    server.use(http.post('/api/auth/email-change/confirm', () =>
+      HttpResponse.json({ ok: true, message: 'Your email address is confirmed.', sessions_ended: 2 })))
+    const { user } = renderWithProviders(<ConfirmEmailPage />, { route: '/confirm-email' })
+    await user.click(screen.getByRole('button', { name: 'Confirm This Address' }))
+    await waitFor(() => expect(screen.getByRole('status'))
+      .toHaveTextContent('Your email address is confirmed. 2 other devices were signed out.'))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
   })
 })
 

@@ -278,14 +278,16 @@ export default function SetupPage({ recovery = false }) {
                   type="email"
                   value={form.email}
                   onChange={e => setForm({...form, email: e.target.value})}
+                  required
+                  aria-describedby="setup-email-hint"
                   placeholder="e.g., jdoe@agency.example.gov"
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground"
                 />
-                <p className="text-xs text-muted-foreground mt-1">Sign-in codes are sent here, so you need it to sign in again. Also used for email digests and pilot profile matching.</p>
+                <p id="setup-email-hint" className="text-xs text-muted-foreground mt-1">Required. Sign-in codes are sent here, so you need it to sign in again. Also used for email digests and pilot profile matching.</p>
               </div>
               <button
                 onClick={() => setStep(2)}
-                disabled={!form.display_name}
+                disabled={!form.display_name || !form.email.trim()}
                 className="w-full py-2.5 bg-primary text-primary-foreground rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 Continue <ArrowRight className="w-4 h-4" />

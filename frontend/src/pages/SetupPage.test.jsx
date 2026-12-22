@@ -24,6 +24,7 @@ describe('SetupPage', () => {
   it('advances to the admin-account step', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     expect(screen.getByRole('heading', { name: 'Create Admin Account' })).toBeInTheDocument()
   })
@@ -31,6 +32,7 @@ describe('SetupPage', () => {
   it('blocks a weak password with an inline validation error', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
 
     await user.type(screen.getByLabelText('Username'), 'admin')
@@ -45,6 +47,7 @@ describe('SetupPage', () => {
   it('keeps Create Account disabled on a fresh install until the install token is entered', async () => {
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     await user.type(screen.getByLabelText('Username'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'Password1234')
@@ -66,6 +69,7 @@ describe('SetupPage', () => {
 
     const { user } = renderWithProviders(<SetupPage />, { route: '/setup' })
     await user.type(screen.getByLabelText('Your Name'), 'John Doe')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
 
     await user.type(screen.getByLabelText('Username'), 'admin')
@@ -152,6 +156,7 @@ describe('SetupPage', () => {
     const { user } = renderWithProviders(<SetupPage />)
 
     await user.type(screen.getByLabelText('Your Name'), 'Admin User')
+    await user.type(screen.getByLabelText('Email Address'), 'admin@example.test')
     await user.selectOptions(await screen.findByLabelText('Time Zone'), 'America/New_York')
     await user.click(screen.getByRole('button', { name: /Continue/ }))
     await user.type(screen.getByLabelText('Username'), 'admin')

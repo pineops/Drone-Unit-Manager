@@ -586,12 +586,13 @@ describe('SettingsPage role permissions', () => {
 
     afterEach(() => { vi.restoreAllMocks() })
 
-    it('shows a non-admin their display name read-only and still saves the email', async () => {
+    it('shows a non-admin their display name read-only and changes the email with the password', async () => {
       mockMount()
       let sent = null
       server.use(http.patch('/api/auth/me', async ({ request }) => {
         sent = await request.json()
-        return HttpResponse.json(withPermissions({ ...ME, ...sent }))
+        // The address changes when the new one opens its link.
+        return HttpResponse.json(withPermissions({ ...ME, pending_email: sent.email }))
       }))
       const { user } = renderWithProviders(<SettingsPage />, { user: ME, role: 'pilot' })
 
@@ -600,10 +601,14 @@ describe('SettingsPage role permissions', () => {
       expect(name).toHaveAttribute('readonly')
       const email = screen.getByLabelText('Email')
       await user.clear(email)
+      expect(screen.queryByLabelText('Current password')).toBeNull()
       await user.type(email, 'new@example.org')
+      await user.type(screen.getByLabelText('Current password'), 'MyPassw0rd!!')
       await user.click(screen.getByRole('button', { name: 'Save Profile' }))
 
-      await waitFor(() => expect(sent).toEqual({ email: 'new@example.org' }))
+      await waitFor(() => expect(sent).toEqual({ email: 'new@example.org', current_password: 'MyPassw0rd!!' }))
+      expect(await screen.findByText('Profile saved. Open the link sent to new@example.org to start using it.'))
+        .toBeInTheDocument()
     })
 
     it('lets an admin edit their display name', async () => {
@@ -810,6 +815,30 @@ describe('SettingsPage settings fixes', () => {
 
       await waitFor(() => expect(ended).toBe('2'))
       expect(await screen.findByText('Jamie Pilot was signed out of 2 devices')).toBeInTheDocument()
+    })
+
+    it('sends a confirmation link for an address that is not confirmed', async () => {
+      let asked = null
+      const jamie = { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true,
+        email: 'jamie@example.test', email_confirmed_at: null }
+      mockMount({
+        users: () => HttpResponse.json([
+          { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true },
+          jamie,
+        ]),
+      })
+      server.use(
+        http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+        http.post('/api/auth/users/:id/confirm-link', ({ params }) => {
+          asked = params.id
+          return HttpResponse.json({ ...jamie, pending_email: jamie.email })
+        }),
+      )
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Jamie Pilot')
+      await user.click(within(dialog).getByRole('button', { name: 'Send a confirmation link' }))
+      await waitFor(() => expect(asked).toBe('2'))
+      expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
     })
 
     it('does not offer an admin to sign themselves out from the user list', async () => {

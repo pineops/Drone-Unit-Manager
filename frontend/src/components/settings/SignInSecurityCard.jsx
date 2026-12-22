@@ -48,11 +48,11 @@ function SignInRules() {
           its role.
         </p>
         {['pilot', 'viewer'].map(role => (
-          <div key={role} className="flex items-center gap-2">
-            <input id={`code-${role}`} type="checkbox" className="h-4 w-4"
+          <div key={role} className="flex items-center gap-3 min-h-6 py-1">
+            <input id={`code-${role}`} type="checkbox" className="h-5 w-5 shrink-0"
               checked={values[`sign_in_code_${role}`] !== 'false'}
               onChange={e => set(`sign_in_code_${role}`, e.target.checked ? 'true' : 'false')} />
-            <label htmlFor={`code-${role}`} className="text-sm text-foreground">
+            <label htmlFor={`code-${role}`} className="text-sm text-foreground py-0.5">
               {role === 'pilot' ? 'Pilots' : 'Viewers'} enter a code
             </label>
           </div>

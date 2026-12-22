@@ -97,7 +97,7 @@ function EmailStatus({ user }) {
   } else if (user?.email && user.email_confirmed_at) {
     text = 'Confirmed. Sign-in codes and password reset links go here.'
   } else if (user?.email) {
-    text = 'Not confirmed yet. Your next sign-in code confirms it, or send a confirmation link now.'
+    text = 'Not confirmed yet. The first sign-in code you enter confirms it, or a confirmation link.'
   }
   return (
     <div className="mt-1.5">
@@ -123,7 +123,7 @@ function SignInBadges({ user }) {
         </span>
       )}
       {user.email && !user.email_confirmed_at && (
-        <span title="Confirmed by the first sign-in code sent to it"
+        <span title="Confirmed by the first sign-in code entered, or a confirmation link"
           className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
           Email not confirmed
         </span>
@@ -169,6 +169,9 @@ function SettingsTabs() {
   const [profile, setProfile] = useState({
     display_name: currentUser?.display_name || '', email: currentUser?.email || '',
   })
+  const [profilePassword, setProfilePassword] = useState('')
+  const typedEmail = profile.email.trim()
+  const emailChanging = typedEmail !== '' && typedEmail !== (currentUser?.email || '')
   // The signed-in user is fetched again on focus, so take up values that
   // changed on the server since the card was filled.
   const profileSource = [currentUser?.id, currentUser?.display_name, currentUser?.email].join('\n')
@@ -183,7 +186,7 @@ function SettingsTabs() {
   const [users, setUsers] = useState([])
   const [pilots, setPilots] = useState([])
   const [showAddUser, setShowAddUser] = useState(false)
-  const [newUser, setNewUser] = useState({ username: '', password: '', display_name: '', role: 'pilot', pilot_id: '' })
+  const [newUser, setNewUser] = useState({ username: '', password: '', display_name: '', email: '', role: 'pilot', pilot_id: '' })
   const [addingUser, setAddingUser] = useState(false)
 
   // The running version, and whether the API docs exist (only when the server
@@ -327,6 +330,15 @@ function SettingsTabs() {
     finally { setSavingEditUser(false) }
   }
 
+  const handleSendUserConfirmLink = async (u) => {
+    try {
+      const updated = await api.post(`/auth/users/${u.id}/confirm-link`)
+      setUsers(users.map(x => x.id === u.id ? updated : x))
+      setEditUser(updated)
+      toast.success(`A confirmation link was sent to ${u.email}`)
+    } catch (err) { toast.error(err.message) }
+  }
+
   // Closes the edit window first, so the confirmation is not a dialog on a dialog.
   const handleEndUserSessions = (u) => {
     setEditUser(null)
@@ -350,12 +362,15 @@ function SettingsTabs() {
     setSavingProfile(true)
     try {
       const payload = isAdmin ? { display_name: displayName, email: profile.email } : { email: profile.email }
-      // A new address is not used until it opens the link the server sent it.
+      // A new address needs the current password, and is not used until it
+      // opens the link the server sent it.
+      if (emailChanging) payload.current_password = profilePassword
       const updated = await api.patch('/auth/me', payload)
       updateUser(updated)
       setProfile(p => ({ ...p, email: updated.email || '' }))
+      setProfilePassword('')
       if (updated.pending_email && updated.pending_email !== currentUser?.pending_email) {
-        toast.success(`Profile saved. Open the link sent to  to start using it.`)
+        toast.success(`Profile saved. Open the link sent to ${updated.pending_email} to start using it.`)
       } else {
         toast.success('Profile saved')
       }
@@ -504,7 +519,7 @@ function SettingsTabs() {
       }
       const created = await api.post('/auth/users', payload)
       setUsers([...users, created])
-      setNewUser({ username: '', password: '', display_name: '', role: 'pilot', pilot_id: '' })
+      setNewUser({ username: '', password: '', display_name: '', email: '', role: 'pilot', pilot_id: '' })
       setShowAddUser(false)
     } catch (err) { toast.error(err.message) }
     finally { setAddingUser(false) }
@@ -684,6 +699,13 @@ function SettingsTabs() {
                     <label htmlFor="display-name" className="block text-sm font-medium text-foreground mb-1">Display Name</label>
                     <input id="display-name" type="text" value={newUser.display_name} onChange={e => setNewUser({...newUser, display_name: e.target.value})} required
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="new-user-email" className="block text-sm font-medium text-foreground mb-1">Email</label>
+                    <input id="new-user-email" type="email" value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} required
+                      aria-describedby="new-user-email-hint"
+                      className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <p id="new-user-email-hint" className="text-xs text-muted-foreground mt-2">Sign-in codes and password reset links go here.</p>
                   </div>
                   <div>
                     <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1">Password</label>
@@ -1252,6 +1274,20 @@ function SettingsTabs() {
             className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
           <EmailStatus user={currentUser} />
         </div>
+        {emailChanging && (
+          <div>
+            <label htmlFor="profile-current-password" className="block text-sm font-medium text-foreground mb-1">
+              Current password
+            </label>
+            <input id="profile-current-password" type="password" autoComplete="current-password"
+              value={profilePassword} onChange={e => setProfilePassword(e.target.value)}
+              aria-describedby="profile-current-password-hint"
+              className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+            <p id="profile-current-password-hint" className="text-xs text-muted-foreground mt-1.5">
+              Needed to change your email address: sign-in codes and reset links go to it.
+            </p>
+          </div>
+        )}
         <button onClick={handleSaveProfile} disabled={savingProfile}
           className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium disabled:opacity-50">
           {savingProfile ? 'Saving...' : 'Save Profile'}
@@ -1510,6 +1546,17 @@ function SettingsTabs() {
                 <label htmlFor="email-1" className="block text-sm font-medium text-foreground mb-1">Email</label>
                 <input id="email-1" type="email" value={editUserForm.email} onChange={e => setEditUserForm({...editUserForm, email: e.target.value})}
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {editUser.email && !editUser.email_confirmed_at && (
+                  <div className="mt-1.5">
+                    <p className="text-xs text-muted-foreground">
+                      Not confirmed yet. The first sign-in code entered, or a confirmation link, confirms it.
+                    </p>
+                    <button type="button" onClick={() => handleSendUserConfirmLink(editUser)}
+                      className="mt-1 text-xs text-primary underline-offset-2 hover:underline">
+                      Send a confirmation link
+                    </button>
+                  </div>
+                )}
               </div>
               <div>
                 <label htmlFor="role-1" className="block text-sm font-medium text-foreground mb-1">Role</label>

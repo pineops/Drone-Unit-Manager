@@ -1,45 +1,38 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
-import { AuthCard, AuthError, AuthStatus, BUTTON_CLASS, INPUT_CLASS, useLinkToken } from '@/components/auth/AuthCard'
+import {
+  AuthCard, AuthError, AuthStatus, BUTTON_CLASS, INPUT_CLASS, LABEL_CLASS, LINK_CLASS, LINK_INCOMPLETE,
+  useAuthSubmit, useLinkToken,
+} from '@/components/auth/AuthCard'
 
 /** Choose a new password from an emailed reset link. */
 export default function ResetPasswordPage() {
   const token = useLinkToken()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [done, setDone] = useState('')
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const { error, setError, loading, done, submit, statusRef } = useAuthSubmit(
+    async () => (await api.post('/auth/reset-password', { token, new_password: password })).message)
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault()
     if (password !== confirm) {
       setError('The two passwords do not match.')
       return
     }
-    setError('')
-    setLoading(true)
-    try {
-      const result = await api.post('/auth/reset-password', { token, new_password: password })
-      setDone(result.message)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
+    submit()
   }
 
   const describedBy = ['new-password-hint', error ? 'reset-error' : null].filter(Boolean).join(' ')
 
   return (
     <AuthCard title="Choose a new password">
-      {done && <AuthStatus>{done}</AuthStatus>}
-      <AuthError id="reset-error" message={token ? error : 'This link is not complete. Open the link from the email again.'} />
+      <AuthStatus ref={statusRef}>{done}</AuthStatus>
+      <AuthError id="reset-error" message={token ? error : LINK_INCOMPLETE} />
       {!done && token && (
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
-            <label htmlFor="new-password" className="block text-sm font-medium text-foreground mb-1.5">New password</label>
+            <label htmlFor="new-password" className={LABEL_CLASS}>New password</label>
             <input id="new-password" type="password" autoComplete="new-password" value={password}
               onChange={(e) => setPassword(e.target.value)} aria-describedby={describedBy}
               className={INPUT_CLASS} required />
@@ -48,9 +41,7 @@ export default function ResetPasswordPage() {
             </p>
           </div>
           <div className="mb-6">
-            <label htmlFor="confirm-password" className="block text-sm font-medium text-foreground mb-1.5">
-              New password again
-            </label>
+            <label htmlFor="confirm-password" className={LABEL_CLASS}>New password again</label>
             <input id="confirm-password" type="password" autoComplete="new-password" value={confirm}
               onChange={(e) => setConfirm(e.target.value)} className={INPUT_CLASS} required />
           </div>
@@ -60,9 +51,7 @@ export default function ResetPasswordPage() {
         </form>
       )}
       <p className="mt-4 text-center">
-        <Link to="/login" className="text-sm text-primary underline-offset-2 hover:underline">
-          {done ? 'Sign in' : 'Back to sign in'}
-        </Link>
+        <Link to="/login" className={LINK_CLASS}>{done ? 'Sign in' : 'Back to sign in'}</Link>
       </p>
     </AuthCard>
   )
