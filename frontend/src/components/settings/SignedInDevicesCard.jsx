@@ -127,7 +127,7 @@ export default function SignedInDevicesCard() {
         </div>
       )}
 
-      <output aria-live="polite" className="block text-sm text-foreground mt-3 empty:hidden">{status}</output>
+      <output aria-live="polite" className="block text-sm text-foreground mt-3">{status}</output>
       {error && <p role="alert" className="text-sm text-destructive mt-3">{error}</p>}
 
       <ConfirmDialog {...confirmProps} />

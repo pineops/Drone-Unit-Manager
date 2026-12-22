@@ -49,6 +49,17 @@ describe('LoginPage', () => {
     expect(body).toEqual({ username: 'admin', password: 'hunter2pass' })
   })
 
+  it('says which address to use when opened from another one', async () => {
+    server.use(http.post('/api/auth/login', () =>
+      HttpResponse.json({ detail: 'This app is set up for https://dum.example.gov; open it there.' }, { status: 400 })))
+    const { user } = renderWithProviders(<LoginPage />, { route: '/login' })
+    await user.type(screen.getByLabelText('Username'), 'admin')
+    await user.type(screen.getByLabelText('Password'), 'hunter2pass')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(await screen.findByText('This app is set up for https://dum.example.gov; open it there.')).toBeInTheDocument()
+    expect(localStorage.getItem('signedIn')).toBeNull()
+  })
+
   it('shows an inline error on bad credentials and does not mark the browser signed in', async () => {
     server.use(http.post('/api/auth/login', () =>
       HttpResponse.json({ detail: 'Invalid username or password' }, { status: 401 })))

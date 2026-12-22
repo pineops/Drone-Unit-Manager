@@ -287,7 +287,10 @@ function SettingsTabs() {
     setSavingProfile(true)
     try {
       const payload = isAdmin ? { display_name: displayName, email: profile.email } : { email: profile.email }
+      // A new email address signs the other devices out, so their list reloads.
+      const emailChanged = (profile.email || '') !== (currentUser?.email || '')
       updateUser(await api.patch('/auth/me', payload))
+      if (emailChanged) setDevicesVersion(v => v + 1)
       toast.success('Profile saved')
     } catch (err) { toast.error(err.message) }
     finally { setSavingProfile(false) }
