@@ -609,3 +609,34 @@ Setup: an admin login and a copy of the unit's Excel workbook (Pilot Info sheet)
 
 ### 43.2 Privacy scan
 - [ ] The pull request shows a passing "Privacy scan" check
+
+## 44. Security Redesign Phase 2: Input and Resource Limits (4.0.0)
+
+Setup: an admin login, a small photo (JPEG or PNG), and a large image over 50 megapixels (for example a 10000 x 6000 PNG made in an image editor).
+
+### 44.1 Sign-in fields
+- [ ] Sign in with a normal account; it works as before
+- [ ] Paste a username longer than 150 characters and submit; the sign-in is refused, and the Audit Log shows no failed sign-in entry for it
+
+### 44.2 Images
+- [ ] Upload the small photo on the Media page; it appears with a thumbnail
+- [ ] Upload the large image; it is refused with a message naming the 50 megapixel limit, and nothing is added to the gallery
+- [ ] On Settings, upload the large image as the organization logo; it is refused, and the existing logo stays
+- [ ] Generate a PDF report; the existing logo still prints in the masthead
+
+### 44.3 Error messages
+- [ ] Import a flights CSV with one broken row (for example letters in a number column); the result names the row and says it could not be imported, without a Python error text
+- [ ] The container log (`docker logs`) shows the detail for that row
+
+### 44.4 Locations and weather
+- [ ] On the Weather page, click the map twice at almost the same spot; both fill the same address
+- [ ] Look up an address on Settings (organization default location); it resolves as before
+
+### 44.5 Reports
+- [ ] Generate each report type from the Reports page; each runs, with and without a custom logo chosen (the custom logo control does not change the PDF; the PDF uses the logo saved in Settings)
+
+### 44.6 SMTP and Skydio
+- [ ] On Integrations, set the SMTP port to 70000 and save; the save is refused with a message about the port range
+- [ ] Set it back to the real port and save; the test email still sends
+- [ ] Test the Skydio connection; it succeeds, and the container log shows "Skydio credentials valid" with no account details
+- [ ] Run a sync; flight details and telemetry download as before
