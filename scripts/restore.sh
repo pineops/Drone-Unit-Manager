@@ -2,9 +2,9 @@
 # Copied and adapted from scripts/restore.sh in pineops/signal90 at commit a4c206d.
 # Brings a Drone Unit Manager Compose install back from a backup made by scripts/backup.sh (a .tar.age), for example
 # after a disk failure or on a new machine (docs/self-hosting.md). To undo an update, use scripts/revert.sh instead.
-# A backup the app made itself (Export Backup, or its nightly .zip.age) is restored in the app instead (Setup page, or
-# Settings on a running install; docs/upgrading.md). Run it as root, with .env back in place (SECRETS_KEY must be the
-# one in use when the backup was made):
+# A backup the app made itself (Export Backup, or its nightly .zip.age) is not for this script: it is restored on the
+# Setup page of a fresh install (docs/upgrading.md, "Restoring a backup"). Run it as root, with .env back in place
+# (SECRETS_KEY must be the one in use when the backup was made):
 #
 #   sudo scripts/restore.sh [--yes] [--key <secret key file>] [--no-start] <backup file>
 #
@@ -14,7 +14,9 @@
 # backups/restore-snapshots/ in the data folder first, the layout the app uses for its own restore snapshots, and
 # the restore stops if that fails. Then the databases and the upload folder are replaced and the app starts again
 # (docker compose up -d), which brings an older backup's database up to date. --no-start leaves it stopped
-# (scripts/revert.sh uses this).
+# (scripts/revert.sh uses this). The restored database comes back with no sessions, trusted devices, one-time links
+# (password reset, sign-in, email change) or emailed codes, so everyone signs in again. Audit entries written since
+# the backup are not in the restored database; they stay in the snapshot.
 set -euo pipefail
 
 SERVICE=drone-unit-manager
@@ -58,6 +60,8 @@ fi
 rm -rf "$d/.restore-new"
 mkdir "$d/.restore-new"
 cp -a /restore/. "$d/.restore-new/"
+# Sessions, trusted devices, one-time links and emailed codes in the backup end here: everyone signs in again.
+python -m app.services.restore_sign_ins "$d/.restore-new/drone_unit_manager.db"
 mkdir -p "$d/.restore-new/uploads"
 chown -R "$owner" "$d/.restore-new"
 rm -f "$d"/drone_unit_manager.db "$d"/drone_unit_manager.db-wal "$d"/drone_unit_manager.db-shm
@@ -133,7 +137,7 @@ main() {
   echo "Install: $dir"
   echo "Restores both databases and the upload folder from $backup."
   echo "Everything entered in the app since that backup is lost. The data as it is now is kept first in"
-  echo "backups/restore-snapshots/ in the data folder."
+  echo "backups/restore-snapshots/ in the data folder. Everyone signs in again afterwards."
   if [[ $yes -ne 1 ]]; then
     local answer=""
     printf 'Restore this backup? [y/N] '
