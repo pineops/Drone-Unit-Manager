@@ -148,7 +148,8 @@ def _flight(conn):
 
 
 def _audit(conn):
-    conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type) VALUES ('Tester', 'create', 'pilot')")
+    conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type, created_at) "
+                         "VALUES ('Tester', 'create', 'pilot', '2026-01-01 00:00:00')")
     return conn.exec_driver_sql("SELECT max(id) FROM audit_logs").scalar()
 
 
@@ -213,8 +214,8 @@ def test_audit_ids_stay_unused_across_the_append_only_migration(tmp_path, monkey
         command.upgrade(cfg, "0022_audit_append_only")
         with engine.begin() as conn:
             # Written unsealed, so the trigger lets it be removed.
-            conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type, sealed) "
-                                 "VALUES ('Tester', 'create', 'pilot', 0)")
+            conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type, created_at, sealed) "
+                                 "VALUES ('Tester', 'create', 'pilot', '2026-01-01 00:00:00', 0)")
             after_upgrade = conn.exec_driver_sql("SELECT max(id) FROM audit_logs").scalar()
             assert after_upgrade == newest + 1
             conn.exec_driver_sql("DELETE FROM audit_logs WHERE id = ?", (after_upgrade,))
