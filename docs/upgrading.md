@@ -119,8 +119,12 @@ log. Fix email from Settings once signed in.
   signed in.
 - **Log out signs out this browser only.** Other devices stay signed in.
   Settings, General has a **Signed-in Devices** card to see and sign out the
-  others. Admins can sign a user out everywhere from **Edit user**. Changing a
-  password, role or active status, or confirming a new email address, still
+  others. Admins can sign a user out everywhere from **Edit user**.
+- **Account changes end other sign-ins.** Changing your own password keeps
+  this browser signed in and signs you out on every other device. Confirming a
+  new address for your own account does the same, keeping the browser you open
+  the link in if you are signed in there. An admin's password
+  reset, role or active status change, or address change for another user
   signs that person out everywhere.
 - **Accounts not used for 90 days lock.** The count starts at the upgrade, so
   nobody is locked by it on the first day. A locked account is unlocked by a
