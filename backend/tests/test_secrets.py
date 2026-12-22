@@ -168,6 +168,56 @@ def test_migration_encrypts_plain_secrets_and_the_downgrade_decrypts(tmp_path, m
         engine.dispose()
 
 
+def test_migration_encrypts_a_legacy_password_that_starts_with_the_mark(tmp_path, monkeypatch):
+    """A 3.x SMTP password may itself start with "v2.": it is plain text all the
+    same, and must come out of the upgrade readable."""
+    url = f"sqlite:///{tmp_path / 'legacy.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "0020_sign_in")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO settings (key, value) VALUES ('smtp_password', 'v2.mail-pass')"))
+        command.upgrade(cfg, "0021_encrypt_secret_settings")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert secrets.decrypt(stored, "smtp_password") == "v2.mail-pass"
+        command.downgrade(cfg, "0020_sign_in")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert stored == "v2.mail-pass"
+    finally:
+        engine.dispose()
+
+
+# Restore -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("version, plain", [
+    ("3.7.2", True), ("2.2.0", True), (None, True), ("x", True), ("4.0.0", False), ("4.1.3", False),
+])
+def test_backups_before_four_hold_plain_secrets(version, plain):
+    from app.routers.backup import _plain_secrets
+    assert _plain_secrets(version) is plain
+
+
+def test_restoring_an_older_backup_encrypts_a_password_that_starts_with_the_mark(db):
+    from app.routers.backup import _restore_main_tables
+    _restore_main_tables(db, {"settings": [{"key": "smtp_password", "value": "v2.mail-pass"}]},
+                         plain_secrets=True)
+    db.commit()
+    assert secrets.is_encrypted(_stored(db, "smtp_password"))
+    assert secrets.read_secret(db, "smtp_password") == "v2.mail-pass"
+
+
+def test_restoring_a_four_backup_keeps_its_ciphertext(db):
+    from app.routers.backup import _restore_main_tables
+    enc = secrets.encrypt("mail-pass", "smtp_password")
+    _restore_main_tables(db, {"settings": [{"key": "smtp_password", "value": enc}]})
+    db.commit()
+    assert _stored(db, "smtp_password") == enc
+
+
 # The key change ----------------------------------------------------------------
 
 def test_rotate_moves_every_secret_to_the_new_key(db, monkeypatch):

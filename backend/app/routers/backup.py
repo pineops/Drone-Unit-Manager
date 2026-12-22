@@ -799,7 +799,18 @@ def _audit_key(row) -> tuple:
     return (created, get("action"), get("entity_type"), get("entity_id"), get("user_name"))
 
 
-def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict]:
+def _plain_secrets(app_version) -> bool:
+    """Whether a backup made by ``app_version`` holds the secret settings as
+    plain text: every release before 4.0.0, and a backup that does not say.
+    Such a value is encrypted on restore even when it happens to start with
+    the encrypted mark (an SMTP password can be "v2.anything")."""
+    try:
+        return int(str(app_version).split(".")[0]) < 4
+    except ValueError:
+        return True
+
+
+def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False) -> list[dict]:
     """Adjust one table's backup rows before they are inserted.
 
     A restore brings back everything the backup holds, including password
@@ -819,6 +830,7 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
       starts counting then.
     - Secret settings from an older backup, stored as plain text there, are
       encrypted under SECRETS_KEY.
+      ``plain_secrets`` says the backup is from before 4.0.0 (_plain_secrets).
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
@@ -841,7 +853,8 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
         # A backup from before secret settings were encrypted carries them as
         # plain text; they are stored encrypted, as a save would.
         for r in rows:
-            if r.get("key") in SECRET_KEYS and r.get("value") and not secrets_service.is_encrypted(r["value"]):
+            if r.get("key") in SECRET_KEYS and r.get("value") and \
+                    (plain_secrets or not secrets_service.is_encrypted(r["value"])):
                 r["value"] = secrets_service.encrypt(r["value"], r["key"])
     elif name == "users":
         # The dormant lock counts from the restore, as it counts from the
@@ -1017,7 +1030,8 @@ def _create_audit_triggers(db: Session) -> None:
 
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
                          principal: str = "system",
-                         backup_date: str = "unknown", snapshot: str = "") -> tuple[int, int, int, AuditLog]:
+                         backup_date: str = "unknown", snapshot: str = "",
+                         plain_secrets: bool = False) -> tuple[int, int, int, AuditLog]:
     """Replace the main-DB tables from the backup, in one atomic transaction.
 
     A restore makes the database match the backup, so each table is wiped and
@@ -1057,7 +1071,7 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
             if name != "audit_logs":
                 db.execute(model.__table__.delete())
         for name, model in EXPORT_ORDER:
-            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model))
+            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets)
             if not rows:
                 continue
             db.execute(model.__table__.insert(), rows)
@@ -1298,7 +1312,8 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
 
     backup_date = str(manifest.get("export_date") or "unknown")[:10]
     tables_imported, rows_imported, _, summary = _restore_main_tables(
-        db, db_tables, held_items, principal, backup_date, snapshot)
+        db, db_tables, held_items, principal, backup_date, snapshot,
+        plain_secrets=_plain_secrets(manifest.get("app_version")))
 
     # The restored password hashes normally leave a usable login, and then the
     # install token has done its job and is retired. A backup made before hashes

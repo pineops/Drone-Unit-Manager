@@ -3,8 +3,10 @@
 Encrypts the secret settings (smtp_password, skydio_api_token,
 skydio_token_id) still stored as plain text, with AES-256-GCM under
 SECRETS_KEY and the setting's name as additional data
-(app.services.secrets). Values already encrypted are left as they are, so
-running it twice changes nothing. Needs SECRETS_KEY, which the app checks
+(app.services.secrets). A value the key already opens is left as it is, so
+running it twice changes nothing. Anything else is plain text from the older
+release, even one that starts with the encrypted mark "v2." (an SMTP password
+can), and is encrypted. Needs SECRETS_KEY, which the app checks
 before it migrates.
 
 The downgrade decrypts them back to plain text with the same key, so the
@@ -45,11 +47,20 @@ def _set(conn, key: str, value: str) -> None:
     conn.execute(settings_table.update().where(settings_table.c.key == key).values(value=value))
 
 
+def _opens(secrets, value: str, key: str) -> bool:
+    """Whether SECRETS_KEY opens value as this setting, so it is already encrypted."""
+    try:
+        secrets.decrypt(value, key)
+        return True
+    except secrets.SecretUnreadable:
+        return False
+
+
 def upgrade() -> None:
     from app.services import secrets
     conn = op.get_bind()
     for key, value in _rows(conn):
-        if value and not secrets.is_encrypted(value):
+        if value and not _opens(secrets, value, key):
             _set(conn, key, secrets.encrypt(value, key))
 
 
