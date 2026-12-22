@@ -13,6 +13,7 @@ import time
 import warnings
 import zipfile
 import zlib
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -26,6 +27,7 @@ import app.main as main
 import app.routers.adsb as adsb
 import app.routers.backup as backup
 import app.routers.export as export
+import app.routers.geocode as geocode
 import app.routers.photos as photos_router
 from app.config import settings
 from app.constants import ROW_NOT_IMPORTED
@@ -410,3 +412,54 @@ def test_non_ascii_install_token_is_refused_on_import(client, install_token):
 
 def test_non_ascii_install_token_does_not_verify(install_token):
     assert verify_install_token("t\u00f6ken") is False
+
+
+# 6. Geocoding is cached and throttled; weather coordinates are bounded --------------
+
+def _counting_nominatim(mock_httpx, body):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json=body)
+
+    mock_httpx(handler)
+    return calls
+
+
+def test_reverse_geocode_is_cached_by_rounded_coordinates(client, admin_headers, mock_httpx):
+    calls = _counting_nominatim(mock_httpx, {"display_name": "1 Test Way, Anytown"})
+
+    first = client.get("/api/geocode/reverse", params={"lat": 39.833011, "lon": -98.585012}, headers=admin_headers)
+    second = client.get("/api/geocode/reverse", params={"lat": 39.833014, "lon": -98.585009}, headers=admin_headers)
+
+    assert first.json()["display_name"] == second.json()["display_name"] == "1 Test Way, Anytown"
+    assert len(calls) == 1
+
+
+def test_forward_geocode_is_cached(client, admin_headers, mock_httpx):
+    calls = _counting_nominatim(mock_httpx, [{"lat": "39.8", "lon": "-98.5", "display_name": "Anytown"}])
+
+    for _ in range(2):
+        assert client.get("/api/geocode", params={"q": "Anytown"}, headers=admin_headers).status_code == 200
+
+    assert len(calls) == 1
+
+
+def test_geocode_keeps_to_one_request_a_second(client, admin_headers, mock_httpx, monkeypatch):
+    calls = _counting_nominatim(mock_httpx, [{"lat": "39.8", "lon": "-98.5", "display_name": "Anytown"}])
+    sleeps = []
+    monkeypatch.setattr(geocode, "time", SimpleNamespace(monotonic=lambda: 1000.0, sleep=sleeps.append))
+
+    client.get("/api/geocode", params={"q": "Anytown"}, headers=admin_headers)
+    client.get("/api/geocode", params={"q": "Othertown"}, headers=admin_headers)
+
+    assert len(calls) == 2
+    assert sleeps == [1.0]
+
+
+@pytest.mark.parametrize("lat, lon", [(91, 0), (-91, 0), (0, 181), (0, -181)])
+def test_weather_coordinates_are_bounded(client, admin_headers, lat, lon):
+    resp = client.get("/api/weather/briefing", params={"lat": lat, "lon": lon}, headers=admin_headers)
+
+    assert resp.status_code == 422

@@ -241,6 +241,16 @@ def _reset_login_rate_limiter():
     notifications._smtp_test_sends.clear()
 
 
+@pytest.fixture(autouse=True)
+def _reset_geocode_cache():
+    """Clear the geocode router's answer cache and throttle clock, so a test
+    neither sees another test's answers nor waits out its request."""
+    from app.routers import geocode
+
+    geocode._cache.clear()
+    geocode._last_request = 0.0
+
+
 @pytest.fixture
 def mock_httpx(monkeypatch):
     """Intercept outbound httpx calls so app code never hits the network.

@@ -7,6 +7,8 @@ short timeout).
 """
 
 import logging
+import threading
+import time
 from typing import Annotated
 
 import httpx
@@ -23,20 +25,52 @@ router = APIRouter(prefix="/api/geocode", tags=["geocode"])
 _NOMINATIM = "https://nominatim.openstreetmap.org"
 _HEADERS = {"User-Agent": "DroneUnitManager/1.0"}
 
+# Nominatim allows one request a second. Answers are kept per process, keyed by
+# the request, so a repeated lookup costs no request at all.
+_MIN_INTERVAL_SECONDS = 1.0
+_CACHE_SIZE = 256
+# Coordinates are rounded to this many decimals (about 11 m) before the lookup.
+_COORD_DECIMALS = 4
+_cache: dict[tuple, object] = {}
+_cache_lock = threading.Lock()
+_throttle = threading.Lock()
+_last_request = 0.0
+
+
+def _wait_for_turn() -> None:
+    """Block until a second has passed since this process's last Nominatim request."""
+    global _last_request
+    with _throttle:
+        wait = _last_request + _MIN_INTERVAL_SECONDS - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request = time.monotonic()
+
 
 def _nominatim(endpoint: str, params: dict, context: str):
-    """GET a Nominatim endpoint and return the parsed JSON.
+    """GET a Nominatim endpoint and return the parsed JSON, from the cache when
+    the same request was answered before.
 
     Raises 502 on any upstream/network error, logging ``context`` (already
     log-sanitized by the caller). Shared by forward and reverse geocoding.
     """
+    key = (endpoint, tuple(sorted(params.items())))
+    with _cache_lock:
+        if key in _cache:
+            return _cache[key]
+    _wait_for_turn()
     try:
         resp = httpx.get(f"{_NOMINATIM}/{endpoint}", params=params, headers=_HEADERS, timeout=8.0)
         resp.raise_for_status()
-        return resp.json()
+        result = resp.json()
     except Exception as e:
         logger.warning("%s failed for %s: %s", endpoint, context, e)
         raise HTTPException(status_code=502, detail="Geocoding service unavailable")
+    with _cache_lock:
+        if len(_cache) >= _CACHE_SIZE:
+            _cache.pop(next(iter(_cache)))  # the oldest entry
+        _cache[key] = result
+    return result
 
 
 @router.get("", responses=responses(404, 502))
@@ -74,6 +108,7 @@ def reverse_geocode(
     for the point and 502 on any upstream/network error. Lets the weather
     location picker fill the address field when the user clicks the map.
     """
+    lat, lon = round(lat, _COORD_DECIMALS), round(lon, _COORD_DECIMALS)
     result = _nominatim(
         "reverse",
         {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "addressdetails": 0},
