@@ -1024,7 +1024,7 @@ Setup: two plain-http instances on one test host, production on port 3014 and st
 ### 52.2 Sign-out and photos
 - [ ] With the server stopped, **Log out** shows an error message and the page stays signed in; once the server is back, **Log out** signs out
 - [ ] The same from Settings, General, **Signed-in Devices**, **Sign out** on the row marked **This device**
-- [ ] In developer tools, a photo's full image, its thumbnail and a placeholder thumbnail carry `Cache-Control: no-store`
+- [ ] In developer tools, a photo's full image, its thumbnail, a placeholder thumbnail, and a document opened or downloaded from Documents all carry `Cache-Control: no-store`
 - [ ] An admin who saves an email address in **My Profile** sees **Email Readiness** update without reloading the page
 
 ### 52.3 Rollback

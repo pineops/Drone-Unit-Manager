@@ -126,6 +126,20 @@ def test_pdf_document_is_inline_without_sandbox(client, db, admin_headers, doc_d
     assert "sandbox" not in served.headers.get("content-security-policy", "")
 
 
+@pytest.mark.parametrize("filename, content, content_type", [
+    ("memo.txt", b"notes", "text/plain"),
+    ("faa.pdf", b"%PDF-1.4 x", "application/pdf"),
+])
+def test_documents_are_never_kept_by_the_browser(client, admin_headers, doc_dir, filename, content, content_type):
+    """One URL serves every user and session, so neither a download nor an
+    inline view may be cached past the permission check."""
+    resp = _upload_doc(client, admin_headers, filename, content, content_type)
+    assert resp.status_code == 200, resp.text
+    served = client.get(f"/api/documents/{resp.json()['id']}/view", headers=admin_headers)
+    assert served.status_code == 200, served.text
+    assert served.headers["cache-control"] == "no-store"
+
+
 def test_global_csp_restricts_form_targets(client):
     csp = client.get("/api/health").headers["content-security-policy"]
     assert "form-action 'self'" in csp
