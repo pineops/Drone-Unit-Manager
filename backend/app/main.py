@@ -113,12 +113,22 @@ def check_public_origin() -> None:
             settings.PUBLIC_ORIGIN)
 
 
+def check_secrets_key() -> None:
+    """Refuse to start without a usable SECRETS_KEY: secret settings are
+    encrypted under it, and there is no safe key to make up."""
+    try:
+        settings.secrets_key()
+    except ValueError as e:
+        raise RuntimeError(str(e)) from None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
     from app.services.file_validation import enable_decompression_bomb_errors
     enable_decompression_bomb_errors()
     check_public_origin()
+    check_secrets_key()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
@@ -327,6 +337,7 @@ def _health_warnings(db) -> list[str]:
     from app.models.setting import Setting
     from app.services.backup_jobs import get_backup_enabled
     from app.services.scheduler import scheduler_running
+    from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
         Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token"])).all()}
     warnings = []
@@ -336,6 +347,9 @@ def _health_warnings(db) -> list[str]:
         warnings.append("No backup in the last 26 hours")
     if values.get("skydio_api_token") and _older_than(values.get("last_sync_timestamp"), STALE_AFTER):
         warnings.append("No successful Skydio sync in the last 26 hours")
+    unreadable = unreadable_secrets(db)
+    if unreadable:
+        warnings.append(f"SECRETS_KEY does not open these settings; enter them again: {', '.join(unreadable)}")
     unwritable = _unwritable_upload_folders()
     if unwritable:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")

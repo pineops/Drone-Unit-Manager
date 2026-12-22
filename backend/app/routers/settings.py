@@ -20,6 +20,7 @@ from app.deps import AdminForm, DBSession, CurrentUser, AdminUser
 from app.models.setting import Setting
 from app.responses import responses
 from app.schemas.user import Layout
+from app.services.secrets import SecretUnreadable, decrypt, is_encrypted, stored_value
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -198,6 +199,33 @@ def _check_value(key: str, value: str) -> None:
         raise HTTPException(422, "Organization name is required")
 
 
+def _plain_value(setting: Setting) -> str | None:
+    """A stored setting as typed: a secret one decrypted (None when the key
+    does not open it, which counts as a change)."""
+    if setting.key not in SECRET_KEYS or not is_encrypted(setting.value):
+        return setting.value
+    try:
+        return decrypt(setting.value, setting.key)
+    except SecretUnreadable:
+        return None
+
+
+# Changing where mail goes, or who signs in there, clears the stored SMTP
+# password: it was entered for the old server and account.
+SMTP_SERVER_KEYS = {"smtp_host", "smtp_username"}
+
+
+def _clear_smtp_password_if_server_changed(db, changed: list[str]) -> None:
+    """Clear the SMTP password when the host or user changed and the same save
+    did not also set a new password. Adds smtp_password to ``changed``."""
+    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed:
+        return
+    stored = db.query(Setting).filter(Setting.key == "smtp_password").first()
+    if stored and stored.value:
+        stored.value = ""
+        changed.append("smtp_password")
+
+
 def _redact_value(key: str, value: str | None) -> str:
     """Replace secret values with a presence marker so the UI can show
     'configured' / 'not set' without exposing entropy. Earlier code returned
@@ -243,11 +271,15 @@ def set_setting(data: SettingValue, db: DBSession, admin: AdminUser):
     data.value = _trimmed(data.key, data.value)
     from app.services.audit import log_action
     setting = db.query(Setting).filter(Setting.key == data.key).first()
+    changed = setting is None or _plain_value(setting) != data.value
     if setting:
-        setting.value = data.value
+        if changed:
+            setting.value = stored_value(data.key, data.value)
     else:
-        setting = Setting(key=data.key, value=data.value)
+        setting = Setting(key=data.key, value=stored_value(data.key, data.value))
         db.add(setting)
+    if changed:
+        _clear_smtp_password_if_server_changed(db, [data.key])
     log_action(db, admin.id, admin.display_name, "update", "setting", entity_name=data.key,
                details=f"Updated setting '{data.key}'")
     db.commit()
@@ -321,12 +353,13 @@ def _upsert_settings(db, data) -> list[str]:
             continue
         setting = db.query(Setting).filter(Setting.key == item.key).first()
         if setting:
-            if setting.value != item.value:
+            if _plain_value(setting) != item.value:
                 changed.append(item.key)
-            setting.value = item.value
+                setting.value = stored_value(item.key, item.value)
         else:
             changed.append(item.key)
-            db.add(Setting(key=item.key, value=item.value))
+            db.add(Setting(key=item.key, value=stored_value(item.key, item.value)))
+    _clear_smtp_password_if_server_changed(db, changed)
     return changed
 
 

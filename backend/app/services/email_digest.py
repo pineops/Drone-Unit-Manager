@@ -21,6 +21,7 @@ from app.models.user import User
 from app.models.setting import Setting
 from app.models.notification_preference import NotificationPreference
 from app.services.permissions import can
+from app.services.secrets import read_secret
 
 logger = logging.getLogger(__name__)
 
@@ -382,13 +383,19 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session, text_
     smtp_host = _get_setting(db, "smtp_host")
     smtp_port = int(_get_setting(db, "smtp_port") or "587")
     smtp_user = _get_setting(db, "smtp_username")
-    smtp_pass = _get_setting(db, "smtp_password")
+    smtp_pass = read_secret(db, "smtp_password")
     smtp_from = _get_setting(db, "smtp_from_address")
     smtp_from_name = _get_setting(db, "smtp_from_name", APP_TITLE)
     smtp_tls = _get_setting(db, "smtp_tls", "true").lower() == "true"
 
     if not smtp_host or not smtp_from:
         logger.warning("SMTP not configured — cannot send email")
+        return False
+
+    encrypted = smtp_port == 465 or smtp_tls
+    if smtp_user and smtp_pass and not encrypted:
+        # The password would cross the network in the clear. Never fall back.
+        logger.warning("SMTP login refused: the connection is not encrypted. Turn on TLS, or use port 465.")
         return False
 
     msg = MIMEMultipart("alternative")
@@ -411,7 +418,8 @@ def send_email(to_address: str, subject: str, html_body: str, db: Session, text_
             # Port 465 = implicit SSL (Gmail, Yahoo, etc.)
             server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=SMTP_TIMEOUT, context=tls)
         elif smtp_tls:
-            # Port 587 = STARTTLS
+            # Port 587 = STARTTLS. A server that does not offer it raises here;
+            # the mail is not sent rather than sent in the clear.
             server = smtplib.SMTP(smtp_host, smtp_port, timeout=SMTP_TIMEOUT)
             server.starttls(context=tls)
         else:

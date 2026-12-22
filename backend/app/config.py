@@ -1,5 +1,7 @@
 """Application configuration loaded from environment variables and .env file."""
 
+import base64
+import binascii
 import os
 import secrets
 from pathlib import Path
@@ -45,6 +47,12 @@ class Settings(BaseSettings):
     DATA_DIR: Path = Path(__file__).parent.parent / "data"  # Root data directory
     UPLOAD_DIR: Path = Path("")  # File upload storage path
     MEDIA_CACHE_DIR: Path = Path("")  # Cached media (thumbnails, etc.)
+    # The key that encrypts secret settings (SMTP password, Skydio token):
+    # base64 of 32 random bytes, from SECRETS_KEY or a file named by
+    # SECRETS_KEY_FILE. Required at startup and never generated, so it is not
+    # kept beside the database it protects. See docs/upgrading.md.
+    SECRETS_KEY: str = ""
+    SECRETS_KEY_FILE: str = ""
     SESSION_EXPIRE_MINUTES: int = 720  # Absolute session lifetime (12 hours); the idle limit is a setting
     # The address people use to reach the app, scheme and host only, for
     # example https://dum.example.gov. Required at startup. The session cookie
@@ -105,6 +113,32 @@ class Settings(BaseSettings):
     def trust_cookie_name(self) -> str:
         """The cookie of a trusted device, which skips the emailed code."""
         return "__Host-dum_trust" if self.secure_cookies else "dum_trust"
+
+    def secrets_key(self) -> bytes:
+        """The 32-byte key for secret settings. Raises ValueError, with a message
+        that says what to set, when it is missing, malformed or kept in the data
+        folder (a copy of the data folder must not carry its own key)."""
+        raw = self.SECRETS_KEY.strip()
+        if not raw and self.SECRETS_KEY_FILE:
+            path = Path(self.SECRETS_KEY_FILE).resolve()
+            data_dir = Path(self.DATA_DIR).resolve()
+            if path == data_dir or data_dir in path.parents:
+                raise ValueError("SECRETS_KEY_FILE is inside the data folder. Keep the key outside it, "
+                                 "so a copy of the data folder does not carry its own key.")
+            try:
+                raw = path.read_text().strip()
+            except OSError as e:
+                raise ValueError(f"SECRETS_KEY_FILE could not be read: {e.strerror}") from None
+        if not raw:
+            raise ValueError("SECRETS_KEY is not set. Set it, or SECRETS_KEY_FILE, to base64 of 32 random "
+                             "bytes (openssl rand -base64 32). See docs/upgrading.md.")
+        try:
+            key = base64.b64decode(raw, validate=True)
+        except (ValueError, binascii.Error):
+            raise ValueError("SECRETS_KEY is not valid base64.") from None
+        if len(key) != 32:
+            raise ValueError("SECRETS_KEY must be base64 of exactly 32 bytes.")
+        return key
 
     def model_post_init(self, __context):
         """Derive default paths from DATA_DIR and ensure all directories exist."""

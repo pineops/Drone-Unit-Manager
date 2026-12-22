@@ -19,12 +19,15 @@ without entering it as a context manager, and the schema is built here with
 ``create_all``. Schema parity (create_all == alembic head) is verified elsewhere.
 """
 
+import base64
 import os
 
 # Before any app import: the settings object reads it once. An https origin,
 # as in production, so the session cookie is the Secure __Host- one and the
 # test client (below) runs on https to send it.
 os.environ.setdefault("PUBLIC_ORIGIN", "https://testserver")
+# A fresh secrets key for each run, so no key lives in the repository.
+os.environ.setdefault("SECRETS_KEY", base64.b64encode(os.urandom(32)).decode())
 
 import pytest
 from fastapi.testclient import TestClient

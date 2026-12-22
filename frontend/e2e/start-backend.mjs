@@ -1,5 +1,6 @@
 import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import net from 'node:net'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -75,6 +76,8 @@ proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], {
     PYTHONPATH: '.',
     DATA_DIR: dataDir,
     SECRET_KEY: 'e2e-secret-key-do-not-use-in-prod',
+    // A fresh key per run, for the encrypted secret settings.
+    SECRETS_KEY: randomBytes(32).toString('base64'),
     // The browser reaches the app through the Vite dev server, which proxies
     // /api here. Plain http, so the cookie is dum_session without Secure.
     PUBLIC_ORIGIN: 'http://localhost:5173',

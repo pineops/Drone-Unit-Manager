@@ -22,6 +22,7 @@ from app.models.vehicle import Vehicle
 from app.routers.export import _csv_safe
 from app.services import sync_manager
 from app.services.sync_manager import SyncManager
+from app.services.secrets import read_secret
 
 FORMULA = "=HYPERLINK(\"http://x\")"
 TOKEN = "tok-SECRET-123456"
@@ -76,7 +77,7 @@ def test_credentials_trimmed_on_save(client, db, admin_headers):
     r = client.put(SETTINGS_URL, json={"key": "skydio_api_token", "value": f"  {TOKEN}\n"},
                    headers=admin_headers)
     assert r.status_code == 200
-    assert _stored(db, "skydio_api_token") == TOKEN
+    assert read_secret(db, "skydio_api_token") == TOKEN
     r = client.put(f"{SETTINGS_URL}/bulk", headers=admin_headers, json=[
         {"key": "skydio_token_id", "value": " id-1 \n"},
         {"key": "smtp_password", "value": "\tpw "},
@@ -84,8 +85,8 @@ def test_credentials_trimmed_on_save(client, db, admin_headers):
         {"key": "org_name", "value": " Unit "},
     ])
     assert r.status_code == 200
-    assert _stored(db, "skydio_token_id") == "id-1"
-    assert _stored(db, "smtp_password") == "\tpw "
+    assert read_secret(db, "skydio_token_id") == "id-1"
+    assert read_secret(db, "smtp_password") == "\tpw "
     assert _stored(db, "smtp_username") == " user "
     assert _stored(db, "org_name") == " Unit "
 

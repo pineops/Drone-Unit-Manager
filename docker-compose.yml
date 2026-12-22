@@ -11,6 +11,9 @@ services:
       # The address people type to reach the app, for example https://dum.example.gov
       - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the address people use to reach the app}
       - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      # Encrypts secret settings (SMTP password, Skydio token). base64 of 32 random
+      # bytes: openssl rand -base64 32. Keep a copy in your password manager.
+      - SECRETS_KEY=${SECRETS_KEY:?Set SECRETS_KEY to base64 of 32 random bytes, see docs/upgrading.md}
       - TZ=${TZ:-America/Chicago}
       # Address of your reverse proxy, if any, so client addresses are read from its headers
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
