@@ -18,9 +18,11 @@ from unittest.mock import MagicMock
 import httpx
 import openpyxl
 import pytest
+from fastapi import HTTPException
 from PIL import Image as PILImage
 from PIL import ImageFile
 
+import app.main as main
 import app.routers.adsb as adsb
 import app.routers.backup as backup
 import app.routers.export as export
@@ -28,7 +30,10 @@ import app.routers.photos as photos_router
 from app.config import settings
 from app.constants import ROW_NOT_IMPORTED
 from app.models.audit_log import AuditLog
+from app.models.document import Document
 from app.models.photo import Photo
+from app.models.pilot import Pilot
+from app.models.vehicle import Vehicle
 from app.routers.backup import _install_token_path, build_backup_archive
 from app.services import excel_import, jobs
 from tests.conftest import ADMIN_PASSWORD
@@ -310,3 +315,70 @@ def test_failed_job_reports_a_fixed_error(caplog):
     assert job["status"] == "failed"
     assert SECRET not in job["error"]
     assert SECRET in caplog.text
+
+
+# 4. File containment refuses a sibling folder that shares the prefix ----------------
+
+@pytest.fixture
+def sibling(tmp_path, monkeypatch):
+    """UPLOAD_DIR at uploads/, and a folder beside it named uploads-evil/."""
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    evil = tmp_path / "uploads-evil"
+    evil.mkdir()
+    (evil / "profile.png").write_bytes(_small_png())
+    (evil / "secret.pdf").write_bytes(b"%PDF-1.4 secret")
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(uploads))
+    return uploads, evil
+
+
+def test_spa_refuses_a_sibling_of_the_static_folder(tmp_path, monkeypatch):
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("<html></html>")
+    (tmp_path / "static-evil").mkdir()
+    (tmp_path / "static-evil" / "secret.txt").write_text("secret")
+    monkeypatch.setattr(main, "_static_dir", str(static))
+
+    with pytest.raises(HTTPException) as refused:
+        main.serve_spa("../static-evil/secret.txt")
+
+    assert refused.value.status_code == 403
+
+
+def test_document_in_a_sibling_folder_is_refused(client, db, admin_headers, sibling):
+    _, evil = sibling
+    doc = Document(entity_type="general", document_type="other", title="T", filename="secret.pdf",
+                   file_path=str(evil / "secret.pdf"), mime_type="application/pdf", file_size_bytes=15)
+    db.add(doc)
+    db.commit()
+
+    resp = client.get(f"/api/documents/{doc.id}/view", headers=admin_headers)
+
+    assert resp.status_code == 403
+
+
+def test_pilot_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_headers, sibling):
+    uploads, evil = sibling
+    pilot = Pilot(first_name="Sam", last_name="Field", status="active")
+    db.add(pilot)
+    db.commit()
+    (uploads / "photos" / "pilots").mkdir(parents=True)
+    (uploads / "photos" / "pilots" / str(pilot.id)).symlink_to(evil, target_is_directory=True)
+
+    resp = client.get(f"/api/pilots/{pilot.id}/photo/view", headers=admin_headers)
+
+    assert resp.status_code == 403
+
+
+def test_vehicle_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_headers, sibling):
+    uploads, evil = sibling
+    vehicle = Vehicle(serial_number="SN-1", manufacturer="Skydio", model="X10", status="active")
+    db.add(vehicle)
+    db.commit()
+    (uploads / "photos" / "vehicles").mkdir(parents=True)
+    (uploads / "photos" / "vehicles" / str(vehicle.id)).symlink_to(evil, target_is_directory=True)
+
+    resp = client.get(f"/api/vehicles/{vehicle.id}/photo/view", headers=admin_headers)
+
+    assert resp.status_code == 403

@@ -395,7 +395,7 @@ def view_vehicle_photo(vehicle_id: int, db: DBSession, _user: ViewUser):
     # Path traversal prevention
     resolved_dir = photo_dir.resolve()
     upload_root = Path(settings.UPLOAD_DIR).resolve()
-    if not str(resolved_dir).startswith(str(upload_root)):
+    if not resolved_dir.is_relative_to(upload_root):
         raise HTTPException(403, ACCESS_DENIED)
     # Every type the upload accepts, served as the type its extension names.
     from app.services.file_validation import mime_for_filename

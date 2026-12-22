@@ -396,7 +396,7 @@ def serve_spa(full_path: str):
         raise HTTPException(404)
     file_path = os.path.join(_static_dir, full_path)
     resolved = os.path.realpath(file_path)
-    if not resolved.startswith(os.path.realpath(_static_dir)):
+    if not Path(resolved).is_relative_to(os.path.realpath(_static_dir)):
         raise HTTPException(403, "Forbidden")
     index = os.path.join(_static_dir, "index.html")
     if os.path.isfile(resolved) and resolved != os.path.realpath(index):
