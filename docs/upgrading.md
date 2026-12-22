@@ -15,6 +15,16 @@ without it every visitor shares the proxy's address.
 
 ## 4.0.0: what changes on upgrade
 
+- **Unraid with auto-update: the container stops at this release until two
+  variables are set.** 4.0.0 will not start without `PUBLIC_ORIGIN` and
+  `SECRETS_KEY` (both below). An existing Unraid container does not pick up
+  new template fields by itself, so an auto-update to 4.0.0 leaves it stopped.
+  Before the update reaches it, edit the container and add both as
+  variables (Add another Path, Port, Variable, Label or Device; type
+  Variable): `PUBLIC_ORIGIN` and `SECRETS_KEY`. Or turn auto-update off for
+  this container and set its Repository tag to `:3.7.2` until you are ready.
+  If it has already stopped, add the two variables and start it: no data is
+  changed while it is stopped.
 - **Set `PUBLIC_ORIGIN` first.** The app will not start without it. Set it
   to the address people type to reach the app, scheme and host only, for
   example `https://dum.example.gov` (on Unraid, the new **Public Origin**
@@ -45,7 +55,11 @@ without it every visitor shares the proxy's address.
 - **Photo links are plain links.** Photos load with the sign-in cookie and the
   same permission checks as the rest of the app; the signed, expiring links
   are gone. A copied photo link does nothing for someone who is not signed in.
-- **Backups never hold sessions.** Restoring a backup signs everyone out.
+- **A restore signs everyone out.** Backups never hold sessions. After any
+  restore (the Setup page, `scripts/restore.sh` or `scripts/revert.sh`) there
+  are no sessions, trusted devices, password reset links, sign-in links,
+  email-change links or waiting sign-in codes: everyone, the person who ran
+  the restore included, signs in again.
 - **Before upgrading: give every user an email address and make email work.**
   Signing in now needs a 6-digit code emailed to the account's address, for
   every role by default. Before upgrading, check on the Users tab that every
@@ -62,13 +76,19 @@ without it every visitor shares the proxy's address.
   Settings once signed in.
 - **Migration 0020 runs on start.** It adds the sign-in tables and columns.
   To go back, see "Roll back a release with migration 0020" in `ROLLBACK.md`.
-- **Addresses start unconfirmed.** The first sign-in code entered confirms the
-  address, and so does a confirmation link (an admin can send one from
-  **Edit user**). A changed address takes effect only when the new address
-  opens the confirmation link sent to it; the old address is told. Changing
-  your own address needs your current password. Digests and flight
-  requirement emails go only to confirmed addresses, so they pause for anyone
-  who has not signed in since the upgrade.
+- **Every address starts unconfirmed, and digests pause until it is
+  confirmed.** After the upgrade no address counts as confirmed. The first
+  sign-in code entered confirms the address, and so does a confirmation link
+  (an admin can send one from **Edit user**). Digests and flight requirement
+  emails go only to confirmed addresses, so they stop for each user until
+  that user confirms: a pilot or viewer let in with the password alone gets
+  none until they open a confirmation link. Right after the upgrade, sign in
+  once as each admin, so their addresses are confirmed and a password reset
+  by email works for them. A changed address takes effect only when the new
+  address opens the confirmation link sent to it; the old address is told.
+  If another account has that address by the time the link is opened, the
+  link is refused and nothing changes. Changing your own address needs your
+  current password.
 - **Supervisors and admins: save the digest address again.** An address set
   under Email Digest, **Send to another address**, starts unconfirmed and gets
   no digest until it opens its link. Open Settings, General, Email Digest and
@@ -100,7 +120,9 @@ without it every visitor shares the proxy's address.
   hours. Private and local addresses are never blocked; an admin can trust an
   office's public address and lift a block early under **Sign-in Security**.
   Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
-  proxy's address.
+  proxy's address. While forwarding headers arrive from a peer that
+  `TRUSTED_PROXIES` does not name, Settings, General shows a **Server
+  Warnings** card naming that peer's address.
 - **Before upgrading: make sure mail does not need a plain-text login.** From
   4.0.0 the app will not send the SMTP username and password over an
   unencrypted connection, and sign-in codes go by email. In Integrations,
@@ -159,11 +181,24 @@ without it every visitor shares the proxy's address.
   old `.zip` files, since they hold every setting and password hash in the
   clear. Downloaded `.zip` backups elsewhere should be deleted or kept
   somewhere as safe as the database.
-- **Restoring takes the secret key.** The restore form (Setup page) and
-  `POST /api/backup/import` take the encrypted file and the secret key
-  (`AGE-SECRET-KEY-1...`, form field `backup_secret_key`) together. The key
-  is used for that request only and is never stored or logged. A wrong key
-  changes nothing.
+- **Restoring takes the secret key.** The restore form (Setup page) takes the
+  encrypted file and the secret key (`AGE-SECRET-KEY-1...`) together. The key
+  is used for that restore only and is never stored or logged. A wrong key
+  changes nothing. API tokens cannot restore. "Restoring a backup" below
+  gives the steps for each kind of install.
+- **Restoring onto a machine with a different `SECRETS_KEY` loses the saved
+  secrets.** The SMTP password and the Skydio token in a backup open only
+  with the `SECRETS_KEY` in use when it was made. Restored under another key,
+  they cannot be read, so no sign-in code can be emailed and the one-time
+  sign-in link is the only way in. On the server, run
+  `docker exec -it <container> python -m app.cli admin-signin <username>`
+  (with Compose, `docker compose exec drone-unit-manager python -m app.cli
+  admin-signin <username>`) for an active administrator from the restored
+  data, and open the printed link within 15 minutes. Then, in Integrations,
+  enter the SMTP password again and choose **Send Test Email**, and enter the
+  Skydio token again. Settings, General, **Server Warnings** names every
+  saved secret that still cannot be read. To avoid all this, restore with the
+  old key in place.
 - **A restore saves a snapshot first.** Before replacing anything, a restore
   writes both databases and the upload folder to
   `/app/data/backups/restore-snapshots/restore-snapshot-*.tar`; the newest 3
@@ -177,6 +212,13 @@ without it every visitor shares the proxy's address.
   restore lifts them, inside its own transaction, to detach this install's
   entries from the user ids it replaces; they are back before it commits.
   To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
+- **`scripts/restore.sh` and `scripts/revert.sh` drop audit entries written
+  since the backup from the live log.** They put whole database files back,
+  so the audit log becomes the backup's copy: every entry written between the
+  backup and the restore is gone from the Audit Log page. A copy stays in the
+  snapshot the script writes first (`backups/restore-snapshots/` in the data
+  folder); keep that snapshot as the record. The Setup page restore is
+  different: it adds the backup's entries to the install's own.
 - **API tokens follow their owner.** Disabling the admin who made a token, or
   changing them to another role, revokes all their tokens in the same save,
   with an audit entry for each; restoring the account does not bring them
@@ -397,7 +439,7 @@ to 3.7.1 and gets everything under "3.7.0" below as well.
   install back. The file is not encrypted: store and share it like a password.
 - **Restoring over a running install needs a typed confirmation.** Send the
   form field `confirm_restore` with the exact text `REPLACE ALL DATA` to
-  `POST /api/backup/import` (admin token). Without it the restore is refused
+  `POST /api/backup/import`. Without it the restore is refused
   with 409. Everyone is signed out afterwards; passwords still work.
 - **`CORS_ORIGINS` defaults to empty.** The app serves its own pages, so a
   production install needs none. Set it only for a page on another origin.
@@ -407,23 +449,73 @@ to 3.7.1 and gets everything under "3.7.0" below as well.
 - **User manual rewritten.** Topics and One page views, with pictures. Every
   user can now change their own password under Settings, General.
 
-## Restoring a backup: held items and audit entries
+## Restoring a backup
 
-A restore replaces the database with the backup. If that would remove or change
-a photo or document under legal hold, the restore is refused with a list of the
-held items and nothing changes. To go ahead, send the form field
-`confirm_holds` with the exact text `RESTORE HELD ITEMS` to
-`POST /api/backup/import`. On a live install this is an API step with an admin
-token: the setup screen restores only into a fresh install, which has no held
-items. Each held item the restore removed or changed gets its own audit entry.
-A held item the backup carries unchanged needs no confirmation.
+There are two supported ways to restore, by kind of backup. API tokens cannot
+restore, and Settings has no restore screen.
+
+**A `scripts/backup.sh` backup (`.tar.age`) on a Docker Compose install.**
+Use `scripts/restore.sh` (`docs/self-hosting.md`, section 7):
+
+1. Put `.env` back in the install folder if it is not there. Its
+   `SECRETS_KEY` must be the one in use when the backup was made.
+2. Run `sudo scripts/restore.sh <backup file>` and paste the backup's age
+   secret key when asked.
+3. It writes a snapshot of the current data first, replaces both databases
+   and the upload folder, and starts the app. Sign in again.
+
+**A backup the app made (`.zip.age`, from Export Backup or the nightly
+backup), on any install.** Restore it on the Setup page of a fresh install:
+start the app on an empty data folder, then restore there.
+
+1. Keep the current data: on Unraid, stop the container and rename its data
+   folder (for example `/mnt/user/appdata/drone-unit-manager` to
+   `drone-unit-manager-old`), then create an empty folder with the old name.
+   With Compose, run `sudo scripts/backup.sh` first, then
+   `docker compose stop drone-unit-manager`,
+   `docker compose rm -f drone-unit-manager`, and
+   `docker volume rm <name>`, where `docker volume ls` shows the name (it
+   ends in `_dum-data`).
+2. Keep `SECRETS_KEY` the one in use when the backup was made.
+3. Start the app (`docker compose up -d`, or start the container). With no
+   users it prints an install token in the log and writes it to
+   `install_token.txt` in the data folder.
+4. Open the app at its `PUBLIC_ORIGIN` address. On the setup screen choose
+   **Restore from a backup instead?**, choose the `.zip.age` file, paste the
+   backup's age secret key and the install token, and choose
+   **Restore Backup**.
+5. Sign in. Keep the old data folder (or the backup from step 1) until you
+   have checked the restored data: it is the only copy of anything entered
+   since the backup, including audit entries and items placed under legal
+   hold since then.
+
+Either way everyone signs in again afterwards (see "A restore signs everyone
+out" under 4.0.0).
+
+**Legal holds.** The restore API on a running install
+(`POST /api/backup/import`) accepts only a signed-in admin's browser session,
+not an API token, and needs the typed confirmation `REPLACE ALL DATA`. If the
+restore would remove or change a photo or document under legal hold, it is
+refused with a list of the held items and nothing changes. A held photo's
+flight and incident links, and the telemetry of its flights, count as part of
+it: a link that differs from the backup's, a linked flight or incident the
+backup does not carry, or (when the backup carries telemetry) a linked
+flight's telemetry that differs, lists the photo too. To go ahead, the form
+field `confirm_holds` must be the exact text `RESTORE HELD ITEMS`. Each held
+item the restore removed or changed gets its own audit entry. A held item the
+backup carries unchanged needs no confirmation. `scripts/restore.sh` and the
+Setup page do not compare holds: the first replaces whole files, and the
+second starts from an empty install. Before using either on an install with
+items under legal hold, keep the snapshot or the old data folder for as long
+as the holds apply.
 
 The audit entries in a backup are added to this install's own, marked as
 imported. One summary entry records the backup date, how many were added,
 what was restored and the snapshot written first; a second entry
 (`import_finish`) records the telemetry and file steps, including one that
 failed. Backups from before the audit log recorded usernames restore the same
-way.
+way. `scripts/restore.sh` is different: see "`scripts/restore.sh` and
+`scripts/revert.sh` drop audit entries written since the backup" under 4.0.0.
 
 ## 3.1.10: the container fixes its data folder's ownership
 

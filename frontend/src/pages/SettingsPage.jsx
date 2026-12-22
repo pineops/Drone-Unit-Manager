@@ -1123,7 +1123,7 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Backup & Restore</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for the secret key and a typed confirmation).
+            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore a backup made here, start the app on an empty data folder and use the Setup page with the secret key. A server backup made with scripts/backup.sh is restored with scripts/restore.sh. The user manual (Backup & Restore) and docs/upgrading.md (Restoring a backup) give the steps.
           </p>
           <div className="mb-4">
             <label htmlFor="backup-public-key" className="block text-sm font-medium text-foreground mb-1">Backup public key</label>

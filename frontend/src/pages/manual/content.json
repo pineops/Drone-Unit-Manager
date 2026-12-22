@@ -2610,7 +2610,7 @@
         "summary": "Settings holds the choices that apply to the whole unit. Everyone can open it to manage their own profile. Admins see much more.",
         "steps": [
           "Choose **Settings** in the sidebar.",
-          "The **General** tab holds **My Profile**, **Change Password** and **Email Digest** for everyone. For admins it also holds **Organization**, **Certification Status Labels**, **Weather Thresholds**, **Mission / Flight Purposes**, **Drone Locations**, **Default Location**, **Backup & Restore**, **Automated Backups** and **Sidebar Configuration**.",
+          "The **General** tab holds **My Profile**, **Change Password** and **Email Digest** for everyone. For admins it also holds **Server Warnings** (at the top, only while the server reports something to look at, such as a stale backup or a proxy it does not trust), **Organization**, **Certification Status Labels**, **Weather Thresholds**, **Mission / Flight Purposes**, **Drone Locations**, **Default Location**, **Backup & Restore**, **Automated Backups** and **Sidebar Configuration**.",
           "The **Users** tab is for admins. It holds **User Management** and **Role Permissions**.",
           "The **Integrations** tab is for admins. It holds the Skydio connection, email sending and flight log import.",
           "The **API Tokens** tab is for admins. It holds the keys for other programs.",
@@ -2983,15 +2983,21 @@
       {
         "id": "restoring-from-backup",
         "title": "Restoring a backup",
-        "summary": "Restoring over an install that is already in use is done by the person who runs your server, not from a button in the app. You can point them to this topic. To restore onto a brand new install, see **Restoring a backup on a new install** under Getting Started.",
+        "summary": "There is no restore button in Settings. A backup made in the app is restored on the setup screen of a new, empty install, so restoring over an install in use is done by the person who runs your server. You can point them to this topic.",
+        "steps": [
+          "They keep the current data first: they set the data folder aside (or, on a server that uses the backup scripts, take a server backup) and start the app on an empty data folder.",
+          "They keep the server's secrets key the same as when the backup was made.",
+          "On the setup screen they choose **Restore from a backup instead?** and follow **Restoring a backup on a new install** under Getting Started, with the backup file, its secret key and the install token.",
+          "When it finishes, everyone signs in again."
+        ],
         "notes": [
-          "They will be asked to type the exact text REPLACE ALL DATA before the restore goes ahead. Until they do, nothing changes.",
-          "They send the backup secret key with the file. It is used for that restore only and never saved. A wrong key changes nothing.",
-          "Before anything is replaced, the app saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
-          "If the backup would remove or change a photo or document on legal hold, the app lists those items first. They must then type the exact text RESTORE HELD ITEMS as well.",
+          "A server backup made with the backup script is restored on the server with the restore script instead. The upgrading guide that comes with the app (docs/upgrading.md, Restoring a backup) gives the server steps for both.",
+          "The secret key is used for that restore only and never saved. A wrong key changes nothing.",
+          "Before anything is replaced, the restore saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
           "A restore brings back everything: data, files, settings, users with their passwords, API tokens, and the email password and Skydio key.",
-          "Restoring over a running install replaces all of its data and signs everyone out. After that, everyone signs in again with their usual password.",
-          "Each held item that is removed or changed is written to the audit log.",
+          "After any restore everyone is signed out. Signed-in devices, trusted devices, password reset links, sign-in links, email change links and waiting sign-in codes are all cleared, so everyone signs in again, the person who restored included.",
+          "If the server's secrets key is not the one in use when the backup was made, the email password and Skydio key cannot be read, so no sign-in code can be emailed. The person who runs the server makes a one-time sign-in link, and an admin then enters the email password and Skydio key again. **Server Warnings** in Settings lists what still cannot be read.",
+          "Anything entered since the backup is only in the set-aside data or the snapshot, including audit log entries and items put on legal hold since then. Keep it as long as those holds apply.",
           "Entries from the backup are added to the audit log and marked **Imported**.",
           "Backups made before passwords were included leave passwords out. See **Restoring a backup on a new install** for the **Reactivate Administrator** step.",
           "Restoring is for admins and the people who run the server. Keep the backup secret key safe, because it opens every backup."

@@ -282,7 +282,7 @@ Set `PUBLIC_ORIGIN` to the https address the proxy serves (for example `https://
 
 ## Backup and Restore
 
-The application has built-in backup and restore — no container stop required.
+The application has built-in backup with no container stop. A restore runs on the setup screen of a fresh install, or with `scripts/restore.sh` on Docker Compose.
 
 ### Backup (in-app)
 
@@ -306,7 +306,7 @@ A backup holds everything, encrypted: password hashes, API tokens, and the SMTP 
 
 ### Restore (existing install)
 
-Once any user exists, the in-app restore option is no longer shown. The `POST /backup/import` endpoint still accepts an encrypted backup and its secret key (form field `backup_secret_key`), but requires an Admin bearer token, so an existing-install restore is performed against the API directly (for example with `curl`) rather than through the UI. Because it replaces all data and signs everyone out, the first call returns 409 and changes nothing; send it again with the form field `confirm_restore=REPLACE ALL DATA`. The simplest path to a clean restore is a fresh data volume plus the fresh-install flow above.
+Once any user exists, the setup screen no longer offers a restore, Settings has none, and API tokens cannot restore. To restore over an install in use, keep the current data (set the data folder aside, or take a `scripts/backup.sh` backup), start the app on an empty data folder, and use the fresh-install flow above. On a Docker Compose install, a `scripts/backup.sh` backup (`.tar.age`) is restored with `scripts/restore.sh` instead. [docs/upgrading.md](docs/upgrading.md), "Restoring a backup", gives the exact steps for both. After any restore everyone signs in again: sessions, trusted devices, one-time links and waiting sign-in codes are cleared.
 
 ### Filesystem backup (fallback)
 

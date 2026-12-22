@@ -168,8 +168,8 @@ key**, and keep the file (the secret key) in the password manager. The server ca
 them.
 
 **In the app.** The nightly backup (Settings, General, Backup & Restore) writes `dum-backup-*.zip.age` to
-`/app/data/backups/app`, inside the data volume; Export Backup downloads one. These restore in the app (Setup page,
-or `POST /api/backup/import` with the secret key; `docs/upgrading.md`).
+`/app/data/backups/app`, inside the data volume; Export Backup downloads one. These restore on the Setup page of a
+fresh install, with the secret key (`docs/upgrading.md`, "Restoring a backup").
 
 **Off the data volume: `scripts/backup.sh`.** A copy inside the volume is lost with it. `scripts/backup.sh` asks the
 running app for an online copy of both databases and the upload folder, encrypted inside the container to the same
@@ -241,8 +241,14 @@ To put a snapshot back by hand: stop the app (`docker compose stop drone-unit-ma
 `drone_unit_manager.db`, `telemetry.db` and `uploads` into the data volume in place of the current ones (removing any
 `-wal` and `-shm` files beside the databases), and start it.
 
-A backup the app made itself (`.zip.age`) is restored in the app instead (`docs/upgrading.md`, "Restoring takes the
-secret key").
+After the restore everyone signs in again: the restored database comes back with no sessions, trusted devices,
+one-time links (password reset, sign-in, email change) or waiting sign-in codes. Audit entries written since the backup
+are not in the restored database; they stay in the snapshot, so keep it as the record. Items placed under legal hold
+since the backup are likewise only in the snapshot.
+
+A backup the app made itself (`.zip.age`) is restored on the Setup page of a fresh install instead: take a
+`scripts/backup.sh` backup of the current data, remove the data volume, start the app and restore there
+(`docs/upgrading.md`, "Restoring a backup", gives the exact steps).
 
 ## 8. Unraid
 
@@ -305,6 +311,7 @@ containers are on that network only, so the rule covers both; a service you add 
 | The app never becomes healthy | `docker compose logs drone-unit-manager`. It names a missing `PUBLIC_ORIGIN` or `SECRETS_KEY`. |
 | No HTTPS certificate | DNS for `SITE_DOMAIN` must point here, and ports 80 and 443 must reach this machine. `docker compose logs caddy`. |
 | Everyone shares one address, or "Too many failed sign-ins from this network" for everyone | Behind a tunnel or load balancer, `CADDY_TRUSTED_PROXIES` must list it. `TRUSTED_PROXIES` must be unset or Caddy's address as a /32. The app logs a warning at start when `TRUSTED_PROXIES` covers `172.17.0.1`, a wide private range or a range holding its own gateway. |
+| Settings, General shows "Requests arrive with forwarding headers from ..." under **Server Warnings** | The named address sent forwarding headers but `TRUSTED_PROXIES` does not name it, so its headers are ignored and every visitor behind it shares that address. If it is your reverse proxy (Caddy, or on Unraid without Caddy the proxy in front of the app), set `TRUSTED_PROXIES` to that address as a /32 and restart the app. If it is not, find what is connecting straight to the app. The warning clears at the next restart. |
 | "Operation not permitted" from a container | Every service starts with no Linux capabilities; a service you added in `docker-compose.override.yml` may need its own `cap_add`. |
 | The app was killed for memory | Raise `mem_limit` for `drone-unit-manager` in `docker-compose.override.yml`. |
 | Health | `curl -fsS https://<your domain>/api/health`, or `docker compose exec drone-unit-manager curl -fsS http://localhost:8000/api/health`. |
