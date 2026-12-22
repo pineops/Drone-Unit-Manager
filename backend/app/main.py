@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.body_limit import BodySizeLimitMiddleware
+from app.origin_check import OriginCheckMiddleware
 from app.constants import APP_TITLE, APP_VERSION
 from app.config import settings
 from app.deps import AdminUser
@@ -53,6 +54,7 @@ from app.routers import api_tokens as api_tokens_router
 from app.routers import permissions as permissions_router
 from app.routers import import_router
 from app.routers import requirements as requirements_router
+from app.routers import sessions as sessions_router
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.models.user import User
 from app.models.flight import FlightPurpose
@@ -93,11 +95,29 @@ def seed_defaults():
         db.close()
 
 
+def check_public_origin() -> None:
+    """Refuse to start without PUBLIC_ORIGIN, and warn when it is plain http.
+
+    The session cookie's Secure flag and the cross-site check both follow it,
+    so there is no safe value to guess.
+    """
+    if not settings.PUBLIC_ORIGIN:
+        raise RuntimeError(
+            "PUBLIC_ORIGIN is not set. Set it to the address people use to reach the app, "
+            "for example https://dum.example.gov. See docs/upgrading.md.")
+    if not settings.secure_cookies:
+        logger.warning(
+            "PUBLIC_ORIGIN is %s: the session cookie is not Secure, and passwords and sign-in codes "
+            "cross the network unencrypted. Use https:// unless this is a closed local network.",
+            settings.PUBLIC_ORIGIN)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
     from app.services.file_validation import enable_decompression_bomb_errors
     enable_decompression_bomb_errors()
+    check_public_origin()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
@@ -160,6 +180,10 @@ if "*" in settings.CORS_ORIGINS:
 # Added first, so it sits inside CORS and the request-id middleware below: a
 # 413 refusal still carries the CORS, request-id and security headers.
 app.add_middleware(BodySizeLimitMiddleware)
+# Outside the body limit, inside CORS and the request-id middleware, so a
+# cross-site refusal is made before the body is read and still carries the
+# usual headers.
+app.add_middleware(OriginCheckMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -231,6 +255,7 @@ async def data_folder_not_writable(request: Request, exc: PermissionError):
 
 # Register routers
 app.include_router(auth.router)
+app.include_router(sessions_router.router)
 app.include_router(api_tokens_router.router)
 app.include_router(pilots.router)
 app.include_router(vehicles.router)

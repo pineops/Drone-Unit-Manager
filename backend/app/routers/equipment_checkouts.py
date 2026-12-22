@@ -201,7 +201,7 @@ def checkin_equipment(
     db: DBSession,
     user: UseUser,
 ):
-    """Mark a checkout returned. Logs who entered the check-in (the JWT
+    """Mark a checkout returned. Logs who entered the check-in (the signed-in
     user) and which pilot returned the item (data.checked_in_by_id)."""
     from app.services.audit import log_action
     from app.models.pilot import Pilot

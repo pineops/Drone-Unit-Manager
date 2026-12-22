@@ -44,6 +44,7 @@ from app.services import permissions
 from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
 from app.models.user import User
+from app.models.user_session import UserSession
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
 from app.models.flight import Flight, FlightPurpose
@@ -101,6 +102,10 @@ TELEMETRY_FILE = "telemetry.json"
 # Per-entry decompressed size cap for extracted uploads. Guards against a
 # zip-bomb entry whose declared (and actual) uncompressed size is huge.
 MAX_UPLOAD_ENTRY_BYTES = 200 * 1024 * 1024  # 200 MB
+
+# Tables a backup leaves out on purpose. A session is a live sign-in, not
+# data: a restore ends them all instead.
+NOT_EXPORTED = frozenset({"sessions"})
 
 # Tables in FK-dependency order (parents before children)
 EXPORT_ORDER = [
@@ -575,16 +580,16 @@ def retire_install_token() -> None:
 def _verify_admin_or_install_token(request: Request, db: Session) -> str:
     """Authorize a backup import. Returns an audit-friendly principal string.
 
-    - If any user exists, require an Admin JWT (standard bearer auth).
+    - If any user exists, require an admin signed in with a session (API
+      tokens are not accepted).
     - If no users exist (fresh install), require an X-Install-Token header
       matching the token file generated at startup.
     """
     if db.query(User).count() > 0:
-        from app.routers.auth import user_from_login_token
-        auth_header = request.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
+        from app.routers.auth import user_from_session_cookie
+        if not request.cookies.get(app_settings.session_cookie_name):
             raise HTTPException(401, "Admin authentication required to import a backup")
-        user = user_from_login_token(auth_header[len("Bearer "):], db)
+        user = user_from_session_cookie(request, db)
         if user.role != "admin":
             raise HTTPException(403, "Backup import requires an admin account")
         set_actor(db, user)
@@ -763,19 +768,17 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
     hashes and API tokens (only an admin or the install-token holder can run
     one, and either already controls the install). What it may not do is let a
     session from before the restore act as someone else, or rewrite history:
-    - Each user gets a fresh random token version. Users are restored by id, so
-      a login token issued before the restore would otherwise sign in as
-      whoever holds that id in the restored data. Everyone signs in again.
+    - Sessions are never in a backup, and _restore_main_tables ends every
+      session. Users are restored by id, so a sign-in from before the restore
+      would otherwise act as whoever holds that id in the restored data.
+      Everyone signs in again.
     - Role permissions pass the same checks as the write API: rows with an
       unknown key, an invalid value, the admin role, a locked viewer cell, or a
       change permission without its view key are dropped.
     - Audit entries are appended, not substituted: they lose their ids, and any
       entry this install already holds is skipped rather than duplicated.
     """
-    if name == "users":
-        for r in rows:
-            r["token_version"] = secrets.randbelow(2**31 - 1) + 1
-    elif name == "role_permissions":
+    if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
         if dropped:
             logger.warning("Dropped %d invalid role permission rows from the backup", dropped)
@@ -875,6 +878,8 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
         # detached from user ids the restore is about to replace; each keeps the
         # user's name, so who did what is still recorded.
         db.execute(AuditLog.__table__.update().values(user_id=None))
+        # Every sign-in ends, the restoring admin's included (see _prepare_restore_rows).
+        db.execute(UserSession.__table__.delete())
         # Clear children-first, reload parents-first. Ordering is not required
         # for correctness here (checks are deferred to commit), only tidy.
         for name, model in reversed(EXPORT_ORDER):
@@ -1109,7 +1114,7 @@ async def import_backup(request: Request):
     """Import a full backup from a ZIP file (multipart field ``file``).
 
     Authorization:
-    - Existing install (any user present): requires Admin JWT. When anyone can
+    - Existing install (any user present): requires an admin session. When anyone can
       sign in, the form field ``confirm_restore`` must also be the exact text
       REPLACE ALL DATA; without it the response is 409 with
       ``confirm_restore_text`` and nothing changes.

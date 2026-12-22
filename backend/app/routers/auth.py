@@ -1,21 +1,18 @@
 """Authentication, authorization, and user management endpoints.
 
-Provides JWT-based auth, role-based access control, rate-limited login,
+Provides cookie sessions, role-based access control, rate-limited login,
 password policy enforcement, and full CRUD for user accounts.
 """
 
 import logging
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
 from time import time
 from typing import Annotated
 
 import bcrypt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-import jwt
-from jwt import PyJWTError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,6 +21,7 @@ from app.config import settings
 from app.constants import USER_NOT_FOUND
 from app.services import api_tokens as api_tokens_service
 from app.services import permissions as permissions_service
+from app.services import sessions as sessions_service
 from app.services.audit_capture import set_actor
 from app.database import get_db
 from app.models.user import User
@@ -37,7 +35,7 @@ DBSession = Annotated[Session, Depends(get_db)]
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 security = HTTPBearer(auto_error=False)
 
-ALGORITHM = "HS256"
+SESSION_ENDED = "Your session has ended. Please sign in again."
 
 
 def hash_password(password: str) -> str:
@@ -69,51 +67,48 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
-def create_token(user_id: int, token_version: int = 0) -> str:
-    """Create a signed JWT access token for the given user.
-
-    Args:
-        user_id: The database ID of the authenticated user.
-        token_version: The user's current ``token_version``. A token is only
-            accepted while it matches, so bumping the version revokes it.
-
-    Returns:
-        An encoded JWT string with the user ID, version and expiration claim.
-    """
-    now = datetime.now(timezone.utc)
-    expire = now + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES)
-    return jwt.encode(
-        {"sub": str(user_id), "tv": token_version, "iat": now, "exp": expire},
-        settings.SECRET_KEY,
-        algorithm=ALGORITHM,
+def start_session(db: Session, response: Response, request: Request, user: User) -> None:
+    """Sign ``user`` in on this browser: add a session and set its cookie. The
+    caller commits. The cookie is HttpOnly, so page scripts never see it, and
+    lasts as long as the browser unless the device is trusted. A session the
+    browser's old cookie named ends, since the new cookie replaces it."""
+    old = sessions_service.find_session(db, request.cookies.get(settings.session_cookie_name))
+    if old is not None:
+        db.delete(old)
+    raw = sessions_service.create_session(db, user.id, request.headers.get("user-agent"))
+    response.set_cookie(
+        settings.session_cookie_name, raw, path="/", secure=settings.secure_cookies,
+        httponly=True, samesite="lax",
     )
 
 
-def revoke_sessions(user: User) -> None:
-    """Invalidate every login token issued to ``user`` so far. The caller
-    commits. Used on password change or reset, role change, deactivation and
-    logout, so a stolen token stops working when the account changes hands."""
-    user.token_version = (user.token_version or 0) + 1
+def clear_session_cookie(response: Response) -> None:
+    """Tell the browser to drop the session cookie."""
+    response.delete_cookie(
+        settings.session_cookie_name, path="/", secure=settings.secure_cookies,
+        httponly=True, samesite="lax",
+    )
 
 
-def user_from_login_token(token: str, db: Session) -> User:
-    """Resolve a login JWT to its active user, or raise 401.
+def current_session_id(request: Request) -> int | None:
+    """The id of the session this request signed in with, if it used one."""
+    return getattr(request.state, "session_id", None)
 
-    The one place a login token is checked: signature, subject, active account
-    and token version. Anything that authenticates a JWT goes through here, so
-    a revoked token is refused everywhere, not just by the main dependency.
+
+def user_from_session_cookie(request: Request, db: Session) -> User:
+    """Resolve the session cookie to its active user, or raise 401.
+
+    The one place the cookie is checked: a live session (not past its end or
+    its idle limit) and an active account. Anything that signs a browser in
+    goes through here, so an ended session is refused everywhere.
     """
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        user_id = int(payload["sub"])
-        token_version = int(payload.get("tv", 0))  # tokens from before versioning read as 0
-    except (PyJWTError, KeyError, ValueError, TypeError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    user = db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
+    row = sessions_service.resolve_session(db, request.cookies.get(settings.session_cookie_name))
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_ENDED)
+    user = db.query(User).filter(User.id == row.user_id, User.is_active.is_(True)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=USER_NOT_FOUND)
-    if token_version != (user.token_version or 0):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired. Please log in again.")
+    request.state.session_id = row.id
     set_actor(db, user)
     return user
 
@@ -125,29 +120,31 @@ def get_current_user(
 ) -> User:
     """FastAPI dependency that extracts and validates the current user.
 
-    Accepts either a login JWT or a long-lived API token ("dum_..."); API
-    tokens act as their owning user and are additionally checked against
-    their read-only flag and area scopes.
+    A request with a bearer token is signed in by that token alone: it must be
+    an API token ("dum_..."), which acts as its owning user and is checked
+    against its read-only flag and area scopes. The session cookie is never
+    read then, which is what lets the cross-site check exempt such requests.
+    Without one, the session cookie signs the browser in.
 
     Args:
-        credentials: The Bearer token from the Authorization header.
+        credentials: The Bearer token from the Authorization header, if any.
         db: Database session.
-        request: The current request (method/path for token scope checks).
+        request: The current request (cookie, and method/path for token scope checks).
 
     Returns:
         The authenticated User ORM object.
 
     Raises:
-        HTTPException: 401 if the token is missing, invalid, or the user is
-        inactive; 403 if an API token is out of scope for the request.
+        HTTPException: 401 if the token or session is missing, invalid or
+        ended, or the user is inactive; 403 if an API token is out of scope.
     """
-    if not credentials:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    if credentials.credentials.startswith(api_tokens_service.TOKEN_PREFIX):
-        return api_tokens_service.authenticate_api_token(
-            db, credentials.credentials, request.method, request.scope["path"]
-        )
-    return user_from_login_token(credentials.credentials, db)
+    if credentials:
+        if credentials.credentials.startswith(api_tokens_service.TOKEN_PREFIX):
+            return api_tokens_service.authenticate_api_token(
+                db, credentials.credentials, request.method, request.scope["path"]
+            )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    return user_from_session_cookie(request, db)
 
 
 def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -419,35 +416,35 @@ def _reclaim_admin(db, username: str, password: str) -> User:
     return admin
 
 
-def _reactivate_admin(request, db, username: str, password: str) -> dict:
+def _reactivate_admin(request, response, db, username: str, password: str) -> dict:
     """Recovery path for a locked-out (blank-hash restore) install.
 
     Gated on the same install token that authorized the restore -- knowing an
     admin username is not enough to take over a locked-out install. Reactivates
-    the named admin, retires the token (a usable login now exists), and returns
-    the login response.
+    the named admin, ends any sessions it had, retires the token (a usable
+    login now exists), and signs the admin in on this browser.
     """
     from app.routers.backup import verify_install_token, retire_install_token
     if not verify_install_token(request.headers.get("X-Install-Token", "")):
         raise HTTPException(401, "Install token required to reactivate an administrator. Read it from the container logs or install_token.txt.")
     admin = _reclaim_admin(db, username, password)
     set_actor(db, admin)
-    revoke_sessions(admin)
+    sessions_service.end_sessions(db, admin.id)
     from app.services.audit import log_action
     log_action(db, admin.id, admin.display_name, "reactivate", "user", admin.id, admin.display_name,
                ip_address=_client_ip(request), details="Administrator reclaimed with the install token after a restore")
+    start_session(db, response, request, admin)
     db.commit()
     db.refresh(admin)
     retire_install_token()
     return {
-        "token": create_token(admin.id, admin.token_version),
         "user": {"id": admin.id, "username": admin.username,
                  "display_name": admin.display_name, "role": admin.role},
     }
 
 
 @router.post("/setup", responses=responses(400, 401, 403))
-def initial_setup(data: SetupRequest, request: Request, db: DBSession):
+def initial_setup(data: SetupRequest, request: Request, response: Response, db: DBSession):
     """Create the first admin, or re-claim one after a blank-hash restore.
 
     Allowed only while no active user has a usable password (see
@@ -472,7 +469,7 @@ def initial_setup(data: SetupRequest, request: Request, db: DBSession):
     # Post-restore recovery: reactivate an existing admin rather than seed a
     # second copy of the default data the restore already loaded.
     if db.query(User).count() > 0:
-        return _reactivate_admin(request, db, username, password)
+        return _reactivate_admin(request, response, db, username, password)
 
     # A fresh install is reachable on the network before its operator finishes
     # setup. The install token (printed to the logs, readable only with host
@@ -546,34 +543,34 @@ def initial_setup(data: SetupRequest, request: Request, db: DBSession):
     from app.services.audit import log_action
     log_action(db, admin.id, admin.display_name, "setup", "user", admin.id, admin.display_name,
                ip_address=_client_ip(request), details=f"Initial setup created administrator '{admin.username}'")
+    # Signed in at once, on this browser.
+    start_session(db, response, request, admin)
     db.commit()
     db.refresh(admin)
     # A usable login now exists, so the fresh-install token is no longer needed.
     from app.routers.backup import retire_install_token
     retire_install_token()
 
-    # Generate token so they're logged in immediately
-    token = create_token(admin.id, admin.token_version)
     return {
-        "token": token,
         "user": {"id": admin.id, "username": admin.username, "display_name": admin.display_name, "role": admin.role}
     }
 
 
 @router.post("/login", response_model=LoginResponse, responses=responses(401, 403))
-def login(req: LoginRequest, request: Request, db: DBSession):
+def login(req: LoginRequest, request: Request, response: Response, db: DBSession):
     """Authenticate a user with username and password.
 
-    Applies rate limiting, logs success/failure to the audit trail,
-    and returns a JWT on success.
+    Applies rate limiting, logs success/failure to the audit trail, and on
+    success starts a session and sets its cookie.
 
     Args:
         req: Login credentials (username, password).
         request: FastAPI request (for rate-limit IP extraction).
+        response: Carries the session cookie.
         db: Database session.
 
     Returns:
-        LoginResponse with JWT token and user profile.
+        LoginResponse with the user profile.
     """
     _check_rate_limit(request)
     client_ip = _client_ip(request)
@@ -600,23 +597,32 @@ def login(req: LoginRequest, request: Request, db: DBSession):
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     _failed_by_user_ip.pop((req.username.strip().lower(), client_ip), None)
-    token = create_token(user.id, user.token_version)
     set_actor(db, user)
+    start_session(db, response, request, user)
     log_action(db, user.id, user.display_name, "login", "auth",
                ip_address=client_ip, details="Successful login")
     db.commit()
-    return LoginResponse(token=token, user=_own_user_out(db, user))
+    return LoginResponse(user=_own_user_out(db, user))
 
 
-@router.post("/logout", responses=responses(401))
-def logout(user: Annotated[User, Depends(get_current_user)], db: DBSession):
-    """Sign out by revoking every login token issued to this user. Clearing
-    the token in the browser alone would leave a copied token valid until it
-    expired."""
-    from app.services.audit import log_action
-    revoke_sessions(user)
-    log_action(db, user.id, user.display_name, "logout", "auth", details="Signed out; sessions revoked")
-    db.commit()
+@router.post("/logout")
+def logout(request: Request, response: Response, db: DBSession):
+    """Sign out of this browser: end the session its cookie names and drop the
+    cookie. Other devices stay signed in ("Sign out other devices" ends them).
+
+    Needs no live session, so the idle lock can end one the server has already
+    timed out, and always answers 200.
+    """
+    row = sessions_service.find_session(db, request.cookies.get(settings.session_cookie_name))
+    if row is not None:
+        from app.services.audit import log_action
+        user = db.get(User, row.user_id)
+        if user:
+            set_actor(db, user)
+            log_action(db, user.id, user.display_name, "logout", "auth", details="Signed out of this device")
+        db.delete(row)
+        db.commit()
+    clear_session_cookie(response)
     return {"ok": True}
 
 
@@ -627,9 +633,11 @@ def get_me(user: Annotated[User, Depends(get_current_user)], db: DBSession):
 
 
 @router.patch("/me", response_model=UserOut, responses=responses(403))
-def update_me(data: ProfileUpdate, user: Annotated[User, Depends(get_current_user)], db: DBSession):
+def update_me(data: ProfileUpdate, request: Request, user: Annotated[User, Depends(get_current_user)],
+              db: DBSession):
     """Update the current user's own profile (theme, email). Only an admin may
-    change a display name; sending the current one back is accepted."""
+    change a display name; sending the current one back is accepted. A new
+    email address ends the account's other sessions."""
     from app.services.audit import compute_changes, log_action
     if data.display_name is not None and data.display_name != user.display_name and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an administrator can change a display name")
@@ -644,6 +652,8 @@ def update_me(data: ProfileUpdate, user: Annotated[User, Depends(get_current_use
         if field in data.model_fields_set:
             layout = getattr(data, field)
             setattr(user, field, layout.model_dump() if layout else None)
+    if "email" in changes:
+        sessions_service.end_sessions(db, user.id, keep_id=current_session_id(request))
     if changes:
         log_action(db, user.id, user.display_name, "update", "user", user.id, user.display_name, changes=changes)
     db.commit()
@@ -698,20 +708,24 @@ def list_users(admin: Annotated[User, Depends(require_admin)], db: DBSession):
 
 
 @router.post("/change-password", responses=responses(400))
-def change_password(req: ChangePasswordRequest, user: Annotated[User, Depends(get_current_user)], db: DBSession):
-    """Change the current user's own password after verifying the old one."""
+def change_password(req: ChangePasswordRequest, request: Request, response: Response,
+                    user: Annotated[User, Depends(get_current_user)], db: DBSession):
+    """Change the current user's own password after verifying the old one.
+
+    Ends every session of the account, this one included, and signs this
+    browser in again on a new session, so a stolen cookie stops working and
+    this device carries on.
+    """
     from app.services.audit import log_action
     if not verify_password(req.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     _validate_password(req.new_password)
     user.password_hash = hash_password(req.new_password)
-    # Signs out every other session (including any stolen token); this one
-    # continues on the fresh token returned below.
-    revoke_sessions(user)
+    sessions_service.end_sessions(db, user.id)
+    start_session(db, response, request, user)
     log_action(db, user.id, user.display_name, "password_change", "user", user.id, user.display_name)
     db.commit()
-    return {"ok": True, "message": "Password changed successfully",
-            "token": create_token(user.id, user.token_version)}
+    return {"ok": True, "message": "Password changed successfully"}
 
 
 def _apply_user_change(target, changes: dict, field: str, new) -> None:
@@ -759,7 +773,8 @@ def _removes_last_admin(db, target: User, data: UserUpdate) -> bool:
 
 
 @router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404))
-def update_user(user_id: int, data: UserUpdate, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotated[User, Depends(require_admin)],
+                db: DBSession):
     """Update a user's profile, role, or active status. Admin only."""
     from app.services.audit import log_action
     target = db.query(User).filter(User.id == user_id).first()
@@ -783,10 +798,11 @@ def update_user(user_id: int, data: UserUpdate, admin: Annotated[User, Depends(r
     _apply_user_change(target, changes, "is_active", data.is_active)
     _apply_pilot_link(target, changes, data, db)
     _apply_user_change(target, changes, "email", data.email)
-    # A role change or deactivation must take effect now, not when the user's
-    # current token expires.
-    if "role" in changes or "is_active" in changes:
-        revoke_sessions(target)
+    # A role, active or email change must take effect now, not when the user's
+    # sessions run out. An admin changing their own email keeps this session.
+    if changes.keys() & {"role", "is_active", "email"}:
+        keep = current_session_id(request) if target.id == admin.id else None
+        sessions_service.end_sessions(db, target.id, keep_id=keep)
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
                    target.username, changes=changes)
@@ -804,11 +820,25 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     _validate_password(req.new_password)
     target.password_hash = hash_password(req.new_password)
-    revoke_sessions(target)
+    sessions_service.end_sessions(db, target.id)
     log_action(db, admin.id, admin.display_name, "password_reset", "user", target.id,
                target.username, details=f"Password reset by {admin.username} for {target.username}")
     db.commit()
     return {"ok": True, "message": f"Password reset for {target.username}"}
+
+
+@router.post("/users/{user_id}/end-sessions", responses=responses(404))
+def admin_end_sessions(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+    """Sign a user out of every device. Admin only, audited."""
+    from app.services.audit import log_action
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    ended = sessions_service.end_sessions(db, target.id)
+    log_action(db, admin.id, admin.display_name, "sessions_ended", "user", target.id, target.username,
+               details=f"Signed out of every device by {admin.username} ({ended} sessions)")
+    db.commit()
+    return {"ok": True, "sessions_ended": ended}
 
 
 USER_HAS_HISTORY = "This user has history in the system and cannot be deleted. Deactivate the account instead."

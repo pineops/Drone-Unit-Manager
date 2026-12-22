@@ -134,5 +134,4 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    token: str
     user: UserOut

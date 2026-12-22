@@ -1,7 +1,7 @@
 """API token generation and request authentication.
 
 Tokens look like "dum_<43 url-safe chars>" so they are distinguishable from
-login JWTs at a glance. Only the SHA-256 hash is stored. Every request
+other credentials at a glance. Only the SHA-256 hash is stored. Every request
 authenticated by a token is checked against the token's read_only flag and
 area scopes; any path outside the scope map (auth, settings, users, backup,
 sync, the token API itself) is denied to all tokens. The audit log is reachable

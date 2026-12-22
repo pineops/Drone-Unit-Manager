@@ -49,7 +49,8 @@ _AUDIT_LOG_MODEL = "AuditLog"
 _SETTING_MODEL = "Setting"
 _SETTING_VALUE_FIELD = "value"
 
-EXCLUDED_MODELS = frozenset({_AUDIT_LOG_MODEL, "NotificationLog", "Alert"})
+# Sessions are sign-in bookkeeping; sign-ins and sign-outs have their own entries.
+EXCLUDED_MODELS = frozenset({_AUDIT_LOG_MODEL, "NotificationLog", "Alert", "UserSession"})
 # Bookkeeping, plus theme, a personal display preference, and the path of a
 # thumbnail the server builds on its own.
 EXCLUDED_FIELDS = frozenset({
