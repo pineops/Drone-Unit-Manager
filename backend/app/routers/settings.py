@@ -206,7 +206,7 @@ def _check_value(key: str, value: str) -> None:
         raise HTTPException(422, "Organization name is required")
     if key == "backup_public_key" and value.strip() and not valid_recipient(value.strip()):
         raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
-                                 "and digits")
+                                 "and digits, copied exactly as age-keygen printed it")
 
 
 def _plain_value(setting: Setting) -> str | None:

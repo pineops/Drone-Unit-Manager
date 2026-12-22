@@ -2937,7 +2937,8 @@
         "notes": [
           "Without the secret key no backup can be restored, and nobody can recover it for you.",
           "The app holds only the public key. It can lock backups but cannot open them, so a copy of the server does not open them either.",
-          "Until a public key is saved, **Export Backup** stays off and daily backups do not run."
+          "Until a public key is saved, **Export Backup** stays off and daily backups do not run.",
+          "The public key ends in a check that catches a mistyped or missing character. If **Save Key** refuses it, copy it again exactly as age-keygen printed it."
         ]
       },
       {

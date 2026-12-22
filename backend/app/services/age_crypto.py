@@ -46,9 +46,39 @@ def age_command() -> str:
     return path
 
 
+# BIP-173 bech32, the encoding of age keys: its 6-character checksum catches any
+# one mistyped character, which the shape alone lets through.
+_BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+_BECH32_GENERATOR = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    chk = 1
+    for value in values:
+        top = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ value
+        for i, gen in enumerate(_BECH32_GENERATOR):
+            if (top >> i) & 1:
+                chk ^= gen
+    return chk
+
+
+def bech32_checksum_ok(value: str) -> bool:
+    """Whether value (one case throughout) carries a valid bech32 checksum.
+    Length is not limited, as age does not limit it."""
+    if value != value.lower() and value != value.upper():
+        return False
+    hrp, sep, data = value.lower().rpartition("1")
+    if not sep or not hrp or len(data) < 6 or any(c not in _BECH32_CHARSET for c in data):
+        return False
+    expanded = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+    return _bech32_polymod(expanded + [_BECH32_CHARSET.index(c) for c in data]) == 1
+
+
 def valid_recipient(value: str) -> bool:
-    """Whether value is an age public key (age1 and 58 characters)."""
-    return bool(_RECIPIENT.match(value or ""))
+    """Whether value is an age public key: age1 and 58 characters, with a valid
+    bech32 checksum."""
+    return bool(_RECIPIENT.match(value or "")) and bech32_checksum_ok(value)
 
 
 def valid_identity(value: str) -> bool:
