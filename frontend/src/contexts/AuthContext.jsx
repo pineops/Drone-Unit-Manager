@@ -281,11 +281,16 @@ export function AuthProvider({ children }) {
     return finishSignIn(data.user)
   }, [finishSignIn])
 
-  /** Sign out of this browser: end its session on the server and drop the
-   *  cookie. Other devices stay signed in. The request is best effort; the local
-   *  sign-out happens even if the server cannot be reached. */
-  const logout = useCallback(() => {
-    api.post('/auth/logout').catch(() => {})
+  /**
+   * Sign out of this browser: end its session on the server and drop the
+   * cookie. Other devices stay signed in. The page shows the user signed out
+   * only once the server has ended the session; if the request fails, the user
+   * stays signed in and the returned promise rejects, so the caller can say so
+   * and the person can try again.
+   * @returns {Promise<void>}
+   */
+  const logout = useCallback(async () => {
+    await api.post('/auth/logout')
     localStorage.removeItem(IDLE_LOCKED_KEY)
     clearLocalSession()
     setUser(null)

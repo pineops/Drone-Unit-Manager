@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { withPermissions } from '@/test/permissions'
@@ -150,8 +150,23 @@ describe('Sidebar logout', () => {
     expect(localStorage.getItem('signedIn')).toBe('test-session')
 
     await user.click(screen.getByRole('button', { name: 'Log out' }))
-    // logout() forgets this browser's sign-in.
-    expect(localStorage.getItem('signedIn')).toBeNull()
+    // Once the server has ended the session, logout() forgets this browser's sign-in.
+    await waitFor(() => expect(localStorage.getItem('signedIn')).toBeNull())
     expect(localStorage.getItem('user')).toBeNull()
+  })
+
+  it('stays signed in and says so when the server cannot end the session', async () => {
+    authAs('admin')
+    server.use(http.post('/api/auth/logout', () => HttpResponse.json({ detail: 'Server error' }, { status: 500 })))
+    const { user } = renderWithProviders(
+      <Sidebar mobileOpen={false} onMobileClose={() => {}} />, { role: 'admin' })
+
+    await screen.findByRole('link', { name: /Dashboard/ })
+    await user.click(screen.getByRole('button', { name: 'Log out' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not sign out: Server error. You are still signed in; try again.')
+    expect(localStorage.getItem('signedIn')).toBe('test-session')
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
   })
 })

@@ -229,6 +229,7 @@
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
           "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
+          "If the server cannot be reached when you choose **Log out**, a message says so and you stay signed in. Try again once the connection is back.",
           "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own password, this device stays signed in. When you confirm a new email address, the browser where you open the link stays signed in if you are signed in there; every other one is signed out."
         ]
       },
