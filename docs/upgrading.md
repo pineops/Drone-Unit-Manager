@@ -20,7 +20,9 @@ without it every visitor shares the proxy's address.
   example `https://dum.example.gov` (on Unraid, the new **Public Origin**
   field). Behind a proxy or tunnel, it is the proxy's https address, not the
   container's. With `http://` the app starts but logs a warning: the
-  sign-in cookie cannot be marked Secure.
+  sign-in cookie cannot be marked Secure. Signing in from any other address
+  (for example the server's IP) is refused with a message naming the
+  configured one.
 - **Everyone signs in again.** Sign-ins move from a token kept in the browser
   to a server session in an HttpOnly cookie. Sign-ins from before the upgrade
   stop working; each person sees the sign-in screen once.

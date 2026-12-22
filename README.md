@@ -213,7 +213,7 @@ The database schema is managed by Alembic. On startup the container runs `alembi
 | `PUBLIC_ORIGIN` | none (required) | The address people type to reach the app, scheme and host only (for example `https://dum.example.gov`). The app will not start without it. With `https://` the sign-in cookie is `__Host-dum_session` and Secure; with `http://` it is `dum_session` without Secure, and the app logs a warning. Changes made with the cookie must come from this origin. |
 | `SECRET_KEY` | Auto-generated, persisted to `data/.secret_key` | Signing key for internal values. Sign-ins are server-side sessions and do not use it. |
 | `TZ` | `UTC` | Timezone |
-| `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly. |
+| `CORS_ORIGINS` | none | Extra browser origins allowed to call the API, as a JSON list (for example `["http://localhost:5173"]`). Not needed in production, where the app serves its own pages, or in development through the Vite dev server, which proxies `/api` to the backend on port 8000. Set it only when a page on another origin calls the API directly, and then only API-token callers benefit: a change made with the sign-in cookie from any origin other than `PUBLIC_ORIGIN` is refused. |
 
 ### First-Run Setup
 

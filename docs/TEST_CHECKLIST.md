@@ -652,6 +652,7 @@ Setup: `PUBLIC_ORIGIN` set to the staging https address, an admin login, a pilot
 - [ ] Start the new image without `PUBLIC_ORIGIN`; it refuses to start and the log names `PUBLIC_ORIGIN`
 - [ ] Set it and start; the log shows migration 0019 ran
 - [ ] A browser signed in before the upgrade lands on the sign-in screen at its next action, and signing in works
+- [ ] Open the app by the server's IP address and port instead and sign in; it is refused with "This app is set up for <the staging address>; open it there."
 - [ ] The API token still reads flights with `curl -H "Authorization: Bearer dum_..."`
 
 ### 45.2 The cookie
