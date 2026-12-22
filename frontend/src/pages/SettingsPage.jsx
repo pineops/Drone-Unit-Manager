@@ -342,8 +342,10 @@ function SettingsTabs() {
   const handleSendUserConfirmLink = async (u) => {
     try {
       const updated = await api.post(`/auth/users/${u.id}/confirm-link`)
-      setUsers(users.map(x => x.id === u.id ? updated : x))
-      setEditUser(updated)
+      setUsers(prev => prev.map(x => x.id === u.id ? updated : x))
+      // Only while that user's dialog is still open: closed or switched to
+      // another user meanwhile, it stays that way.
+      setEditUser(prev => prev?.id === u.id ? updated : prev)
       toast.success(`A confirmation link was sent to ${u.email}`)
     } catch (err) { toast.error(err.message) }
   }

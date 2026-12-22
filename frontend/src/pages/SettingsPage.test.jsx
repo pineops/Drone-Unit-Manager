@@ -909,6 +909,35 @@ describe('SettingsPage settings fixes', () => {
       expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
     })
 
+    it('does not reopen a user dialog closed while its confirmation link was sending', async () => {
+      let release
+      const answered = new Promise(resolve => { release = resolve })
+      const jamie = { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true,
+        email: 'jamie@example.test', email_confirmed_at: null }
+      mockMount({
+        users: () => HttpResponse.json([
+          { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true },
+          jamie,
+        ]),
+      })
+      server.use(
+        http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+        http.post('/api/auth/users/:id/confirm-link', async () => {
+          await answered
+          return HttpResponse.json({ ...jamie, pending_email: jamie.email })
+        }),
+      )
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Jamie Pilot')
+      await user.click(within(dialog).getByRole('button', { name: 'Send a confirmation link' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      release()
+
+      expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
     it('does not offer an admin to sign themselves out from the user list', async () => {
       mockMount()
       server.use(http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })))
