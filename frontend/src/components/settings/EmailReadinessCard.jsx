@@ -16,16 +16,21 @@ export default function EmailReadinessCard({ refreshKey = 0 }) {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    // A newer refresh supersedes this one: its late answers are ignored.
+    let current = true
     api.get('/auth/users')
       .then(rows => {
+        if (!current) return
         const active = (Array.isArray(rows) ? rows : []).filter(u => u.is_active)
         setMissing(active.filter(u => !u.email?.trim()))
         setUnconfirmed(active.filter(u => u.email?.trim() && !u.email_confirmed_at).length)
+        setError('')
       })
-      .catch(err => setError(`Could not check user email addresses: ${err.message}`))
+      .catch(err => { if (current) setError(`Could not check user email addresses: ${err.message}`) })
     api.get('/auth/sign-in-status')
-      .then(status => setSmtp(!!status?.smtp_configured))
-      .catch(() => setSmtp(null))
+      .then(status => { if (current) setSmtp(!!status?.smtp_configured) })
+      .catch(() => { if (current) setSmtp(null) })
+    return () => { current = false }
   }, [refreshKey])
 
   if (missing === null && !error) return null
