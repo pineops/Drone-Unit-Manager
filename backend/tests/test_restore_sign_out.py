@@ -12,10 +12,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.config import settings as app_settings
 from app.database import Base
 from app.models.sign_in import EmailChange, EmailCode, PasswordReset, SignInLink, TrustedDevice
+from app.models.user import User
 from app.models.user_session import UserSession
 from app.routers.backup import NOT_EXPORTED, build_backup_archive
 from app.services import restore_sign_ins
@@ -66,44 +68,40 @@ def test_in_app_restore_ends_every_sign_in_the_restoring_admins_included(
     assert client.get(ME, headers=cookie_headers(restoring)).status_code == 401
 
 
-def _database_file(path, with_rows: bool):
+def _database_file(path):
+    """A database file with the app's schema, one user and one row in every
+    sign-in table, written through the models (no SQL built from strings)."""
     engine = create_engine(f"sqlite:///{path}")
     Base.metadata.create_all(engine)
-    engine.dispose()
-    if with_rows:
-        conn = sqlite3.connect(path)
-        with conn:
-            _insert(conn, "users", {"id": 1, "username": "kept"})
-            for table in restore_sign_ins.SIGN_IN_TABLES:
-                _insert(conn, table, {"user_id": 1})
-        conn.close()
+    with Session(engine) as session:
+        user = User(username="kept", password_hash="x", display_name="Kept", role="admin", is_active=True)
+        session.add(user)
+        session.commit()
+        now = datetime.now(timezone.utc)
+        session.add(UserSession(token_hash="0" * 64, user_id=user.id, created_at=now, last_seen_at=now,
+                                expires_at=now + timedelta(hours=1)))
+        session.commit()
+        _seed_sign_ins(session, user.id)
+    return engine
 
 
-def _insert(conn, table: str, given: dict) -> None:
-    """One row, with a made-up value in every required column not given."""
-    values = {}
-    for _cid, name, _type, notnull, default, pk in conn.execute(f'PRAGMA table_info("{table}")'):
-        if notnull and default is None and not pk:
-            values[name] = f"{table}-{name}"
-    values.update(given)
-    names = ", ".join(values)
-    marks = ", ".join("?" for _ in values)
-    conn.execute(f'INSERT INTO "{table}" ({names}) VALUES ({marks})', list(values.values()))
+def _counts(engine) -> dict:
+    with Session(engine) as session:
+        return {m.__tablename__: session.query(m).count() for m in SIGN_IN_MODELS}
 
 
 def test_the_script_step_empties_the_sign_in_tables_and_keeps_the_rest(tmp_path):
     path = tmp_path / "drone_unit_manager.db"
-    _database_file(path, with_rows=True)
+    engine = _database_file(path)
+    assert set(_counts(engine).values()) == {1}
+    engine.dispose()
 
     assert restore_sign_ins.main([str(path)]) == 0
 
-    conn = sqlite3.connect(path)
-    try:
-        for table in restore_sign_ins.SIGN_IN_TABLES:
-            assert conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone() == (0,), table
-        assert conn.execute("SELECT username FROM users").fetchall() == [("kept",)]
-    finally:
-        conn.close()
+    assert set(_counts(engine).values()) == {0}
+    with Session(engine) as session:
+        assert [u.username for u in session.query(User).all()] == ["kept"]
+    engine.dispose()
 
 
 def test_the_script_step_skips_tables_an_older_backup_does_not_have(tmp_path):
@@ -113,7 +111,6 @@ def test_the_script_step_skips_tables_an_older_backup_does_not_have(tmp_path):
     conn.close()
 
     assert restore_sign_ins.end_sign_ins(str(path)) == 0
-
 
 def test_restore_sh_runs_the_step_on_the_restored_file_before_it_is_moved_into_place():
     script = (REPO / "scripts" / "restore.sh").read_text()
