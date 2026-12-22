@@ -82,6 +82,19 @@ def start_session(db: Session, response: Response, request: Request, user: User)
     )
 
 
+def check_sign_in_origin(request: Request) -> None:
+    """Refuse a sign-in from a page on another address than PUBLIC_ORIGIN.
+
+    The cookie would be set for the address the browser used, and every later
+    change from there would be refused as cross-site, so say where to go
+    instead. A request with no Origin (a script) is not affected.
+    """
+    origin = request.headers.get("origin")
+    if origin and settings.PUBLIC_ORIGIN and origin.lower() != settings.PUBLIC_ORIGIN:
+        logger.warning("Sign-in refused from %r: PUBLIC_ORIGIN is %s", origin[:200], settings.PUBLIC_ORIGIN)
+        raise HTTPException(400, f"This app is set up for {settings.PUBLIC_ORIGIN}; open it there.")
+
+
 def clear_session_cookie(response: Response) -> None:
     """Tell the browser to drop the session cookie."""
     response.delete_cookie(
@@ -459,6 +472,7 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     """
     if _has_usable_login(db):
         raise HTTPException(403, "Setup already completed. Use the login page.")
+    check_sign_in_origin(request)
 
     username = data.username.strip()
     password = data.password
@@ -556,7 +570,7 @@ def initial_setup(data: SetupRequest, request: Request, response: Response, db: 
     }
 
 
-@router.post("/login", response_model=LoginResponse, responses=responses(401, 403))
+@router.post("/login", response_model=LoginResponse, responses=responses(400, 401, 403))
 def login(req: LoginRequest, request: Request, response: Response, db: DBSession):
     """Authenticate a user with username and password.
 
@@ -572,6 +586,7 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     Returns:
         LoginResponse with the user profile.
     """
+    check_sign_in_origin(request)
     _check_rate_limit(request)
     client_ip = _client_ip(request)
     _check_account_lock(req.username, client_ip)
@@ -643,6 +658,10 @@ def update_me(data: ProfileUpdate, request: Request, user: Annotated[User, Depen
         raise HTTPException(status_code=403, detail="Only an administrator can change a display name")
     updates = {k: v for k, v in (("theme", data.theme), ("display_name", data.display_name),
                                  ("email", data.email)) if v is not None}
+    # A blank email and no email are the same: saving the profile unchanged must
+    # not end the other sessions or write a change.
+    if "email" in updates and (updates["email"] or None) == (user.email or None):
+        del updates["email"]
     # Theme is a display preference, not worth a trail entry.
     changes = compute_changes(user, updates, ["display_name", "email"])
     for key, value in updates.items():
@@ -740,7 +759,8 @@ def _apply_user_change(target, changes: dict, field: str, new) -> None:
 
 def _apply_pilot_link(target, changes: dict, data, db) -> None:
     """Update the linked pilot (0 clears it) and auto-fill the user's email from
-    the linked pilot when the user has none. Records the pilot_id change only."""
+    the linked pilot when the user has none. Records the pilot_id change and
+    any email it fills in."""
     if data.pilot_id is None:
         return
     from app.services.audit import _fmt_change
@@ -752,6 +772,9 @@ def _apply_pilot_link(target, changes: dict, data, db) -> None:
         from app.models.pilot import Pilot
         pilot = db.query(Pilot).filter(Pilot.id == target.pilot_id).first()
         if pilot and pilot.email:
+            # Recorded, so the new address ends the user's sessions like any
+            # other email change.
+            changes["email"] = _fmt_change(target.email, pilot.email)
             target.email = pilot.email
 
 
