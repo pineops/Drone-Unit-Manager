@@ -910,6 +910,7 @@ def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     try:
         user, ended = email_change.confirm(db, row, keep)
     except email_change.AddressInUse:
+        db.rollback()  # The link stays usable.
         raise HTTPException(status_code=409, detail=EMAIL_TAKEN + " Ask an administrator to change one of them, "
                                                                   "then open this link again.") from None
     db.commit()
