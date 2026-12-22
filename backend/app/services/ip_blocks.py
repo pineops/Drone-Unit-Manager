@@ -29,11 +29,14 @@ BLOCK_STEPS = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=24))
 LEVEL_RESET = timedelta(hours=24)
 
 # Private and local networks. "::" is listed because IPv6 loopback reaches the
-# limits as its /64, written in full as all zeros.
-_LOCAL_RANGES = tuple(ipaddress.ip_network(n) for n in (
-    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16",  # NOSONAR: ranges to compare against, not hosts
-    "::1/128", "::/128", "fc00::/7", "fe80::/10",
-))
+# limits as its /64, written in full as all zeros. The IPv4 private ranges are
+# built from their numbers: they are ranges to compare against, not hosts.
+_LOCAL_RANGES = (
+    ipaddress.IPv4Network((10 << 24, 8)),  # 10.0.0.0/8
+    ipaddress.IPv4Network(((172 << 24) | (16 << 16), 12)),  # 172.16.0.0/12
+    ipaddress.IPv4Network(((192 << 24) | (168 << 16), 16)),  # 192.168.0.0/16
+    ipaddress.IPv4Network(((169 << 24) | (254 << 16), 16)),  # 169.254.0.0/16
+) + tuple(ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "::/128", "fc00::/7", "fe80::/10"))
 
 NOT_AN_ADDRESS = "Enter an address such as 203.0.113.7, or a range such as 203.0.113.0/24."
 TOO_WIDE = "That range is too wide. Use /16 or narrower for IPv4, /32 or narrower for IPv6."

@@ -130,7 +130,7 @@ export default function LoginPage() {
 
   const handlePassword = (e) => {
     e.preventDefault()
-    run(async () => {
+    void run(async () => {
       const signedIn = await login(username, password)
       if (signedIn) { navigate('/'); return }
       setPassword('')
@@ -142,13 +142,13 @@ export default function LoginPage() {
 
   const handleCode = (e) => {
     e.preventDefault()
-    run(async () => {
+    void run(async () => {
       await verifyCode(code, trustDevice)
       navigate('/')
     })
   }
 
-  const handleResend = () => run(async () => {
+  const handleResend = () => void run(async () => {
     await resendCode()
     setCode('')
     setStatus('A new code is on its way. Only the newest code works.')
