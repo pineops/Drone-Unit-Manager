@@ -400,7 +400,9 @@ def view_vehicle_photo(vehicle_id: int, db: DBSession, _user: ViewUser):
     # Every type the upload accepts, served as the type its extension names.
     from app.services.file_validation import mime_for_filename
     for ext in sorted(ALLOWED_IMAGE_EXTENSIONS):
-        p = photo_dir / f"profile{ext}"
+        p = (photo_dir / f"profile{ext}").resolve()
+        if not p.is_relative_to(upload_root):
+            raise HTTPException(403, ACCESS_DENIED)
         if p.exists():
-            return FileResponse(p, media_type=mime_for_filename(p.name))
+            return FileResponse(p, media_type=mime_for_filename(f"profile{ext}"))
     raise HTTPException(404, "No photo found")

@@ -304,7 +304,7 @@ def view_document(
     if not resolved.is_relative_to(upload_root):
         raise HTTPException(status_code=403, detail=ACCESS_DENIED)
 
-    file_path = Path(doc.file_path)
+    file_path = resolved  # serve the path that was checked
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
 

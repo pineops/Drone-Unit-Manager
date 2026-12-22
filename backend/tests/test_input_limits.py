@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import struct
+import sys
 import time
 import warnings
 import zipfile
@@ -367,6 +368,9 @@ def test_failed_job_reports_a_fixed_error(caplog):
 
 # 4. File containment refuses a sibling folder that shares the prefix ----------------
 
+needs_symlinks = pytest.mark.skipif(sys.platform == "win32", reason="symlinks need Linux")
+
+
 @pytest.fixture
 def sibling(tmp_path, monkeypatch):
     """UPLOAD_DIR at uploads/, and a folder beside it named uploads-evil/."""
@@ -406,6 +410,7 @@ def test_document_in_a_sibling_folder_is_refused(client, db, admin_headers, sibl
     assert resp.status_code == 403
 
 
+@needs_symlinks
 def test_pilot_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_headers, sibling):
     uploads, evil = sibling
     pilot = Pilot(first_name="Sam", last_name="Field", status="active")
@@ -419,6 +424,7 @@ def test_pilot_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_hea
     assert resp.status_code == 403
 
 
+@needs_symlinks
 def test_vehicle_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_headers, sibling):
     uploads, evil = sibling
     vehicle = Vehicle(serial_number="SN-1", manufacturer="Skydio", model="X10", status="active")
@@ -428,6 +434,23 @@ def test_vehicle_photo_linked_to_a_sibling_folder_is_refused(client, db, admin_h
     (uploads / "photos" / "vehicles" / str(vehicle.id)).symlink_to(evil, target_is_directory=True)
 
     resp = client.get(f"/api/vehicles/{vehicle.id}/photo/view", headers=admin_headers)
+
+    assert resp.status_code == 403
+
+
+@needs_symlinks
+@pytest.mark.parametrize("kind, model", [("pilots", "pilot"), ("vehicles", "vehicle")])
+def test_profile_photo_file_linked_outside_the_uploads_is_refused(client, db, admin_headers, sibling, kind, model):
+    uploads, evil = sibling
+    record = (Pilot(first_name="Sam", last_name="Field", status="active") if model == "pilot"
+              else Vehicle(serial_number="SN-2", manufacturer="Skydio", model="X10", status="active"))
+    db.add(record)
+    db.commit()
+    folder = uploads / "photos" / kind / str(record.id)
+    folder.mkdir(parents=True)
+    (folder / "profile.png").symlink_to(evil / "profile.png")
+
+    resp = client.get(f"/api/{kind}/{record.id}/photo/view", headers=admin_headers)
 
     assert resp.status_code == 403
 
