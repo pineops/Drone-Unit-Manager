@@ -299,6 +299,8 @@ function SettingsTabs() {
   const [changingPw, setChangingPw] = useState(false)
   // Bumped when a password change signs the other devices out, so their list reloads.
   const [devicesVersion, setDevicesVersion] = useState(0)
+  // Bumped after a profile save, so Email Readiness sees an admin's own new address.
+  const [readinessVersion, setReadinessVersion] = useState(0)
 
   // Edit user state
   const [editUser, setEditUser] = useState(null)
@@ -375,6 +377,7 @@ function SettingsTabs() {
       const updated = await api.patch('/auth/me', payload)
       updateUser(updated)
       setProfile(p => ({ ...p, email: updated.email || '' }))
+      setReadinessVersion(v => v + 1)
       setProfilePassword('')
       if (updated.pending_email && updated.pending_email !== currentUser?.pending_email) {
         toast.success(`Profile saved. Open the link sent to ${updated.pending_email} to start using it.`)
@@ -1724,7 +1727,7 @@ function SettingsTabs() {
       {renderProfile()}
       {renderChangePassword()}
       <SignedInDevicesCard key={devicesVersion} />
-      {isAdmin && <EmailReadinessCard />}
+      {isAdmin && <EmailReadinessCard refreshKey={readinessVersion} />}
       {isAdmin && <SignInSecurityCard />}
       {isAdmin && <OutsideServicesCard onSaved={values => setSettings(prev => ({ ...prev, ...values }))} />}
       <DigestPreferencesCard />

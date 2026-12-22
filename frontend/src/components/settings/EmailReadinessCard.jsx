@@ -6,9 +6,10 @@ const BREAK_GLASS = 'docker exec -it <container> python -m app.cli admin-signin 
 
 /**
  * Settings > General card, admins only: whether sign-in codes can be emailed,
- * and which active users have no address to receive one.
+ * and which active users have no address to receive one. A new `refreshKey`
+ * (SettingsPage bumps it after a profile save) checks again.
  */
-export default function EmailReadinessCard() {
+export default function EmailReadinessCard({ refreshKey = 0 }) {
   const [missing, setMissing] = useState(null)
   const [unconfirmed, setUnconfirmed] = useState(0)
   const [smtp, setSmtp] = useState(null)
@@ -25,7 +26,7 @@ export default function EmailReadinessCard() {
     api.get('/auth/sign-in-status')
       .then(status => setSmtp(!!status?.smtp_configured))
       .catch(() => setSmtp(null))
-  }, [])
+  }, [refreshKey])
 
   if (missing === null && !error) return null
 

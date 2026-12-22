@@ -1032,6 +1032,27 @@ describe('Email Readiness', () => {
     expect(await screen.findByText('Every active user has an email address.')).toBeInTheDocument()
   })
 
+  it('checks again after the admin saves their own profile email', async () => {
+    const ME = { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true, email: '' }
+    let saved = false
+    mockMount({ users: () => HttpResponse.json([{ ...ME, email: saved ? 'admin@example.test' : null }]) })
+    server.use(http.patch('/api/auth/me', async ({ request }) => {
+      const body = await request.json()
+      saved = true
+      return HttpResponse.json(withPermissions({ ...ME, email: body.email }))
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { user: ME, role: 'admin' })
+    const card = (await screen.findByRole('heading', { name: 'Email Readiness' })).closest('section')
+    expect(await within(card).findByText('Admin User (admin)')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Email'), 'admin@example.test')
+    await user.type(screen.getByLabelText('Current password'), 'MyPassw0rd!!')
+    await user.click(screen.getByRole('button', { name: 'Save Profile' }))
+
+    expect(await within(card).findByText('Every active user has an email address.')).toBeInTheDocument()
+    expect(within(card).queryByText('Admin User (admin)')).toBeNull()
+  })
+
   it('names the server command when no mail server is set up', async () => {
     mockMount()
     server.use(http.get('/api/auth/sign-in-status', () => HttpResponse.json({ smtp_configured: false })))
