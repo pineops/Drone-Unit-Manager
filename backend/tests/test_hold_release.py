@@ -86,3 +86,36 @@ def test_reason_is_bounded(client, admin_headers, held):
                       json={"legal_hold": False, "reason": "x" * 501})
 
     assert resp.status_code == 422
+
+
+def _held_photo_linked(db):
+    from datetime import date
+    from app.models.flight import Flight
+    from app.models.incident import Incident
+    from app.models.photo import PhotoFlight, PhotoIncident
+    flight = Flight(date=date(2026, 1, 1), review_status="needs_review")
+    incident = Incident(date=date(2026, 1, 1), title="I", severity="minor", category="other", description="d")
+    photo = Photo(filename="h.png", original_filename="h.png", mime_type="image/png", legal_hold=True)
+    db.add_all([flight, incident, photo])
+    db.commit()
+    db.add_all([PhotoFlight(photo_id=photo.id, flight_id=flight.id),
+                PhotoIncident(photo_id=photo.id, incident_id=incident.id)])
+    db.commit()
+    return photo.id, flight.id, incident.id
+
+
+@pytest.mark.parametrize("target", ["flight", "incident"])
+def test_held_photo_cannot_be_unlinked(client, db, admin_headers, target):
+    """A held photo keeps its links, so its flight cannot be purged and its
+    incident cannot be deleted by unlinking it first."""
+    from app.models.photo import PhotoFlight, PhotoIncident
+    photo_id, flight_id, incident_id = _held_photo_linked(db)
+    other_id = flight_id if target == "flight" else incident_id
+
+    resp = client.delete(f"/api/photos/{photo_id}/{target}/{other_id}", headers=admin_headers)
+
+    assert resp.status_code == 409
+    assert "legal hold" in resp.text
+    db.expire_all()
+    model = PhotoFlight if target == "flight" else PhotoIncident
+    assert db.query(model).filter(model.photo_id == photo_id).count() == 1
