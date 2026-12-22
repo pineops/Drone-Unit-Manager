@@ -273,6 +273,10 @@ def _resolve_addresses(db: Session, addresses: set) -> tuple[dict, int]:
             unresolved += deferred
             logger.info("brinc_import: geocode budget spent, %d address(es) deferred", deferred)
             break
+        # Checked before each request: turned off mid-import, the rest send nothing.
+        if not outside_services.enabled_now(outside_services.ADDRESS_LOOKUP):
+            unresolved += len(remaining) - i
+            break
         if i:
             time.sleep(GEOCODE_INTERVAL_SECONDS)
         try:

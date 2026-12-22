@@ -643,6 +643,9 @@ def _geocode_missing_addresses(db: Session, flights: list[Flight]) -> None:
     ]
     geocoded_count = 0
     for flight in geocode_targets:
+        # Checked before each request: turned off mid-pass, the rest send nothing.
+        if not outside_services.enabled_now(outside_services.ADDRESS_LOOKUP):
+            break
         address = _reverse_geocode(flight.takeoff_lat, flight.takeoff_lon)
         if address:
             flight.takeoff_address = address

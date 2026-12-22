@@ -117,6 +117,50 @@ def test_brinc_import_keeps_known_addresses_and_sends_nothing_when_off(db, calls
     assert calls == []
 
 
+@pytest.fixture
+def off_after_first(mock_httpx):
+    """Every outbound request; the first one also turns address lookup off,
+    from another session, as an admin would mid-pass."""
+    from app import database
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if len(seen) == 1:
+            with database.SessionLocal() as other:
+                other.merge(Setting(key=ADDRESS_LOOKUP, value="false"))
+                other.commit()
+        return httpx.Response(200, json=[])
+
+    mock_httpx(handler)
+    return seen
+
+
+def test_sync_address_fill_stops_when_turned_off_mid_pass(db, off_after_first):
+    from app.services import sync_manager
+
+    flights = [Flight(takeoff_lat=8.5, takeoff_lon=-12.5), Flight(takeoff_lat=9.5, takeoff_lon=-13.5)]
+    db.add_all(flights)
+    db.commit()
+    assert outside_services.enabled(db, ADDRESS_LOOKUP)
+
+    sync_manager._geocode_missing_addresses(db, flights)
+
+    assert len(off_after_first) == 1
+
+
+def test_brinc_import_stops_looking_up_when_turned_off_mid_import(db, off_after_first, monkeypatch):
+    from app.services import brinc_import
+
+    monkeypatch.setattr(brinc_import, "GEOCODE_INTERVAL_SECONDS", 0)
+
+    resolved, unresolved = brinc_import._resolve_addresses(db, {"1 Example Street", "2 Example Street"})
+
+    assert len(off_after_first) == 1
+    assert resolved == {}
+    assert unresolved == 2
+
+
 # Weather and ADS-B --------------------------------------------------------------
 
 BRIEFING = "/api/weather/briefing"

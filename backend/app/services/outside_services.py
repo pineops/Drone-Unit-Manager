@@ -41,6 +41,15 @@ def enabled(db: Session, key: str) -> bool:
     return row is None or row.value != "false"
 
 
+def enabled_now(key: str) -> bool:
+    """enabled(), read in a session of its own: a long pass checks this before
+    each request, so an admin turning the switch off stops it, where its own
+    session could still hold the setting it read first."""
+    from app import database
+    with database.SessionLocal() as db:
+        return enabled(db, key)
+
+
 def require_enabled(db: Session, key: str) -> None:
     """Refuse a request that would reach a switched-off service.
 
