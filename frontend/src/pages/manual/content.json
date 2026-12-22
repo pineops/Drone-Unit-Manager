@@ -2466,7 +2466,7 @@
           "The report list holds only the reports you are allowed to see. A report needs access to the data it covers.",
           "Some reports show the situation today and have no date range. The pilot and vehicle lists show only for reports that use them.",
           "Your last choices are remembered in this browser.",
-          "Reports use your organization logo from **Settings**. To use another one for a single report, choose **Override with custom logo...**.",
+          "Reports use your organization logo from **Settings**.",
           "A preview is not saved anywhere. Choose **PDF** to keep a copy."
         ]
       },
