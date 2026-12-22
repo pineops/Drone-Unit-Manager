@@ -398,6 +398,84 @@ def test_reset_links_are_stored_hashed(client, db, ready, pilot_user, mail):
     assert mail.last_token() not in db.query(PasswordReset).one().token_hash
 
 
+def _reset_meanwhile(monkeypatch, user_id):
+    """Make a password reset commit, on its own connection, right after the
+    sign-in has checked the password (or the code) and before it signs in."""
+    from app import database
+    from app.routers.auth import hash_password
+    from app.services import password_reset, sign_in_policy
+    original = sign_in_policy.check_dormant
+    done = []
+
+    def check_then_reset(db, user, now=None):
+        locked = original(db, user, now)
+        if not done:
+            done.append(True)
+            other = database.SessionLocal()
+            try:
+                target = other.get(User, user_id)
+                target.password_hash = hash_password(NEW_PASSWORD)
+                password_reset.after_password_set(other, target)
+                other.commit()
+            finally:
+                other.close()
+        return locked
+
+    monkeypatch.setattr(sign_in_policy, "check_dormant", check_then_reset)
+    return done
+
+
+def test_a_reset_during_a_password_sign_in_refuses_the_session(client, db, ready, pilot_user, mail, monkeypatch):
+    """The reset lands after the password check and before the session is
+    written: the sign-in must not leave a session the reset cannot end."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    done = _reset_meanwhile(monkeypatch, pilot_user.id)
+    resp = _password(client, "pilot", PILOT_PASSWORD)
+    assert done
+    assert resp.status_code == 401
+    assert response_cookie(resp) is None
+    assert db.query(UserSession).filter(UserSession.user_id == pilot_user.id).count() == 0
+    assert _password(client, "pilot", NEW_PASSWORD).json()["status"] == "signed_in"
+
+
+def test_a_reset_during_a_password_check_sends_no_code(client, db, ready, admin_user, mail, monkeypatch):
+    done = _reset_meanwhile(monkeypatch, admin_user.id)
+    resp = _password(client, "admin", ADMIN_PASSWORD)
+    assert done
+    assert resp.status_code == 401
+    assert mail.sent == []
+    assert db.query(EmailCode).filter(EmailCode.user_id == admin_user.id).count() == 0
+
+
+def test_a_reset_during_a_code_check_refuses_the_session(client, db, ready, admin_user, mail):
+    resp = _password(client, "admin", ADMIN_PASSWORD)
+    assert resp.json()["status"] == "code_sent"
+    code = mail.last_code()
+    with pytest.MonkeyPatch.context() as mp:
+        done = _reset_meanwhile(mp, admin_user.id)
+        resp = client.post(CODE_URL, json={"code": code})
+    assert done
+    assert resp.status_code == 401
+    assert response_cookie(resp) is None
+    assert db.query(UserSession).filter(UserSession.user_id == admin_user.id).count() == 0
+
+
+def test_a_reset_after_a_sign_in_ends_that_session(client, db, ready, admin_headers, pilot_user, mail):
+    """The other order: the sign-in commits first, so the reset sees its
+    session and ends it."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    resp = _password(client, "pilot", PILOT_PASSWORD)
+    raw = response_cookie(resp)
+    assert raw
+    client.cookies.clear()
+    reset = client.post(f"/api/auth/users/{pilot_user.id}/reset-password", headers=admin_headers,
+                        json={"new_password": NEW_PASSWORD})
+    assert reset.status_code == 200, reset.text
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 401
+
+
 # 5. Email address changes ------------------------------------------------------------
 
 def test_a_new_address_waits_for_its_link(client, db, ready, pilot_user, mail):

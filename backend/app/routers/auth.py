@@ -585,14 +585,38 @@ def _refuse_locked(db: Session, user: User, client_ip: str) -> None:
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_LOCKED)
 
 
+def _refuse_if_password_changed(db: Session, user_id: int, verified_hash: str) -> None:
+    """401 when the account's password hash is no longer ``verified_hash``.
+
+    Writes the pending session first, so on SQLite this transaction holds the
+    database's write lock and reads the latest commit; on PostgreSQL the row
+    lock makes a reset in flight finish first. Either way a reset either lands
+    before this read and is seen, or waits for this commit and then ends the
+    new session with the rest."""
+    db.flush()
+    current = db.query(User.password_hash).filter(User.id == user_id).with_for_update().scalar()
+    if current != verified_hash:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+
+
 def complete_sign_in(db: Session, request: Request, response: Response, user: User,
-                     trusted_until: datetime | None = None, details: str = "Successful login") -> LoginResponse:
+                     trusted_until: datetime | None = None, details: str = "Successful login",
+                     verified_hash: str | None = None) -> LoginResponse:
     """Start the session once every step is done, record the sign-in, and clear
-    the account's failed-password counts."""
+    the account's failed-password counts.
+
+    ``verified_hash`` is the password hash the sign-in was checked against. A
+    password change or reset that lands between that check and this commit
+    ends only the sessions that exist when it runs, so the hash is read again
+    here, under the write lock the new session takes, and the sign-in is
+    refused if it changed."""
     from app.services.audit import log_action
     client_ip = _client_ip(request)
     set_actor(db, user)
     start_session(db, response, request, user, trusted_until)
+    if verified_hash is not None:
+        _refuse_if_password_changed(db, user.id, verified_hash)
     user.last_sign_in_at = policy.now_utc()
     user.code_forced_at = None
     log_action(db, user.id, user.display_name, "login", "auth", ip_address=client_ip, details=details)
@@ -602,8 +626,11 @@ def complete_sign_in(db: Session, request: Request, response: Response, user: Us
     return LoginResponse(status="signed_in", user=_own_user_out(db, user))
 
 
-def send_sign_in_code(db: Session, request: Request, response: Response, user: User) -> LoginResponse:
-    """Email a new code to the account's address and tie it to this browser."""
+def send_sign_in_code(db: Session, request: Request, response: Response, user: User,
+                      verified_hash: str | None = None) -> LoginResponse:
+    """Email a new code to the account's address and tie it to this browser.
+    With ``verified_hash``, as complete_sign_in: no code for a password that
+    changed since it was checked."""
     from app.services.audit import log_action
     if not (user.email or "").strip():
         set_actor(db, user)
@@ -615,6 +642,8 @@ def send_sign_in_code(db: Session, request: Request, response: Response, user: U
     if not sent.ok:
         _refuse(sent.retry_after, "Too many sign-in codes were sent to this account.")
     challenge, code = email_codes.issue(db, user)
+    if verified_hash is not None:
+        _refuse_if_password_changed(db, user.id, verified_hash)
     db.commit()
     if not auth_mail.send_code(db, user.email, code):
         raise HTTPException(status_code=503, detail=CODE_NOT_SENT)
@@ -659,6 +688,8 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
                    details=f"Failed login attempt for '{req.username}'")
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+    # What the password was checked against, before anything below commits.
+    verified_hash = user.password_hash
     if not user.is_active:
         # Same answer as a wrong password: a distinct message would confirm the
         # password was right. The attempt is still recorded for the audit trail.
@@ -672,8 +703,9 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     trust = trusted_devices.find(db, request.cookies.get(settings.trust_cookie_name), user.id)
     # Many failed passwords marked the account: the code, whatever the role or device.
     if user.code_forced_at is not None or (trust is None and policy.role_needs_code(db, user.role)):
-        return send_sign_in_code(db, request, response, user)
-    return complete_sign_in(db, request, response, user, trust.expires_at if trust else None)
+        return send_sign_in_code(db, request, response, user, verified_hash)
+    return complete_sign_in(db, request, response, user, trust.expires_at if trust else None,
+                            verified_hash=verified_hash)
 
 
 @router.post("/login/code", response_model=LoginResponse, responses=responses(400, 401, 403, 429),
@@ -688,6 +720,8 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
     if row is None:
         raise HTTPException(status_code=400, detail=SIGN_IN_EXPIRED)
     user = db.get(User, row.user_id)
+    # The password the code follows, before the commits below reload the user.
+    verified_hash = user.password_hash
     attempt = policy.take_attempt("code_verify", str(user.id))
     if not attempt.ok:
         _refuse(attempt.retry_after, "Too many code attempts for this account.")
@@ -715,7 +749,8 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
         raw, trusted_until = trusted_devices.trust(db, user.id, days)
         _set_cookie(response, settings.trust_cookie_name, raw, days * 86400)
     _drop_cookie(response, settings.sign_in_cookie_name)
-    return complete_sign_in(db, request, response, user, trusted_until, "Successful login with an emailed code")
+    return complete_sign_in(db, request, response, user, trusted_until, "Successful login with an emailed code",
+                            verified_hash=verified_hash)
 
 
 @router.post("/login/resend", response_model=LoginResponse, responses=responses(400, 429, 503),
