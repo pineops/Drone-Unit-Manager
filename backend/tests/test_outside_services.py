@@ -160,3 +160,53 @@ def test_adsb_sends_nothing_when_off(client, db, admin_headers, calls):
     assert resp.json()["off"] is True
     assert resp.json()["aircraft"] == []
     assert calls == []
+
+
+def test_track_backfill_fills_a_takeoff_address_skipped_while_off(db, monkeypatch):
+    """A sync with address lookup off leaves the takeoff address empty; the
+    backfill fills it once lookup is on again."""
+    from app.services import flight_track
+
+    monkeypatch.setattr(flight_track, "GEOCODE_INTERVAL_S", 0)
+    monkeypatch.setattr(flight_track, "_geocode", lambda lat, lon: f"Near {lat}, {lon}")
+    flight = Flight(takeoff_lat=8.5, takeoff_lon=-12.5)
+    db.add(flight)
+    _turn_off(db, ADDRESS_LOOKUP)
+    flight_track.fill_missing()
+    db.expire_all()
+    assert db.get(Flight, flight.id).takeoff_address is None
+
+    db.merge(Setting(key=ADDRESS_LOOKUP, value="true"))
+    db.commit()
+    stats = flight_track.fill_missing()
+
+    db.expire_all()
+    assert db.get(Flight, flight.id).takeoff_address == "Near 8.5, -12.5"
+    assert stats["geocoded"] == 1
+
+
+def test_turning_lookup_off_stops_a_running_backfill(db, monkeypatch):
+    """The switch is read before every request, not once per pass."""
+    from app import database
+    from app.services import flight_track
+
+    looked_up = []
+
+    def geocode_then_turn_off(lat, lon):
+        looked_up.append((lat, lon))
+        with database.SessionLocal() as other:
+            other.merge(Setting(key=ADDRESS_LOOKUP, value="false"))
+            other.commit()
+        return "Somewhere"
+
+    monkeypatch.setattr(flight_track, "GEOCODE_INTERVAL_S", 0)
+    monkeypatch.setattr(flight_track, "_geocode", geocode_then_turn_off)
+    db.add_all([Flight(landing_lat=8.5, landing_lon=-12.5), Flight(landing_lat=9.5, landing_lon=-13.5)])
+    db.commit()
+
+    stats = flight_track.fill_missing()
+
+    assert len(looked_up) == 1
+    assert stats["lookups_off"] is True
+    db.expire_all()
+    assert not flight_track.backfill_done(db)

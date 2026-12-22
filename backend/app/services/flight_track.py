@@ -272,24 +272,38 @@ def _geocode(lat: float, lon: float) -> str | None:
             _last_geocode = time.monotonic()
 
 
-def _geocode_landings(flights: list[Flight], stats: dict) -> None:
-    """Look up landing addresses, counting found ones and failures in a row in
-    ``stats``. Call with nothing pending, so the requests hold no write lock."""
+def _lookups_on() -> bool:
+    """Whether address lookup is on now. Read in a session of its own, so an
+    admin turning it off stops a pass that is already running."""
+    with database.SessionLocal() as db:
+        return outside_services.enabled(db, outside_services.ADDRESS_LOOKUP)
+
+
+def _geocode_addresses(flights: list[Flight], stats: dict) -> None:
+    """Look up missing takeoff and landing addresses, counting found ones and
+    failures in a row in ``stats``. The address lookup switch is checked before
+    every request; once it is off, the rest of the pass sends nothing. Call
+    with nothing pending, so the requests hold no write lock."""
     for flight in flights:
-        if stats["failures_in_row"] >= GEOCODE_FAILURE_LIMIT:
-            return
-        if flight.landing_address or flight.landing_lat is None or flight.landing_lon is None:
-            continue
-        address = _geocode(flight.landing_lat, flight.landing_lon)
-        if address is None:
-            stats["failures_in_row"] += 1
-            continue
-        stats["failures_in_row"] = 0
-        # A lookup that went through but found nothing is stored as "", so the
-        # flight is not looked up again every day.
-        flight.landing_address = address
-        if address:
-            stats["geocoded"] += 1
+        for end in ("takeoff", "landing"):
+            if stats["failures_in_row"] >= GEOCODE_FAILURE_LIMIT:
+                return
+            lat, lon = getattr(flight, f"{end}_lat"), getattr(flight, f"{end}_lon")
+            if getattr(flight, f"{end}_address") is not None or lat is None or lon is None:
+                continue
+            if not _lookups_on():
+                stats["lookups_off"] = True
+                return
+            address = _geocode(lat, lon)
+            if address is None:
+                stats["failures_in_row"] += 1
+                continue
+            stats["failures_in_row"] = 0
+            # A lookup that went through but found nothing is stored as "", so the
+            # flight is not looked up again every day.
+            setattr(flight, f"{end}_address", address)
+            if address:
+                stats["geocoded"] += 1
 
 
 def _candidates(db: Session):
@@ -299,6 +313,10 @@ def _candidates(db: Session):
              or_(Flight.distance_m.is_(None), Flight.landing_lat.is_(None))),
         and_(Flight.landing_lat.isnot(None), Flight.landing_lon.isnot(None),
              Flight.landing_address.is_(None)),
+        # Takeoff addresses a sync or import left empty, for example while
+        # address lookup was off.
+        and_(Flight.takeoff_lat.isnot(None), Flight.takeoff_lon.isnot(None),
+             Flight.takeoff_address.is_(None)),
         and_(Flight.landing_time.is_(None), Flight.takeoff_time.isnot(None),
              Flight.duration_seconds.isnot(None)),
     ))
@@ -325,7 +343,7 @@ def _fill_all(db: Session, batch_size: int) -> dict:
             stats["filled"] += sum(fill_track_fields(f, tdb) for f in batch)
         db.commit()
         if not stats["lookups_off"]:
-            _geocode_landings(batch, stats)
+            _geocode_addresses(batch, stats)
         db.commit()
         stats["checked"] += len(batch)
         logger.info("Track fill: %d of %d flights checked, %d filled, %d addresses found",
