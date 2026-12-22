@@ -146,13 +146,31 @@ describe('DigestPreferencesCard', () => {
   it('shows the server answer and waits for the new address to be confirmed', async () => {
     const answer = 'Preferences saved. Open the link sent to the digest address to start using it.'
     mockMount()
-    server.use(http.put('/api/notifications/preferences', () => HttpResponse.json({ ok: true, message: answer })))
+    server.use(http.put('/api/notifications/preferences', () => HttpResponse.json({
+      ok: true, message: answer, email_override: 'desk@example.test', email_override_confirmed: false,
+    })))
     const { user } = renderWithProviders(<DigestPreferencesCard />, { role: 'supervisor' })
     await user.type(await screen.findByLabelText('Send to another address'), 'desk@example.test')
     await user.click(screen.getByRole('button', { name: 'Save Preferences' }))
 
     expect(await screen.findByText(answer)).toBeInTheDocument()
     expect(screen.getByText(/Waiting for confirmation/)).toBeInTheDocument()
+  })
+
+  it('shows the address as confirmed when the server says so after a save', async () => {
+    // The link was opened in another tab after this page loaded: the save
+    // answer, not the state the page loaded with, decides what it shows.
+    mockMount({ prefs: { ...PREFS, email_override: 'desk@example.test', email_override_confirmed: false } })
+    server.use(http.put('/api/notifications/preferences', () => HttpResponse.json({
+      ok: true, message: 'Notification preferences updated',
+      email_override: 'desk@example.test', email_override_confirmed: true,
+    })))
+    const { user } = renderWithProviders(<DigestPreferencesCard />, { role: 'supervisor' })
+    expect(await screen.findByText(/Waiting for confirmation/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save Preferences' }))
+
+    expect(await screen.findByText('Confirmed.')).toBeInTheDocument()
+    expect(screen.queryByText(/Waiting for confirmation/)).not.toBeInTheDocument()
   })
 
   it('previews the digest by section', async () => {

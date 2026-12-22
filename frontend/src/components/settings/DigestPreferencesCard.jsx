@@ -101,12 +101,8 @@ export default function DigestPreferencesCard() {
       // Saving a digest address that is not confirmed yet sends it a link; the
       // server's answer says so, or that the link could not be sent.
       const sentLink = Boolean(res?.message) && res.message !== SAVED_MESSAGE
-      if (canRedirect) {
-        setSavedOverride(s => ({
-          email: payload.email_override,
-          confirmed: !sentLink && s.confirmed && s.email === payload.email_override,
-        }))
-      }
+      // The address as the server now holds it, confirmed or not.
+      setSavedOverride({ email: res?.email_override || '', confirmed: Boolean(res?.email_override_confirmed) })
       if (!sentLink) toast.success('Digest preferences saved')
       else if (res.message.includes('could not')) toast.warning(res.message)
       else toast.success(res.message)

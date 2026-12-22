@@ -644,6 +644,7 @@ def test_a_digest_address_is_used_only_after_its_link(client, db, ready, supervi
                       json={"email_override": "desk@example.test"})
     assert resp.status_code == 200, resp.text
     assert mail.sent[-1]["to"] == "desk@example.test"
+    assert (resp.json()["email_override"], resp.json()["email_override_confirmed"]) == ("desk@example.test", False)
     db.expire_all()
     user = db.get(User, supervisor_user.id)
     pref = db.query(NotificationPreference).filter_by(user_id=user.id).one()
@@ -652,6 +653,9 @@ def test_a_digest_address_is_used_only_after_its_link(client, db, ready, supervi
     db.expire_all()
     pref = db.query(NotificationPreference).filter_by(user_id=user.id).one()
     assert digest_address(db, user, pref) == "desk@example.test"
+    # A later save answers with the address as stored, now confirmed.
+    resp = client.put("/api/notifications/preferences", headers=headers, json={"email_override": "desk@example.test"})
+    assert (resp.json()["email_override"], resp.json()["email_override_confirmed"]) == ("desk@example.test", True)
 
 
 def test_an_unconfirmed_account_address_gets_no_digest(db, pilot_user):

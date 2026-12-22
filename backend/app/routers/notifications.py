@@ -193,13 +193,17 @@ def update_preferences(
         log_action(db, user.id, user.display_name, "update", "notification_preference",
                    entity_id=pref.id, details=f"email_override={pref.email_override or '(cleared)'}")
     db.commit()
+    # The digest address as stored, so the page shows what the server holds
+    # rather than guessing from the message.
+    state = {"email_override": pref.email_override,
+             "email_override_confirmed": pref.email_override_confirmed_at is not None}
     if confirm_token is not None:
         if not auth_mail.send_confirm_link(db, pref.email_override, confirm_token, digest=True):
             return {"ok": True, "message": "Preferences saved, but the confirmation link for the digest address "
-                                           "could not be emailed. Save again to retry."}
+                                           "could not be emailed. Save again to retry.", **state}
         return {"ok": True, "message": "Preferences saved. Open the link sent to the digest address to start "
-                                       "using it."}
-    return {"ok": True, "message": "Notification preferences updated"}
+                                       "using it.", **state}
+    return {"ok": True, "message": "Notification preferences updated", **state}
 
 
 @router.get("/preview")
