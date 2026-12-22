@@ -50,6 +50,7 @@
         "title": "Restoring a backup on a new install",
         "summary": "If you are moving to a new install and have a backup file from the old one, restore it from the setup screen instead of starting empty.",
         "steps": [
+          "Before the new install first starts, the person who runs the server gives it the same secrets key (SECRETS_KEY) the old install used.",
           "On the setup screen, choose **Restore from a backup instead?**.",
           "Choose the backup file from the old install. It ends in .zip.age; a backup made before version 4 ends in .zip.",
           "Paste the **Backup secret key**, the secret key from the key pair the backup was made with (it starts with AGE-SECRET-KEY-1). Leave it empty for a .zip from before version 4.",
@@ -58,6 +59,7 @@
         ],
         "notes": [
           "The secret key is used for this restore only. It is never saved, and a wrong key changes nothing.",
+          "The backup secret key opens the file, but the email password and Skydio key inside it are locked with the old install's secrets key. With a different secrets key the restore still finishes, but those cannot be read: no sign-in code can be emailed and Skydio does not sync. The person who runs the server then makes a one-time sign-in link, and an admin enters the email password and Skydio key again in **Integrations**. **Server Warnings** in Settings lists what still cannot be read.",
           "Before anything is replaced, the app saves a snapshot of the install's own data, keeping the newest three. See **Restoring a backup** under Backup & Restore.",
           "If the restore would remove or change items under legal hold, the screen lists them. You must type RESTORE HELD ITEMS before it continues.",
           "If the backup was made before passwords were included, the setup screen shows **Reactivate Administrator** instead. Enter the username of an administrator from the restored data, a new password and the install token, then choose **Reactivate & Sign In**. After you sign in, reset the other users' passwords and re-enter any saved keys and email passwords."
@@ -229,6 +231,7 @@
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
           "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
+          "If the server cannot be reached when you choose **Log out**, a message says so and you stay signed in. Try again once the connection is back.",
           "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own password, this device stays signed in. When you confirm a new email address, the browser where you open the link stays signed in if you are signed in there; every other one is signed out."
         ]
       },
@@ -310,9 +313,9 @@
           "**Create**: Supervisors and Pilots can add flights, flight plans, incidents, logs, maintenance records and calendar events. Viewers cannot.",
           "**Edit**: Supervisors can edit all of these records, and also pilot profiles, documents and photos. Pilots can edit only their own. Viewers cannot.",
           "**Delete flights**: Supervisors only.",
-          "**Supervisors and admins only**: reviewing flights and bulk actions, approving or denying flight plans, resolving and deleting incidents, maintenance schedules, fleet management, deleting checkouts, adding, deleting or merging pilots, certifications, checklist templates, restoring documents and legal hold, folders, alerts, operating authority, and sending the email digest to another address.",
+          "**Supervisors and admins only**: reviewing flights and bulk actions, approving or denying flight plans, resolving and deleting incidents, maintenance schedules, fleet management, deleting checkouts, adding, deleting or merging pilots, certifications, checklist templates, restoring documents and placing a legal hold, folders, alerts, operating authority, and sending the email digest to another address.",
           "**Pilots and supervisors**: completing maintenance tasks, updating a vehicle's location, checking equipment in and out, completing checklists, seeing pilot email and phone, and generating reports.",
-          "**Admins only**: vehicle registrations management and the audit log.",
+          "**Admins only**: vehicle registrations management, the audit log, releasing a legal hold, and purging deleted flights, documents and photos.",
           "A flight added by hand always starts as **Needs Review**. If someone without review rights edits a reviewed flight, it goes back to the review queue. Only reviewed flights count toward flight requirements."
         ]
       },
@@ -562,7 +565,8 @@
         "notes": [
           "Everyone who can sign in can use the Weather page.",
           "The server fetches the weather from public services, so the page needs the internet.",
-          "If an address is not found, you see No match for that address. Try a nearby town or use numbers."
+          "If an address is not found, you see No match for that address. Try a nearby town or use numbers.",
+          "An admin can turn off address lookup, aviation weather or forecast weather under **Outside Services** in Settings. With address lookup off, the box is labeled **Coordinates** and takes numbers only. With a weather source off, a note under the answer says what is not shown."
         ]
       },
       {
@@ -630,7 +634,8 @@
         "notes": [
           "Nothing is searched until you click the map.",
           "The data comes from a community feed (adsb.lol) and needs the internet. It shows only aircraft that broadcast ADS-B, so some will be missing. It is not an airspace authorization.",
-          "Everyone who can sign in can use the page."
+          "Everyone who can sign in can use the page.",
+          "An admin can turn ADS-B off under **Outside Services** in Settings. The page then sends no location, shows no aircraft and says so."
         ]
       },
       {
@@ -881,17 +886,35 @@
           "To review everything on the page, choose **Approve Page** (it shows how many flights it covers) and confirm.",
           "To change several flights, use the selection bar above the list. With nothing ticked it reads **0 selected** and **Select flights to use these actions**, and its controls are greyed out. Tick the flights (the box in the heading selects the whole page) and the bar shows how many are selected.",
           "In that bar, pick **Reassign pilot…** or **Set purpose…**, or choose **Mark reviewed**. A message shows exactly what will change. Confirm to go ahead.",
-          "To remove flights, choose **Delete** in the bar, or the trash icon on one row, and confirm."
+          "To remove flights, choose **Delete** in the bar, or the trash icon on one row, and confirm. They move to **Deleted**, where they can be restored."
         ],
         "notes": [
           "Reviewing, **Approve Page** and the selection boxes are for supervisors and admins by default.",
           "**Reassign pilot…** and **Set purpose…** also need permission to edit every flight, which supervisors have. **Delete** needs permission to delete any flight. Pilots cannot delete flights by default.",
           "Pilots can edit only their own flights by default. That means flights flown by their own pilot record, or logged by them. They cannot change the pilot on a flight.",
           "If someone who cannot review changes a flight that is already **Reviewed**, it goes back to **Needs Review**.",
-          "Deleting a flight also removes its telemetry. It cannot be undone.",
+          "A deleted flight keeps its telemetry and its photo, media and incident links. See **Deleted flights** below.",
           "The number beside **Flights** in the sidebar shows how many flights wait for review.",
           "An admin can change who may review, edit and delete under **Settings**.",
           "The selection bar stays just under the page header while you scroll a long list, so it is always in reach."
+        ]
+      },
+      {
+        "id": "deleted-flights",
+        "title": "Deleted flights",
+        "summary": "Deleting a flight does not remove it at once. It moves to **Deleted**, out of every list, total, report and export, and can be brought back.",
+        "steps": [
+          "On the **Flights** page, choose **Deleted** at the top.",
+          "The window lists each deleted flight with its date, pilot, and when and by whom it was deleted.",
+          "To bring one back, choose **Restore**. It returns to every list, total and report with its telemetry and links.",
+          "To remove one for good, an admin chooses **Purge** and confirms in **Delete permanently**."
+        ],
+        "notes": [
+          "**Deleted** and **Restore** need permission to delete flights, which supervisors have by default. Someone who may delete only their own flights sees and restores only those.",
+          "A deleted flight does not count toward flight requirements, the dashboard, Analytics, reports, the calendar, equipment totals or the email digest.",
+          "A drone provider sync or a file import does not bring a deleted flight back as a new one.",
+          "Purging removes the flight, its telemetry, and its photo, media and incident links. It cannot be undone. Only an admin signed in to the app can purge, not an API token.",
+          "A flight linked to a photo on legal hold shows **Held evidence** and cannot be purged until the hold is released."
         ]
       },
       {
@@ -916,7 +939,7 @@
           "The **Photos** card at the bottom lists photos linked to the flight. **Attach photos** adds photos from the Media page. Supervisors and admins can attach and detach by default.",
           "Pilots can edit only their own flights by default, so **Edit** may be missing on others.",
           "**Distance** and the landing location come from the recorded track. Distance is the length of the track, with bad GPS fixes and impossible jumps left out. **Landing Coordinates** is the last good fix, and the **Landing** address is looked up from it.",
-          "Distance, landing coordinates and landing time are filled in when telemetry arrives. Address lookups run in the background once a day, so a new flight can get its landing address the next day. A value someone typed in is never replaced, and a flight without telemetry stays empty.",
+          "Distance, landing coordinates and landing time are filled in when telemetry arrives. Address lookups run in the background once a day, so a new flight can get a missing takeoff or landing address the next day. A value someone typed in is never replaced, and a flight without telemetry stays empty.",
           "When a flight has a **Takeoff Time** and a duration but no **Landing Time**, the landing time is filled in as takeoff plus duration.",
           "**Operating Cost** shows the cost typed on the flight. Without one it shows an estimate, the flight hours times the aircraft's **Hourly Operating Cost**, marked **(estimated)**. A typed cost always wins, even 0. The estimate is worked out each time it is shown, so a changed hourly rate also changes the estimates of past flights. To go back to the estimate, empty **Operating Cost ($)** and save."
         ],
@@ -2351,7 +2374,8 @@
         "notes": [
           "Resolving and deleting are for supervisors and admins by default. The check mark is hidden once a report is **closed**.",
           "Deleting asks you to confirm and cannot be undone.",
-          "An admin can change who may create, edit, resolve or delete reports under **Settings**."
+          "An admin can change who may create, edit, resolve or delete reports under **Settings**.",
+          "A report linked to a photo on legal hold cannot be deleted until the hold is released."
         ]
       }
     ]
@@ -2403,13 +2427,13 @@
         "steps": [
           "Find the photo card. The icons are under the photo.",
           "Choose the pencil icon (**Edit**) to open **Edit Photo**, change the details and save.",
-          "Choose the padlock icon to place a photo on legal hold, or to release the hold.",
+          "Choose the padlock icon (**Place on legal hold**) to place a photo on legal hold. To release it, an admin chooses the padlock (**Release legal hold**), types a reason and chooses **Release hold**.",
           "Choose the bin icon (**Delete**) and confirm to remove it."
         ],
         "notes": [
           "A deleted photo goes to **Recently deleted**. It is not gone for good. See **Deleting, Recently Deleted and Legal Hold** under Documents.",
           "A photo on legal hold cannot be edited or deleted until the hold is released.",
-          "The pencil and bin show for people who may edit that photo. The padlock and **Recently deleted** show for supervisors and admins by default."
+          "The pencil and bin show for people who may edit that photo. The padlock and **Recently deleted** show for supervisors and admins by default. Only admins can release a hold."
         ]
       },
       {
@@ -2424,7 +2448,8 @@
         ],
         "notes": [
           "Attaching and unlinking is for supervisors and admins by default. It uses the same permission as restoring deleted files and legal hold.",
-          "Everyone who can view files sees the linked photos, but cannot attach or unlink them by default."
+          "Everyone who can view files sees the linked photos, but cannot attach or unlink them by default.",
+          "A photo on legal hold cannot be detached from its flights and incidents until the hold is released."
         ]
       }
     ]
@@ -2498,13 +2523,15 @@
           "To delete a document, choose the bin icon (**Delete**) on its row and confirm in **Delete Document**.",
           "To bring one back, choose **Recently deleted** at the top of the page, find the item and choose **Restore**.",
           "To remove one for good, an admin chooses **Purge** in that window and confirms in **Delete permanently**.",
-          "To protect a file, choose the padlock icon (**Place on legal hold**). Choose it again to release the hold."
+          "To protect a file, choose the padlock icon (**Place on legal hold**).",
+          "To release a hold, an admin chooses the padlock (**Release legal hold**), types the reason under **Reason (required)** and chooses **Release hold**."
         ],
         "notes": [
-          "Restoring, and placing or releasing a legal hold, is for supervisors and admins by default. Only admins can purge.",
+          "Restoring and placing a legal hold are for supervisors and admins by default. Only admins can release a hold or purge.",
           "A file on legal hold shows a lock. It cannot be edited, deleted or purged until the hold is released. It can still be moved to another folder.",
           "Purging removes the file from the server and cannot be undone.",
-          "The window works the same for photos. Choose **Recently deleted** on **Photo Gallery**."
+          "The window works the same for photos. Choose **Recently deleted** on **Photo Gallery**.",
+          "The reason for a release is kept in the audit log. Releasing a hold and purging need an admin signed in to the app; an API token cannot do either."
         ]
       }
     ]
@@ -2586,7 +2613,7 @@
         "summary": "Settings holds the choices that apply to the whole unit. Everyone can open it to manage their own profile. Admins see much more.",
         "steps": [
           "Choose **Settings** in the sidebar.",
-          "The **General** tab holds **My Profile**, **Change Password** and **Email Digest** for everyone. For admins it also holds **Organization**, **Certification Status Labels**, **Weather Thresholds**, **Mission / Flight Purposes**, **Drone Locations**, **Default Location**, **Backup & Restore**, **Automated Backups** and **Sidebar Configuration**.",
+          "The **General** tab holds **My Profile**, **Change Password** and **Email Digest** for everyone. For admins it also holds **Server Warnings** (at the top, only while the server reports something to look at, such as a stale backup or a proxy it does not trust), **Organization**, **Certification Status Labels**, **Weather Thresholds**, **Mission / Flight Purposes**, **Drone Locations**, **Default Location**, **Backup & Restore**, **Automated Backups** and **Sidebar Configuration**.",
           "The **Users** tab is for admins. It holds **User Management** and **Role Permissions**.",
           "The **Integrations** tab is for admins. It holds the Skydio connection, email sending and flight log import.",
           "The **API Tokens** tab is for admins. It holds the keys for other programs.",
@@ -2619,14 +2646,33 @@
       {
         "id": "default-location",
         "title": "Default location",
-        "summary": "Set the place the maps open on. Weather, Airspace and the dashboard weather tile all start there. Admins only.",
+        "summary": "Set the place the maps open on. Weather and Airspace start there, and flight requirements use it to tell day from night. Admins only.",
         "steps": [
           "In **Settings**, on the **General** tab, find **Default Location**.",
           "Type an address or place name under **Enter an address or place...** and choose **Search**.",
           "Check the result, then choose **Save as Default Location**."
         ],
         "notes": [
-          "Until you set one, the app starts on the White House in Washington, D.C."
+          "Until you set one, the app starts on the White House in Washington, D.C.",
+          "The search uses address lookup. With it turned off under **Outside Services**, the search is greyed out and says so."
+        ]
+      },
+      {
+        "id": "outside-services",
+        "title": "Outside services",
+        "summary": "Some features send a location to a service outside this server. Each service has its own switch, so an admin can stop sending to it. All start on. Admins only.",
+        "steps": [
+          "In **Settings**, on the **General** tab, find **Outside Services**.",
+          "Untick a service to stop sending to it, or tick it to start again. Each line says what that service receives.",
+          "Choose **Save Outside Services**."
+        ],
+        "notes": [
+          "**Address lookup (Nominatim, OpenStreetMap)** receives addresses typed on the Weather page and under **Default Location**, points clicked on the Weather map (rounded to about 11 meters), and the takeoff and landing points of synced, imported and backfilled flights, to fill in their addresses. Off: those addresses stay empty, and the search boxes take coordinates only. Once it is on again, the daily address lookup fills in the flight addresses it skipped.",
+          "**Map backgrounds (OpenStreetMap tiles)** receive the area and zoom of each map, asked for by each person's browser, which also sends that person's internet address. Off: maps show markers and paths on a blank background, with a note saying why. A map someone already has open drops its background within a minute.",
+          "**Aviation weather (aviationweather.gov)** receives the Weather page location, to find the nearest METAR station, and asks for its METAR and TAF. Off: the briefing leaves out METAR, TAF, visibility and ceiling, and says so.",
+          "**Forecast weather (Open-Meteo)** receives the Weather page location, for current conditions and the hourly forecast. Off: the briefing leaves those out, and says so.",
+          "**ADS-B traffic (adsb.lol)** receives the Airspace search point and the radius. Off: the Airspace page shows no aircraft, and says so.",
+          "The server checks each switch before every request, so turning one off also stops the background address lookups for flights, even one already running."
         ]
       },
       {
@@ -2779,7 +2825,10 @@
           "Treat a token like a password. Anyone who has it can act as you, within its access and areas.",
           "The areas are Fleet, Flights, Pilots, Certifications & Requirements, Maintenance, Operations, Documents & Media, Reports & Dashboard and Audit Log. **Audit Log** is not part of **All areas**. Tick it yourself if the program needs it.",
           "The list shows each token's start, access, areas, when it was last used and its status. Choose **Revoke** to switch one off.",
-          "Settings, users, backups and syncing can never be reached with a token."
+          "Settings, users, backups and syncing can never be reached with a token.",
+          "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens. Once the account goes unused for the inactivity period, its tokens stop working too: the next token request locks the account, as a sign-in would. The tokens are not revoked: they work again once the account is unlocked.",
+          "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
+          "Importing flights from a CSV or Excel file needs the **Flights** area (or **All areas**). **Reports & Dashboard** covers exports only."
         ]
       }
     ]
@@ -2890,7 +2939,8 @@
         "notes": [
           "Without the secret key no backup can be restored, and nobody can recover it for you.",
           "The app holds only the public key. It can lock backups but cannot open them, so a copy of the server does not open them either.",
-          "Until a public key is saved, **Export Backup** stays off and daily backups do not run."
+          "Until a public key is saved, **Export Backup** stays off and daily backups do not run.",
+          "The public key ends in a check that catches a mistyped or missing character. If **Save Key** refuses it, copy it again exactly as age-keygen printed it."
         ]
       },
       {
@@ -2937,15 +2987,22 @@
       {
         "id": "restoring-from-backup",
         "title": "Restoring a backup",
-        "summary": "Restoring over an install that is already in use is done by the person who runs your server, not from a button in the app. You can point them to this topic. To restore onto a brand new install, see **Restoring a backup on a new install** under Getting Started.",
+        "summary": "There is no restore button in Settings. A backup made in the app is restored on the setup screen of a new, empty install, so restoring over an install in use is done by the person who runs your server. You can point them to this topic.",
+        "steps": [
+          "They keep the current data first: they set the data folder aside (or, on a server that uses the backup scripts, take a server backup) and start the app on an empty data folder.",
+          "They keep the server's secrets key the same as when the backup was made.",
+          "On the setup screen they choose **Restore from a backup instead?** and follow **Restoring a backup on a new install** under Getting Started, with the backup file, its secret key and the install token.",
+          "When it finishes, everyone signs in again."
+        ],
         "notes": [
-          "They will be asked to type the exact text REPLACE ALL DATA before the restore goes ahead. Until they do, nothing changes.",
-          "They send the backup secret key with the file. It is used for that restore only and never saved. A wrong key changes nothing.",
-          "Before anything is replaced, the app saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
-          "If the backup would remove or change a photo or document on legal hold, the app lists those items first. They must then type the exact text RESTORE HELD ITEMS as well.",
+          "A server backup made with the backup script is restored on the server with the restore script instead. The upgrading guide that comes with the app (docs/upgrading.md, Restoring a backup) gives the server steps for both.",
+          "The secret key is used for that restore only and never saved. A wrong key changes nothing.",
+          "Before anything is replaced, the restore saves a snapshot of the install's data and files in the data folder (backups/restore-snapshots), keeping the newest three. If it cannot save one, nothing is restored.",
           "A restore brings back everything: data, files, settings, users with their passwords, API tokens, and the email password and Skydio key.",
-          "Restoring over a running install replaces all of its data and signs everyone out. After that, everyone signs in again with their usual password.",
-          "Each held item that is removed or changed is written to the audit log.",
+          "After any restore everyone is signed out. Signed-in devices, trusted devices, password reset links, sign-in links, email change links and waiting sign-in codes are all cleared, so everyone signs in again, the person who restored included.",
+          "If the server's secrets key is not the one in use when the backup was made, the email password and Skydio key cannot be read, so no sign-in code can be emailed. The person who runs the server makes a one-time sign-in link, and an admin then enters the email password and Skydio key again. **Server Warnings** in Settings lists what still cannot be read.",
+          "Anything entered since the backup is only in the set-aside data or the snapshot, including audit log entries. The Setup page has nothing to compare legal holds with, so keep the set-aside data as long as holds on items in it apply.",
+          "A server restore with scripts/restore.sh stops, changing nothing, if the backup would remove or change items under legal hold, unless the person who runs the server allows it; each such item is then recorded in the audit log.",
           "Entries from the backup are added to the audit log and marked **Imported**.",
           "Backups made before passwords were included leave passwords out. See **Restoring a backup on a new install** for the **Reactivate Administrator** step.",
           "Restoring is for admins and the people who run the server. Keep the backup secret key safe, because it opens every backup."

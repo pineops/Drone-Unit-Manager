@@ -62,8 +62,8 @@ export default async function globalSetup() {
   //    the longest limit, then reload so the page reads it and the saved state
   //    carries it.
   const reqCtx = await playwrightRequest.newContext()
-  const adminToken = (await page.context().cookies()).find(c => c.name === 'dum_session')?.value
-  if (!adminToken) throw new Error('setup left no dum_session cookie')
+  const adminToken = (await page.context().cookies()).find(c => c.name === 'dum_session_5173')?.value
+  if (!adminToken) throw new Error('setup left no dum_session_5173 cookie')
   const settings = await api(reqCtx, adminToken).put('/settings/bulk', [
     { key: 'idle_lock_minutes', value: '720' },
     { key: 'smtp_host', value: SMTP_SINK.host },

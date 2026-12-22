@@ -87,12 +87,10 @@ describe('MediaPage', () => {
     expect(chip.className).toContain('bg-muted')
   })
 
-  it('hides Delete on a photo under legal hold and lets a supervisor release it', async () => {
-    let body = null
+  it('hides Delete on a photo under legal hold and leaves its release to an admin', async () => {
     mockMount({ photos: () => HttpResponse.json([{ ...PHOTOS[0], legal_hold: true }, PHOTOS[1]]) })
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json(withPermissions({ id: 1, username: 's', display_name: 's', role: 'supervisor' }))),
-      http.put('/api/photos/1/hold', async ({ request }) => { body = await request.json(); return HttpResponse.json({ ok: true }) }),
     )
     const { user } = renderWithProviders(<MediaPage />, { role: 'supervisor' })
 
@@ -104,8 +102,30 @@ describe('MediaPage', () => {
     expect(within(free).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Recently deleted/ })).toBeInTheDocument()
 
+    expect(within(held).queryByRole('button', { name: 'Release legal hold' })).not.toBeInTheDocument()
+    expect(within(free).getByRole('button', { name: 'Place on legal hold' })).toBeInTheDocument()
+  })
+
+  it('asks an admin for a reason before releasing a hold', async () => {
+    let body = null
+    mockMount({ photos: () => HttpResponse.json([{ ...PHOTOS[0], legal_hold: true }, PHOTOS[1]]) })
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(withPermissions({ id: 1, username: 'a', display_name: 'a', role: 'admin' }))),
+      http.put('/api/photos/1/hold', async ({ request }) => { body = await request.json(); return HttpResponse.json({ ok: true }) }),
+    )
+    const { user } = renderWithProviders(<MediaPage />, { role: 'admin' })
+
+    const held = (await screen.findByText('Tower inspection')).closest('.group')
     await user.click(within(held).getByRole('button', { name: 'Release legal hold' }))
-    await vi.waitFor(() => expect(body).toEqual({ legal_hold: false }))
+    const dialog = await screen.findByRole('dialog')
+    // An empty reason is refused here, before anything is sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Release hold' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Enter a reason')
+    expect(body).toBeNull()
+
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Case closed')
+    await user.click(within(dialog).getByRole('button', { name: 'Release hold' }))
+    await vi.waitFor(() => expect(body).toEqual({ legal_hold: false, reason: 'Case closed' }))
   })
 
   it('shows neither hold controls nor the deleted list to a pilot', async () => {

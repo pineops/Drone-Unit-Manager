@@ -361,6 +361,15 @@ Setup: create one login each for Supervisor, Pilot and Viewer (for example `<sup
 | 40. Interface Changes in 3.7.0 | | |
 | 41. Staging Fixes in 3.7.1 | | |
 | 42. Health Check in 3.7.2 | | |
+| 43. Security Redesign Phase 1: Housekeeping and Privacy | | |
+| 44. Security Redesign Phase 2: Input and Resource Limits | | |
+| 45. Security Redesign Phase 3: Sessions, Cross-Site Protection and File Serving | | |
+| 46. Security Redesign Phase 4: Sign-in Codes, Limits, Password Reset and the Dormant Lock | | |
+| 47. Security Redesign Phase 5: Secrets, Mail TLS, Encrypted Backups and the Append-only Audit Log | | |
+| 48. Security Redesign Phase 6: API Tokens, Legal Hold Release, Outside Services and Flight Soft Delete | | |
+| 49. Security Redesign Phase 7: Caddy, Deployment and Update Scripts | | |
+| 50. Security Redesign Audit Fixes | | |
+| 51. Release 4.0.0: Upgrade and Rollback | | |
 
 ---
 
@@ -820,3 +829,236 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] On the host, `sqlite3 <data folder>/drone_unit_manager.db "update audit_logs set details='x' where id=(select min(id) from audit_logs)"` fails with "audit_logs is append-only"; the same for `delete from audit_logs where id=...`
 - [ ] A restore still succeeds, and afterwards the same update and delete still fail
 - [ ] Ordinary work (edit a pilot, run a Skydio sync) still adds audit entries as before
+
+## 48. Security Redesign Phase 6: API Tokens, Legal Hold Release, Outside Services and Flight Soft Delete (4.0.0)
+
+Setup: staging upgraded from the phase 5 build with a copy of production data, an admin login, a supervisor login, a pilot login, and an API token (All areas, read and write) made by the admin. Use made-up flights for anything that deletes.
+
+### 48.1 API tokens
+- [ ] `curl -H "Authorization: Bearer <token>" https://<staging>/api/flights` works
+- [ ] Make a second admin with a token of their own. In Settings, Users, disable that admin; their token returns 401 at once, Settings, API Tokens shows it revoked, and the Audit Log has a revoke entry for it. Enable the account again; the token still returns 401
+- [ ] Make another token for that admin, change them to supervisor; the token is revoked the same way, and changing them back to admin does not restore it
+- [ ] Renaming that admin leaves their tokens working
+- [ ] With the token, `DELETE /api/documents/<id>/purge`, `DELETE /api/photos/<id>/purge` and `DELETE /api/flights/<id>/purge` each return 403 "This action needs a signed-in session"
+- [ ] With the token, `PUT /api/photos/<id>/hold` with `{"legal_hold": false, "reason": "test"}` on a held photo returns 403, and the photo stays held
+- [ ] Make a token with only Reports & Dashboard; `POST /api/export/flights/import` returns 403, and `GET /api/export/flights/csv` still works. A token with Flights reaches the import
+
+### 48.2 Legal hold release
+- [ ] As the supervisor, place a photo and a document on legal hold; the padlock shows. The supervisor sees no Release legal hold control on them
+- [ ] As the admin, choose Release legal hold on the photo; a window asks for a reason. Release hold with the reason empty shows "Enter a reason for releasing the hold." under the field, read out by a screen reader, and nothing changes
+- [ ] Type a reason and release; the padlock goes, and the Audit Log shows the release with "Reason: <your text>"
+- [ ] Repeat for the document on Documents
+- [ ] Link a held photo to a flight and an incident; on the flight page and the incident, detaching it is refused with a message about the hold, and the API (`DELETE /api/photos/<id>/flight/<flight id>`, `.../incident/<incident id>`) returns 409
+- [ ] With a screen reader on, a failed save announces its error toast at once, and a success toast is read when the reader is idle
+- [ ] In the Light theme, the release window error, the Outside Services saved message and the Held evidence badge are dark enough to read easily (4.5:1)
+- [ ] Keyboard only: Tab reaches the reason field, Cancel and Release hold with a visible focus ring; Escape closes the window and focus returns to the padlock
+
+### 48.3 Outside services
+- [ ] Settings, General, Outside Services lists five switches, all ticked after the upgrade, each saying what it receives
+- [ ] Untick Address lookup and save. Weather: the box is labeled Coordinates and says lookup is off; typing an address and Check Weather says so and sends nothing; clicking the map fills no address. Settings, Default Location: Search is greyed out and says why
+- [ ] With Address lookup off, run a Skydio sync; new flights get no takeoff or landing addresses and the log shows no Nominatim calls. Turn it on again; the next daily track fill fills both, one lookup a second
+- [ ] Start a track fill with many flights missing addresses, then turn Address lookup off; the lookups stop within a second or two, and no further addresses fill in until it is on again
+- [ ] Untick Map backgrounds and save. Flights, a flight page, Weather, Airspace and a dock page show markers on a blank map with "Map backgrounds are turned off in Settings." The browser network tab shows no tile.openstreetmap.org requests
+- [ ] With Map backgrounds off, the note sits at the bottom left; the zoom buttons at the top left still work, and dragging the map over the note still pans it
+- [ ] Untick Aviation weather; the Weather briefing shows a note that METAR, TAF, visibility and ceiling are not shown, and the advisory reason names it. Do the same for Forecast weather
+- [ ] Untick ADS-B; Airspace says no location is sent, Refresh is greyed out, and clicking the map fetches nothing
+- [ ] Tick all five again and save; every page works as before
+- [ ] As a pilot, Settings shows no Outside Services card, and the pages above follow the admin's switches
+
+### 48.4 Flight soft delete
+- [ ] The log shows migration 0023 ran
+- [ ] As the supervisor, delete one made-up flight from its row. The confirm says it moves to Deleted. It leaves the Flights list, the Needs Review count, the dashboard, Analytics, Reports, the calendar, the pilot page, the equipment pages, search and the CSV export
+- [ ] Choose Deleted on Flights; the flight is listed with date, pilot and who deleted it. Restore brings it back everywhere, with its telemetry, photos and incident links
+- [ ] Signed in as the supervisor, send `POST /api/flights/bulk-delete` with 101 flight ids from the browser console or with an admin token; it returns 422 and no flight is deleted. With 100 ids it succeeds (use made-up flights). The Flights page cannot select more than one page of 100, so the cap is checked through the API
+- [ ] Bulk delete 3 made-up flights; the Audit Log shows one bulk_delete entry naming the ids
+- [ ] Open a deleted flight's address `/flights/<id>`; it says the flight was not found. GPX and KML downloads for it return 404
+- [ ] As the supervisor, Deleted shows no Purge. As the admin, Purge on a deleted flight removes it for good, and the Audit Log shows a purge entry
+- [ ] Link a photo to a made-up flight, hold the photo, delete the flight; Deleted shows Held evidence and no Purge, and `DELETE /api/flights/<id>/purge` returns 409. Release the hold and purge works
+- [ ] Link a held photo to an incident; deleting the incident is refused with a message about the hold
+- [ ] Run a Skydio sync after deleting a synced flight; the flight does not come back as a new flight
+- [ ] Grant pilots Delete flights at Own; a pilot's Deleted list shows only their own flights and they can restore them
+- [ ] Keyboard only on Flights: Tab reaches Deleted, the window's Restore and Purge buttons, and Close, with a visible focus ring; at 320px wide the window fits without sideways scrolling
+
+## 49. Security Redesign Phase 7: Caddy, Deployment and Update Scripts (4.0.0)
+
+Setup: a test VM (Ubuntu or Debian) with Docker Engine, the Compose plugin and `age`, a test subdomain pointing at it (for 49.2), the branch's files in `/opt/drone-unit-manager`, `.env` from `.env.example` with a fresh `SECRETS_KEY`, and the branch image tagged as `ghcr.io/pineops/drone-unit-manager:latest` on the VM. An age key pair made on another computer, its public key pasted in Settings after setup. Made-up data only.
+
+### 49.1 Layout and hardening
+- [ ] `docker compose config` succeeds; `docker compose up -d` starts the app first and Caddy only once the app is healthy
+- [ ] `docker compose ps` shows published ports only on `caddy` (80, 443, 443/udp); `curl http://<vm address>:3014/` and `:8000` are refused
+- [ ] `docker inspect drone-unit-manager --format '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Memory}}'` shows ALL dropped, only CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID added, no-new-privileges, and 2147483648; the same for `caddy` shows only NET_BIND_SERVICE added
+- [ ] `docker compose exec drone-unit-manager grep NoNewPrivs /proc/1/status` prints 1, and `stat -c %u /proc/1` is not 0
+- [ ] `docker inspect` of both containers shows the json-file log driver with max-size 10m and max-file 5
+- [ ] `docker compose exec drone-unit-manager env | grep TRUSTED_PROXIES` shows `172.30.28.2/32`, and the app log has no TRUSTED_PROXIES warning
+- [ ] `docker network inspect <folder>_edge` shows Caddy at `172.30.28.2` and the app at an address from `172.30.28.4/30`; `docker inspect drone-unit-manager --format '{{json .NetworkSettings.Networks}}'` lists the edge network only
+- [ ] Set `TRUSTED_PROXIES=172.17.0.1` in `.env`, `docker compose up -d`: the app log warns that it holds Docker's default bridge gateway. Set it to `10.0.0.0/8`: it warns about a wide private range. Set it to `172.30.28.0/29`: it warns that the range holds its gateway `172.30.28.1`. Remove it again: no warning
+- [ ] In-app restore near the size limit, under the 2 GB memory limit: make an app backup (Settings, Backup & Restore) of close to 500 MiB (add large made-up attachments), then restore it in the app. It finishes, and `docker inspect drone-unit-manager --format '{{.State.OOMKilled}}'` is false. If the app is killed for memory instead (`OOMKilled` true, or the log ends abruptly and the container restarts), raise `mem_limit` for `drone-unit-manager` in `docker-compose.override.yml` (for example `mem_limit: 4g`), `docker compose up -d`, retry, and note the size that worked for the release notes
+- [ ] `docker compose exec caddy wget -qO- http://localhost:2019/config/` fails (the admin API is off)
+- [ ] `nginx.conf` is gone from the repository and nothing mentions it but history
+
+### 49.2 HTTPS with the test subdomain
+- [ ] `SITE_DOMAIN=<test subdomain>`, `PUBLIC_ORIGIN=https://<test subdomain>`, `docker compose up -d`; Caddy gets a certificate (`docker compose logs caddy`)
+- [ ] `curl -I http://<vm address>/` answers 301 to `https://<test subdomain>/`; so does `curl -I http://<test subdomain>/some/path` (path kept)
+- [ ] `curl -I https://<test subdomain>/` carries exactly one `Strict-Transport-Security` header, and the app's other security headers
+- [ ] `docker compose stop drone-unit-manager`; `curl -I https://<test subdomain>/` answers 502 with `Strict-Transport-Security`; start it again
+- [ ] Sign in with an emailed code; the session cookie is `__Host-dum_session` and Secure
+- [ ] Uploading a file over 501 MiB to `/api/backup/import` is refused by Caddy (413) before the app sees it; a normal flight log import still works
+- [ ] `caddy-data` holds `access.log` with JSON lines; no line has a `Referer` or `Location` header, and a request to `/reset-password/abc?token=xyz` is logged with `REDACTED` in place of `abc` and `xyz`
+
+### 49.3 HTTPS from a tunnel or load balancer
+- [ ] `SITE_DOMAIN` empty, `PUBLIC_ORIGIN=https://<tunnel address>`, the tunnel pointed at the VM's port 80, `CADDY_TRUSTED_PROXIES=<the connector's address>`; the site works through the tunnel
+- [ ] Sign in once with a wrong password from a phone off Wi-Fi; the Audit Log shows the phone's public address, not the connector's
+- [ ] Remove `CADDY_TRUSTED_PROXIES` and restart Caddy; a wrong password now records the connector's address (the forwarded one is not believed)
+
+### 49.4 Closed local network
+- [ ] `SITE_DOMAIN` empty, `PUBLIC_ORIGIN=http://<vm address>`; the site answers on plain HTTP port 80 only, nothing listens on 443
+- [ ] The app log warns at start that the cookie is not Secure; the cookie is `dum_session_80` without Secure; signing in works
+
+### 49.5 Forged forwarding headers
+- [ ] From another machine: `curl -H 'X-Forwarded-For: 203.0.113.9' -H 'CF-Connecting-IP: 203.0.113.9' -H 'X-Real-IP: 203.0.113.9'` a wrong sign-in to `/api/auth/login`; the Audit Log records the machine's own address, not 203.0.113.9
+- [ ] From another container on Docker's default bridge (`docker run --rm curlimages/curl ...` with the same headers, aimed at the VM's address and Caddy's port): the Audit Log records that container's path (its own address or the bridge gateway as Caddy saw it), never 203.0.113.9
+- [ ] From a container attached to the `edge` network but sending straight to `drone-unit-manager:8000` with `X-Forwarded-For: 203.0.113.9`: the Audit Log records that container's own edge address, never 203.0.113.9, because the app believes the header only from Caddy's fixed address (`TRUSTED_PROXIES`, `CADDY_IP` as a /32). `docker network inspect <folder>_edge` lists only Caddy and the app
+- [ ] A wrong sign-in through Caddy from a known machine records that machine's address, so Caddy's own header is still believed
+
+### 49.6 Backup, update and revert
+- [ ] Without a backup public key in Settings, `sudo scripts/backup.sh` refuses and writes nothing
+- [ ] With the key set, `sudo scripts/backup.sh` writes `/var/backups/drone-unit-manager/<date>.tar.age`, owner-only; `age -d -i <secret key file>` and `tar -t` show `drone_unit_manager.db`, `telemetry.db` and `uploads/`
+- [ ] `scripts/update.sh --dry-run` without sudo refuses ("run this as root"); `sudo scripts/update.sh --dry-run` prints the current image, the target, Caddy's image and the backup step, and changes nothing
+- [ ] Tag an older build as `:latest` on the VM, start it, add a made-up pilot, then `sudo scripts/update.sh --image <branch image>`: it backs up first (`pre-update-*.tar.age`), writes `var/last-update` (mode 700 folder) naming the previous image, Caddy's previous image and the backup, pulls the app and Caddy, pins the app by digest and restarts; `docker inspect drone-unit-manager --format '{{.Image}}'` matches the new digest's image
+- [ ] Run `sudo scripts/update.sh --image <branch image>` again: it says the app already runs that image, changes nothing, and `var/last-update` is the same as before (it still names the older image and the first backup)
+- [ ] Make a backup fail (for example `--backup-key` pointing at an empty file): the update stops with "nothing was changed" and the app keeps running the old image
+- [ ] After the update, add another made-up pilot, then `sudo scripts/revert.sh`; paste the secret key when asked (it is not shown). The old image runs again, Caddy runs its image from before the update, the second pilot is gone, the first is there, and `backups/restore-snapshots/` in the data volume holds a snapshot with the second pilot
+- [ ] A wrong secret key for `scripts/restore.sh` or `revert.sh` stops before the app stops, and nothing changes
+- [ ] `sudo scripts/restore.sh <backup>` on a second VM with the same `.env` brings the data back, and saved email settings still work (same `SECRETS_KEY`)
+- [ ] On a cloud VM, `sudo scripts/block-imds.sh` adds one DOCKER-USER rule; `docker compose exec caddy wget -qT3 -O /dev/null http://169.254.169.254/` times out, and so does `docker compose exec drone-unit-manager curl -m3 -sS http://169.254.169.254/` from the app; running the script again says the rule is in place
+
+### 49.7 API token of a dormant-locked admin
+- [ ] Make a second admin with a token. Set Settings, Sign-in Security, dormant days so that admin counts as unused, and do not try to sign in as them. Their token's next request returns 401, the account now shows as locked for inactivity (the Audit Log has a System lock entry), and Settings, API Tokens still lists the token as active (not revoked)
+- [ ] An admin resets that admin's password (which unlocks the account); the same token works again
+
+## 50. Security Redesign Audit Fixes: Restore Drill, Held Links, Sign-out on Restore, Script Holds and the Proxy Warning (4.0.0)
+
+Run on staging with made-up data only. Take a staging backup first; every check here replaces data.
+
+### 50.1 Hold prompt with linked photos
+The restore API on a running install takes a signed-in admin's browser session only. On the staging page, signed in
+as an admin, open the browser console and run this; it asks for the backup file and its secret key:
+
+    const pick = Object.assign(document.createElement('input'), { type: 'file' })
+    pick.onchange = async () => {
+      const form = new FormData()
+      form.append('file', pick.files[0])
+      form.append('backup_secret_key', prompt('Backup secret key'))
+      form.append('confirm_restore', 'REPLACE ALL DATA')
+      if (confirm('Add RESTORE HELD ITEMS?')) form.append('confirm_holds', 'RESTORE HELD ITEMS')
+      const resp = await fetch('/api/backup/import', { method: 'POST', body: form })
+      console.log(resp.status, await resp.json())
+    }
+    pick.click()
+
+- [ ] Export a backup (no telemetry). Then add a made-up flight, upload a made-up photo, link it to that flight and place the photo on legal hold. Run the snippet without RESTORE HELD ITEMS: 409, `held_items` lists the photo, and the flight, the photo and the link are all still there
+- [ ] Run it again with RESTORE HELD ITEMS: 200. The Audit Log has a `restore_held_item` entry for the photo and one import summary
+- [ ] With a held photo linked to a flight and an incident that are both in the backup, unchanged since: no hold prompt (200 with only REPLACE ALL DATA)
+- [ ] Export a backup with telemetry while a held photo is linked to a flight with a track. Re-import or refresh that flight's telemetry so its points change, then restore: 409 lists the photo
+- [ ] The same request sent with an API token (`Authorization: Bearer dum_...`, from curl) gets 401 and changes nothing
+
+### 50.2 Everyone signs in again after a restore
+Before each restore below: sign in on a second browser and tick "Trust this device"; ask for a password reset link for
+a made-up pilot (do not open it); start an email change for that pilot (do not open the link).
+- [ ] In-app restore (50.1 snippet): afterwards the restoring admin's own tab goes to the sign-in screen on its next request, and so does the second browser
+- [ ] The second browser asks for a sign-in code again (the trusted device is gone); the reset link and the email-change link both say the link has expired or was already used
+- [ ] `sudo scripts/restore.sh <backup>` on the Compose staging VM: its output includes "Ended every sign-in in the restored data", and the same three checks hold after it
+- [ ] `sudo scripts/revert.sh` after an update: the same three checks hold
+- [ ] Setup page restore on a fresh install (empty data folder, install token, `.zip.age` and its secret key): the restore finishes on the sign-in screen and signing in works with a code
+
+### 50.3 Restore paths in the docs and the app
+- [ ] Settings, General, Backup & Restore says a backup made there is restored on the Setup page of a fresh install, and a `scripts/backup.sh` backup with `scripts/restore.sh`; no text anywhere mentions an admin token for restore
+- [ ] Follow `docs/upgrading.md`, "Restoring a backup", for an app-made `.zip.age` on the Compose staging VM, step by step: the data comes back and the old data is still in the backup taken in step 1
+- [ ] User manual, Backup & Restore, **Restoring a backup** describes the same path
+- [ ] Restore onto staging with a different `SECRETS_KEY` from the one the backup was made with: no code can be emailed; `python -m app.cli admin-signin <username>` gets an admin in; Settings, General, **Server Warnings** names the SMTP password (and Skydio token if set); entering the SMTP password again and **Send Test Email** works, and the warning goes
+
+### 50.4 Forwarding headers from an untrusted peer
+- [ ] With `TRUSTED_PROXIES` naming only the proxy in front of the app, after a few sign-ins Settings, General shows no **Server Warnings** card (or none about forwarding headers)
+- [ ] Set `TRUSTED_PROXIES` to an unrelated documentation address (for example `192.0.2.250/32`) and restart. Sign in once through the proxy: Settings, General, **Server Warnings** says forwarding headers came from the proxy's address, that it should be added to `TRUSTED_PROXIES` only if it is your own proxy, that without a proxy nothing needs changing, and points to `docs/self-hosting.md`
+- [ ] The card has a heading, reads at 320 px wide without sideways scrolling, and is read out by a screen reader as a region named Server Warnings
+- [ ] Put `TRUSTED_PROXIES` back and restart: the warning is gone
+
+### 50.5 One confirmed address per account
+- [ ] Two made-up users ask to change to the same new address. Open the first link: confirmed. Open the second: "Another account already uses this email address", and the second user keeps their old address and stays signed in
+- [ ] Give a made-up user an unconfirmed address that another account has confirmed, then sign in as that user with an emailed code: sign-in works, and Settings shows the address still unconfirmed
+
+### 50.6 Script restore and legal holds
+On the Compose staging VM, with made-up data only.
+- [ ] Take `sudo scripts/backup.sh`. Then add a made-up flight, upload a made-up photo, link it to the flight and place the photo on legal hold
+- [ ] `sudo scripts/restore.sh --yes <backup>`: it lists the held photo, says nothing was changed and names `--allow-held-changes`; the app is running again, and the flight, photo and link are all still there; no new snapshot was left behind for this attempt
+- [ ] `sudo scripts/revert.sh --yes` after an update made with that held photo in place: it stops the same way, and the image was not changed
+- [ ] `sudo scripts/restore.sh --yes --allow-held-changes <backup>`: the restore finishes; the Audit Log has a `restore_held_item` entry for the photo, by `scripts/restore.sh`
+- [ ] With a held photo whose flight, links and telemetry are all unchanged since the backup: `scripts/restore.sh` restores without asking for the flag
+- [ ] Data folder files (`drone_unit_manager.db*`, `telemetry.db*`) are owned by the data folder's owner after a refused restore
+- [ ] With the scripts from this release but an older image (`docker compose` pointing at a 3.7.x tag), `scripts/restore.sh` stops before the app stops and says "Nothing was changed: pull the matching image first"; the app keeps running
+
+---
+
+## 51. Release 4.0.0: Upgrade and Rollback
+
+Setup: a staging copy of production data on 3.7.2 (Unraid layout, published port), the 4.0.0 image, and a computer with `age` installed. Staging uses its own `SECRETS_KEY`, never production's.
+
+### 51.1 Upgrade in the documented order
+- [ ] Follow `docs/upgrading.md`, "4.0.0: what changes on upgrade", "Before you upgrade", steps 1 to 6 in order, then "4.0.0: moving behind Caddy" for Unraid. Each step can be done as written, with nothing missing or out of order
+- [ ] With auto-update on and the two variables not yet set, the container stops at 4.0.0 and starts once `PUBLIC_ORIGIN` and `SECRETS_KEY` are added, with the data unchanged
+- [ ] Settings, General shows the admin "Drone Unit Manager 4.0.0" at the bottom; the supervisor sees no version line
+
+### 51.2 Roll back to 3.7.2
+- [ ] Follow `ROLLBACK.md`, "Roll production back to 3.7.2 (from 4.0.0)", step by step, including the single-container layout. Each downgrade reports the revision named in its section
+- [ ] 3.7.2 starts on the same data, everyone signs in with their password, and Settings, General shows "Drone Unit Manager 3.7.2"
+- [ ] A `.zip.age` backup decrypted with the `age -d` command in the 0021 section restores in 3.7.2, the way 3.7.2 restores a plain `.zip`; the SMTP password and Skydio token are then entered again in **Integrations**
+- [ ] Switching back to 4.0.0 applies the migrations on start and the app works again
+
+## 52. Security Redesign Review Fixes (4.0.0)
+
+Setup: two plain-http instances on one test host, production on port 3014 and staging on 3015, each with its own `PUBLIC_ORIGIN`.
+
+### 52.1 Cookies per instance
+- [ ] Signed in to both, the browser's developer tools show `dum_session_3014` and `dum_session_3015`; signing in to staging leaves production signed in, and the other way round
+- [ ] `PUBLIC_ORIGIN=http://[0:0:0:0:0:0:0:1]:3014` starts, and signing in at `http://[::1]:3014` works
+
+### 52.2 Sign-out and photos
+- [ ] With the server stopped, **Log out** shows an error message and the page stays signed in; once the server is back, **Log out** signs out
+- [ ] The same from Settings, General, **Signed-in Devices**, **Sign out** on the row marked **This device**
+- [ ] In developer tools, a photo's full image, its thumbnail, a placeholder thumbnail, and a document opened or downloaded from Documents all carry `Cache-Control: no-store`
+- [ ] An admin who saves an email address in **My Profile** sees **Email Readiness** update without reloading the page
+
+### 52.3 Rollback
+- [ ] After `alembic downgrade 0018_rolling_requirements`, every `users.token_version` is one higher than before; a 3.7.2 login token saved from before the upgrade is refused, and API tokens still work
+- [ ] On 4.0.0, with the SMTP password saved under another `SECRETS_KEY`, Settings, General warns "SECRETS_KEY does not open these settings"; entering the password again in **Integrations** clears the warning, and the rollback then runs through 0021 without stopping
+- [ ] After the 0022 downgrade, saving a setting in 4.0.0 fails, as `ROLLBACK.md` says; `alembic upgrade head` brings the schema back and saving works again
+- [ ] A decrypted 4.0.0 `.zip` restored in 3.7.2: test email and Skydio sync fail until the SMTP password and Skydio token are entered again in **Integrations**, then work
+
+### 52.4 Secrets and the backup key
+- [ ] A 3.7.2 backup whose SMTP password starts with `v2.` restores in 4.0.0, and **Send Test Email** works without entering the password again
+- [ ] In **Integrations**, a new SMTP host saved with the same password typed again keeps the password (test email works); after **Save**, the password field is empty
+- [ ] **Backup public key** refuses an age public key with one character changed, saying to copy it exactly as age-keygen printed it; the key as printed saves
+
+### 52.5 Email addresses
+- [ ] Two accounts share one confirmed address: **Forgot password** sends one email per account, each naming its account
+- [ ] An admin sends a confirmation link to a user's unconfirmed address, then corrects the address in **Edit User**: the first link says it was already used, and the corrected address stays unconfirmed
+- [ ] Signed in on a trusted device, confirming a new address in the same browser keeps it signed in, but **Signed-in Devices** no longer shows it as trusted
+- [ ] With the digest address waiting for confirmation, open its link in another tab, then **Save Preferences** in the first tab: it shows **Confirmed.**
+- [ ] In **Users**, choose **Send a confirmation link** in **Edit User** and close the dialog at once: it stays closed when the link is sent
+
+### 52.6 Sign-in limits
+- [ ] Ten wrong passwords for an account whose username has an accented capital letter, typed in another case, make its next sign-in ask for the emailed code
+
+### 52.7 Ids, restores and updates
+- [ ] On a 3.7.2 copy, delete the newest flight, upgrade to 4.0.0 and add a flight: its id is higher than the deleted one's. The same after rolling back through 0023
+- [ ] `scripts/restore.sh` with a backup older than the dormant-lock days: every account signs in with its password, none is locked; an account locked before stays locked
+- [ ] `scripts/restore.sh` with a backup where a held photo's title is `7` and the live one is `007`: it lists the photo and stops unless `--allow-held-changes` is given
+- [ ] `sudo scripts/update.sh --image <a tag that does not exist>` fails at the pull; `var/last-update` is unchanged, and `scripts/revert.sh` still undoes the last real update
+
+### 52.8 Outside services and screens
+- [ ] Turn address lookup off while a sync with flights missing addresses runs: the app log shows no further Nominatim requests
+- [ ] With a map open in one browser, an admin turns map backgrounds off in another: within a minute the open map shows the note and loads no more tiles
+- [ ] **Release legal hold**: while the release is being sent, **Cancel** and Escape do nothing; after a failed release the dialog can be closed again
+- [ ] Weather with address lookup off: **Check Weather** on the default location works; picking a map point empties the address box, and the recent location is named by its coordinates
+- [ ] In **Integrations**, type a new SMTP password, choose **Save**, and type another before it finishes: the second one stays in the box
+- [ ] **Email Readiness** shows its error while users cannot be read, and clears it once a later check (after a profile save) succeeds

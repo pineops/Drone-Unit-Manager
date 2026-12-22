@@ -91,6 +91,23 @@ def test_the_code_confirms_the_address_it_reached(client, db, ready, admin_user,
     assert db.get(User, admin_user.id).email_confirmed_at is not None
 
 
+def test_the_code_does_not_confirm_an_address_another_account_has_confirmed(
+        client, db, ready, admin_user, pilot_user, mail):
+    """The sign-in still works; the address stays unconfirmed, so two accounts
+    never both hold it confirmed."""
+    pilot = db.get(User, pilot_user.id)
+    pilot.email = "shared@example.test"
+    pilot.email_confirmed_at = _now()
+    admin = db.get(User, admin_user.id)
+    admin.email = "Shared@Example.test"
+    db.commit()
+
+    assert sign_in(client, "admin", ADMIN_PASSWORD).status_code == 200
+
+    db.expire_all()
+    assert db.get(User, admin_user.id).email_confirmed_at is None
+
+
 def test_spaces_and_dashes_in_a_pasted_code_are_ignored(client, ready, mail):
     _password(client, "admin", ADMIN_PASSWORD)
     code = mail.last_code()
@@ -183,6 +200,33 @@ def test_pilots_sign_in_with_the_password_alone_when_their_switch_is_off(client,
     assert mail.sent == []
     # Admins still need it.
     assert _password(client, "admin", ADMIN_PASSWORD).json()["status"] == "code_sent"
+
+
+@pytest.mark.parametrize("code", ["123456", "not a code"])
+def test_a_code_a_resend_removed_during_its_check_is_used_up(db, ready, admin_user, code):
+    """The check commits its count, then reads the code again; a resend that
+    deleted it in between ends the check as used up, not as a server error."""
+    from app import database
+    user = db.get(User, admin_user.id)
+    challenge, _ = email_codes.issue(db, user)
+    db.commit()
+    row = email_codes.find(db, challenge)
+    commit = db.commit
+
+    def commit_then_resend():
+        commit()
+        other = database.SessionLocal()
+        try:
+            email_codes.end_codes(other, user.id)
+            other.commit()
+        finally:
+            other.close()
+
+    db.commit = commit_then_resend
+    try:
+        assert email_codes.check(db, row, challenge, code) == email_codes.USED_UP
+    finally:
+        db.commit = commit
 
 
 # 2. Trusted devices ---------------------------------------------------------------
@@ -343,6 +387,20 @@ def test_a_reset_link_works_once_and_ends_every_session(client, db, ready, pilot
     assert "expired or was already used" in again.json()["detail"]
 
 
+def test_each_reset_email_names_its_account(client, db, ready, pilot_user, supervisor_user, mail):
+    """Two accounts on one confirmed address get one link each, and each email
+    says which account its link resets."""
+    for user in (pilot_user, supervisor_user):
+        user.email = "shared@example.test"
+        user.email_confirmed_at = _now()
+    db.commit()
+    client.post(FORGOT, json={"identifier": "shared@example.test"})
+    resets = [m for m in mail.sent if "reset" in m["subject"].lower()]
+    assert sorted(m["to"] for m in resets) == ["shared@example.test", "shared@example.test"]
+    assert any("account pilot." in m["text"] for m in resets)
+    assert any("account supervisor." in m["text"] for m in resets)
+
+
 def test_asking_again_keeps_the_first_link_and_its_end(client, db, ready, pilot_user, mail):
     """Nobody can cancel the owner's link, or stretch one, by asking for more."""
     _confirmed(db, pilot_user)
@@ -381,6 +439,84 @@ def test_reset_links_are_stored_hashed(client, db, ready, pilot_user, mail):
     assert mail.last_token() not in db.query(PasswordReset).one().token_hash
 
 
+def _reset_meanwhile(monkeypatch, user_id):
+    """Make a password reset commit, on its own connection, right after the
+    sign-in has checked the password (or the code) and before it signs in."""
+    from app import database
+    from app.routers.auth import hash_password
+    from app.services import password_reset, sign_in_policy
+    original = sign_in_policy.check_dormant
+    done = []
+
+    def check_then_reset(db, user, now=None):
+        locked = original(db, user, now)
+        if not done:
+            done.append(True)
+            other = database.SessionLocal()
+            try:
+                target = other.get(User, user_id)
+                target.password_hash = hash_password(NEW_PASSWORD)
+                password_reset.after_password_set(other, target)
+                other.commit()
+            finally:
+                other.close()
+        return locked
+
+    monkeypatch.setattr(sign_in_policy, "check_dormant", check_then_reset)
+    return done
+
+
+def test_a_reset_during_a_password_sign_in_refuses_the_session(client, db, ready, pilot_user, mail, monkeypatch):
+    """The reset lands after the password check and before the session is
+    written: the sign-in must not leave a session the reset cannot end."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    done = _reset_meanwhile(monkeypatch, pilot_user.id)
+    resp = _password(client, "pilot", PILOT_PASSWORD)
+    assert done
+    assert resp.status_code == 401
+    assert response_cookie(resp) is None
+    assert db.query(UserSession).filter(UserSession.user_id == pilot_user.id).count() == 0
+    assert _password(client, "pilot", NEW_PASSWORD).json()["status"] == "signed_in"
+
+
+def test_a_reset_during_a_password_check_sends_no_code(client, db, ready, admin_user, mail, monkeypatch):
+    done = _reset_meanwhile(monkeypatch, admin_user.id)
+    resp = _password(client, "admin", ADMIN_PASSWORD)
+    assert done
+    assert resp.status_code == 401
+    assert mail.sent == []
+    assert db.query(EmailCode).filter(EmailCode.user_id == admin_user.id).count() == 0
+
+
+def test_a_reset_during_a_code_check_refuses_the_session(client, db, ready, admin_user, mail):
+    resp = _password(client, "admin", ADMIN_PASSWORD)
+    assert resp.json()["status"] == "code_sent"
+    code = mail.last_code()
+    with pytest.MonkeyPatch.context() as mp:
+        done = _reset_meanwhile(mp, admin_user.id)
+        resp = client.post(CODE_URL, json={"code": code})
+    assert done
+    assert resp.status_code == 401
+    assert response_cookie(resp) is None
+    assert db.query(UserSession).filter(UserSession.user_id == admin_user.id).count() == 0
+
+
+def test_a_reset_after_a_sign_in_ends_that_session(client, db, ready, admin_headers, pilot_user, mail):
+    """The other order: the sign-in commits first, so the reset sees its
+    session and ends it."""
+    db.add(Setting(key="sign_in_code_pilot", value="false"))
+    db.commit()
+    resp = _password(client, "pilot", PILOT_PASSWORD)
+    raw = response_cookie(resp)
+    assert raw
+    client.cookies.clear()
+    reset = client.post(f"/api/auth/users/{pilot_user.id}/reset-password", headers=admin_headers,
+                        json={"new_password": NEW_PASSWORD})
+    assert reset.status_code == 200, reset.text
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 401
+
+
 # 5. Email address changes ------------------------------------------------------------
 
 def test_a_new_address_waits_for_its_link(client, db, ready, pilot_user, mail):
@@ -409,6 +545,70 @@ def test_an_address_another_account_confirmed_is_refused(client, db, ready, admi
     resp = client.patch(ME, headers=pilot_headers,
                         json={"email": "ADMIN@example.test", "current_password": PILOT_PASSWORD})
     assert resp.status_code == 409
+
+
+def test_an_address_another_account_took_meanwhile_is_refused_at_the_link(
+        client, db, ready, admin_user, pilot_user, mail):
+    """Both asked for the same address while neither had it; the second link
+    to be opened is refused and its account keeps its old address."""
+    _confirmed(db, pilot_user)
+    pilot = session_cookie(pilot_user)
+    resp = client.patch(ME, headers=cookie_headers(pilot),
+                        json={"email": "shared@example.test", "current_password": PILOT_PASSWORD})
+    assert resp.status_code == 200, resp.text
+    pilot_token = mail.sent[0]["text"].split("#token=")[1].split()[0]
+    admin = db.get(User, admin_user.id)
+    admin.email = "Shared@Example.test"
+    admin.email_confirmed_at = _now()
+    db.commit()
+
+    resp = client.post(CONFIRM, headers=cookie_headers(pilot), json={"token": pilot_token})
+
+    assert resp.status_code == 409
+    assert "Another account already uses this email address" in resp.json()["detail"]
+    db.expire_all()
+    user = db.get(User, pilot_user.id)
+    assert user.email == "pilot@example.test"
+    assert client.get(ME, headers=cookie_headers(pilot)).status_code == 200
+    assert not _actions(db, "confirm_email")
+    # Refused with nothing changed: the link is still there to open later.
+    assert db.query(EmailChange).filter(EmailChange.user_id == pilot_user.id).count() == 1
+
+
+def test_an_old_confirmation_link_stops_working_when_an_admin_replaces_the_address(
+        client, db, ready, admin_headers, pilot_user, mail):
+    """The admin sent a link to the address, then corrected it: the old link
+    must not put the old address back, confirmed, as the reset destination."""
+    resp = client.post(f"/api/auth/users/{pilot_user.id}/confirm-link", headers=admin_headers)
+    assert resp.status_code == 200, resp.text
+    old_link = mail.last_token()
+    resp = client.patch(f"/api/auth/users/{pilot_user.id}", headers=admin_headers,
+                        json={"email": "corrected@example.test"})
+    assert resp.status_code == 200, resp.text
+
+    resp = client.post(CONFIRM, json={"token": old_link})
+    assert resp.status_code == 400
+    db.expire_all()
+    user = db.get(User, pilot_user.id)
+    assert user.email == "corrected@example.test"
+    assert user.email_confirmed_at is None
+
+
+def test_confirming_a_new_address_keeps_this_browser_only_as_an_ordinary_session(client, db, ready, mail):
+    """Trusted devices are forgotten, so the browser that stays signed in loses
+    its trusted lifetime too; the normal limits apply from now."""
+    raw = response_cookie(sign_in(client, "admin", ADMIN_PASSWORD, trust_device=True))
+    client.cookies.clear()
+    resp = client.post("/api/auth/email-change", headers=cookie_headers(raw),
+                       json={"email": "new-admin@example.test", "current_password": ADMIN_PASSWORD})
+    assert resp.status_code == 200, resp.text
+    resp = client.post(CONFIRM, headers=cookie_headers(raw), json={"token": mail.last_token()})
+    assert resp.status_code == 200, resp.text
+    db.expire_all()
+    row = db.query(UserSession).one()
+    assert not row.trusted
+    assert row.expires_at <= _now() + timedelta(minutes=settings.SESSION_EXPIRE_MINUTES + 1)
+    assert client.get(ME, headers=cookie_headers(raw)).status_code == 200
 
 
 def test_an_address_cannot_be_blanked(client, ready, pilot_headers):
@@ -444,6 +644,7 @@ def test_a_digest_address_is_used_only_after_its_link(client, db, ready, supervi
                       json={"email_override": "desk@example.test"})
     assert resp.status_code == 200, resp.text
     assert mail.sent[-1]["to"] == "desk@example.test"
+    assert (resp.json()["email_override"], resp.json()["email_override_confirmed"]) == ("desk@example.test", False)
     db.expire_all()
     user = db.get(User, supervisor_user.id)
     pref = db.query(NotificationPreference).filter_by(user_id=user.id).one()
@@ -452,6 +653,9 @@ def test_a_digest_address_is_used_only_after_its_link(client, db, ready, supervi
     db.expire_all()
     pref = db.query(NotificationPreference).filter_by(user_id=user.id).one()
     assert digest_address(db, user, pref) == "desk@example.test"
+    # A later save answers with the address as stored, now confirmed.
+    resp = client.put("/api/notifications/preferences", headers=headers, json={"email_override": "desk@example.test"})
+    assert (resp.json()["email_override"], resp.json()["email_override_confirmed"]) == ("desk@example.test", True)
 
 
 def test_an_unconfirmed_account_address_gets_no_digest(db, pilot_user):
@@ -594,6 +798,36 @@ def test_the_migration_starts_the_dormant_count_at_the_upgrade(tmp_path, monkeyp
     assert value.startswith(str(datetime.now(timezone.utc).year))
 
 
+def test_the_sessions_downgrade_refuses_login_tokens_from_before_the_upgrade(tmp_path, monkeypatch):
+    """Stepping back past 0019 bumps every token_version, so a login token the
+    older release issued before the upgrade is not accepted again. API tokens
+    do not carry it and are left alone."""
+    from sqlalchemy import text
+    url = f"sqlite:///{tmp_path / 'sessions.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "0019_sessions")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            for name, version in (("old", 0), ("changed", 3)):
+                conn.execute(text(
+                    "INSERT INTO users (username, password_hash, display_name, role, is_active, theme, created_at, "
+                    "token_version) VALUES (:n, 'x', :n, 'pilot', 1, 'dark', '2020-01-01 00:00:00', :v)"),
+                    {"n": name, "v": version})
+            conn.execute(text(
+                "INSERT INTO api_tokens (name, token_hash, token_prefix, user_id, read_only) "
+                "SELECT 'Script', 'h', 'dum_abc', id, 1 FROM users WHERE username = 'old'"))
+        command.downgrade(cfg, "0018_rolling_requirements")
+        with engine.connect() as conn:
+            versions = dict(conn.execute(text("SELECT username, token_version FROM users")).all())
+            token = conn.execute(text("SELECT token_hash, revoked_at FROM api_tokens")).one()
+    finally:
+        engine.dispose()
+    assert versions == {"old": 1, "changed": 4}
+    assert tuple(token) == ("h", None)
+
+
 # 9. Review fixes ------------------------------------------------------------------------
 
 def test_the_forced_code_outlasts_the_failure_window(client, db, ready, mail):
@@ -623,6 +857,54 @@ def test_a_password_reset_clears_the_forced_code(client, db, ready, pilot_user, 
     assert resp.status_code == 200
     db.expire_all()
     assert db.get(User, pilot_user.id).code_forced_at is None
+
+
+def test_failures_mark_a_username_sqlite_does_not_fold(db, ready):
+    """The count is keyed by username_key; the mark must find the same account
+    even where SQLite's lower() would not (non-ASCII, surrounding space)."""
+    from app.services import sign_in_policy as policy
+    from app.routers.auth import hash_password
+    user = User(username="Änne", display_name="Test Pilot", role="pilot", is_active=True,
+                password_hash=hash_password(PILOT_PASSWORD))
+    db.add(user)
+    db.commit()
+    for _ in range(policy.THROTTLE_LIMITS["password"]):
+        policy.count_password_failure("ÄNNE")
+    db.expire_all()
+    assert db.get(User, user.id).code_forced_at is not None
+
+
+@pytest.mark.parametrize("stored, days", [("+0", 0), (" 0 ", 0), ("45", 45), ("-5", 90), ("soon", 90)])
+def test_day_settings_are_read_as_the_settings_page_checks_them(db, stored, days):
+    from app.services import sign_in_policy as policy
+    db.add(Setting(key=policy.DORMANT_DAYS_KEY, value=stored))
+    db.commit()
+    assert policy._days(db, policy.DORMANT_DAYS_KEY, 90) == days
+
+
+def test_a_sign_in_that_landed_after_the_load_keeps_the_account_unlocked(db, ready, pilot_user):
+    """check_dormant judges the user as loaded; a sign-in committed since then
+    must not be locked out on stale dates."""
+    from app import database
+    from app.services import sign_in_policy as policy
+    long_ago = _now() - timedelta(days=200)
+    db.add(Setting(key=policy.DORMANT_DAYS_KEY, value="90"))
+    user = db.get(User, pilot_user.id)
+    user.last_sign_in_at = long_ago
+    user.password_set_at = long_ago
+    db.commit()
+    assert user.last_sign_in_at is not None
+    other = database.SessionLocal()
+    try:
+        other.get(User, pilot_user.id).last_sign_in_at = _now()
+        other.commit()
+    finally:
+        other.close()
+
+    assert policy.check_dormant(db, user) is False
+    db.expire_all()
+    assert db.get(User, pilot_user.id).locked_at is None
+    assert not db.query(AuditLog).filter_by(action="lock").count()
 
 
 def test_a_new_address_needs_the_current_password(client, db, ready, pilot_user, mail):

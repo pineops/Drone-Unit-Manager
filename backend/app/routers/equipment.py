@@ -20,7 +20,7 @@ from app.responses import responses
 from app.services.audit_capture import update_recorded
 from app.services.equipment_lifecycle import end_schedules
 from app.services.equipment_lifecycle import set_fields_with_lifecycle as _set_fields_with_lifecycle
-from app.services.flight_scope import counted_flight_clause
+from app.services.flight_scope import counted_flight_clause, live_flight_clause
 
 router = APIRouter(prefix="/api", tags=["equipment"])
 
@@ -177,7 +177,7 @@ def get_battery_flights(bid: int, db: DBSession, user: ViewUser, _flights: Fligh
     battery = db.query(Battery).filter(Battery.id == bid).first()
     if not battery:
         raise HTTPException(404, BATTERY_NOT_FOUND)
-    flights = db.query(Flight).filter(Flight.battery_serial == battery.serial_number).order_by(Flight.date.desc()).all()
+    flights = db.query(Flight).filter(live_flight_clause(), Flight.battery_serial == battery.serial_number).order_by(Flight.date.desc()).all()
     return [
         {
             "id": f.id,
@@ -204,6 +204,7 @@ def get_battery_pilots(bid: int, db: DBSession, user: ViewUser, _flights: Flight
     if not battery:
         raise HTTPException(404, BATTERY_NOT_FOUND)
     pilot_ids = db.query(Flight.pilot_id).filter(
+        live_flight_clause(),
         Flight.battery_serial == battery.serial_number,
         Flight.pilot_id.isnot(None),
     ).distinct().all()
@@ -628,7 +629,7 @@ def get_sensor_flights(sid: int, db: DBSession, user: ViewUser, _flights: Flight
     sensor = db.query(SensorPackage).filter(SensorPackage.id == sid).first()
     if not sensor:
         raise HTTPException(404, SENSOR_NOT_FOUND)
-    flights = db.query(Flight).filter(Flight.sensor_package == sensor.serial_number).order_by(Flight.date.desc()).all()
+    flights = db.query(Flight).filter(live_flight_clause(), Flight.sensor_package == sensor.serial_number).order_by(Flight.date.desc()).all()
     return [
         {
             "id": f.id,
@@ -655,6 +656,7 @@ def get_sensor_pilots(sid: int, db: DBSession, user: ViewUser, _flights: Flights
     if not sensor:
         raise HTTPException(404, SENSOR_NOT_FOUND)
     pilot_ids = db.query(Flight.pilot_id).filter(
+        live_flight_clause(),
         Flight.sensor_package == sensor.serial_number,
         Flight.pilot_id.isnot(None),
     ).distinct().all()
@@ -803,7 +805,7 @@ def get_attachment_flights(aid: int, db: DBSession, user: ViewUser, _flights: Fl
         Flight.attachment_left == sn,
         Flight.attachment_right == sn,
     )
-    flights = db.query(Flight).filter(attachment_filter).order_by(Flight.date.desc()).all()
+    flights = db.query(Flight).filter(live_flight_clause(), attachment_filter).order_by(Flight.date.desc()).all()
     return [_attachment_flight_item(f, sn) for f in flights]
 
 
@@ -824,6 +826,7 @@ def get_attachment_pilots(aid: int, db: DBSession, user: ViewUser, _flights: Fli
         Flight.attachment_right == sn,
     )
     pilot_ids = db.query(Flight.pilot_id).filter(
+        live_flight_clause(),
         attachment_filter,
         Flight.pilot_id.isnot(None),
     ).distinct().all()

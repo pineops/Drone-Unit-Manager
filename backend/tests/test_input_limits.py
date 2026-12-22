@@ -542,10 +542,12 @@ def test_geocode_refuses_a_lookup_queued_past_the_wait_cap(client, admin_headers
 
 def test_parallel_lookups_finish_in_bounded_time(mock_httpx):
     _counting_nominatim(mock_httpx, [{"lat": "39.8", "lon": "-98.5", "display_name": "Anytown"}])
+    # No switch is stored, so address lookup reads as on without a database.
+    no_settings = SimpleNamespace(get=lambda model, key: None)
 
     def lookup(n):
         try:
-            geocode.geocode(f"Town {n}", None)
+            geocode.geocode(f"Town {n}", None, no_settings)
             return 200
         except HTTPException as exc:
             return exc.status_code

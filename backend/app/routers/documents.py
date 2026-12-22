@@ -9,14 +9,14 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 
 from app.config import settings
 from app.constants import DOCUMENT_NOT_FOUND, ACCESS_DENIED
-from app.deps import AdminUser, DBSession, UploadForm, require_form_user
+from app.deps import DBSession, SessionAdmin, UploadForm, require_form_user
 from app.models.attachment import Attachment
 from app.models.battery import Battery
 from app.models.certification import PilotCertification
@@ -403,19 +403,21 @@ def restore_document(doc_id: int, db: DBSession, user: CustodyUser):
 
 
 @router.put("/{doc_id}/hold", responses=responses(401, 403, 404))
-def set_document_hold(doc_id: int, data: evidence.HoldUpdate, db: DBSession, user: CustodyUser):
-    """Place or release a legal hold. A held document cannot be deleted or purged."""
+def set_document_hold(doc_id: int, data: evidence.HoldUpdate, request: Request, db: DBSession, user: CustodyUser):
+    """Place or release a legal hold. A held document cannot be deleted or purged.
+    Only an admin, signed in with a session, releases one, and gives a reason."""
+    details = evidence.check_release(request, user, data)
     doc = _document_or_404(db, doc_id)
     if doc.legal_hold != data.legal_hold:
         doc.legal_hold = data.legal_hold
         log_action(db, user.id, user.display_name, "hold" if data.legal_hold else "release_hold",
-                   "document", doc_id, doc.title or doc.filename)
+                   "document", doc_id, doc.title or doc.filename, details=details)
         db.commit()
     return {"ok": True, "legal_hold": doc.legal_hold}
 
 
 @router.delete("/{doc_id}/purge", responses=responses(401, 403, 404, 409))
-def purge_document(doc_id: int, db: DBSession, admin: AdminUser):
+def purge_document(doc_id: int, db: DBSession, admin: SessionAdmin):
     """Remove a deleted document for good, file and record. Refused unless the
     document is already deleted and not on legal hold."""
     doc = _document_or_404(db, doc_id)

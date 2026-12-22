@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import get_db, get_telemetry_db
 from app.models.user import User
-from app.routers.auth import get_current_user, require_admin, require_permission
+from app.routers.auth import get_current_user, require_admin, require_permission, require_session_admin
 
 FieldsT = TypeVar("FieldsT", bound=BaseModel)
 FILE_FIELD = "file"
@@ -25,6 +25,9 @@ DBSession = Annotated[Session, Depends(get_db)]
 TelemetryDBSession = Annotated[Session, Depends(get_telemetry_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 AdminUser = Annotated[User, Depends(require_admin)]
+# An admin signed in with a session, not an API token: evidence purge and
+# legal hold release.
+SessionAdmin = Annotated[User, Depends(require_session_admin)]
 
 
 @dataclass

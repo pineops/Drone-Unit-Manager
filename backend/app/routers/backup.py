@@ -9,6 +9,8 @@ snapshot of the current data first, then replaces it. Onto a fresh install it
 takes the install token; onto a live install, an admin and a typed confirmation.
 """
 
+import hashlib
+import hmac
 import io
 import json
 import logging
@@ -798,7 +800,18 @@ def _audit_key(row) -> tuple:
     return (created, get("action"), get("entity_type"), get("entity_id"), get("user_name"))
 
 
-def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict]:
+def _plain_secrets(app_version) -> bool:
+    """Whether a backup made by ``app_version`` holds the secret settings as
+    plain text: every release before 4.0.0, and a backup that does not say.
+    Such a value is encrypted on restore even when it happens to start with
+    the encrypted mark (an SMTP password can be "v2.anything")."""
+    try:
+        return int(str(app_version).split(".")[0]) < 4
+    except ValueError:
+        return True
+
+
+def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False) -> list[dict]:
     """Adjust one table's backup rows before they are inserted.
 
     A restore brings back everything the backup holds, including password
@@ -818,6 +831,7 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
       starts counting then.
     - Secret settings from an older backup, stored as plain text there, are
       encrypted under SECRETS_KEY.
+      ``plain_secrets`` says the backup is from before 4.0.0 (_plain_secrets).
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
@@ -840,7 +854,8 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
         # A backup from before secret settings were encrypted carries them as
         # plain text; they are stored encrypted, as a save would.
         for r in rows:
-            if r.get("key") in SECRET_KEYS and r.get("value") and not secrets_service.is_encrypted(r["value"]):
+            if r.get("key") in SECRET_KEYS and r.get("value") and \
+                    (plain_secrets or not secrets_service.is_encrypted(r["value"])):
                 r["value"] = secrets_service.encrypt(r["value"], r["key"])
     elif name == "users":
         # The dormant lock counts from the restore, as it counts from the
@@ -876,11 +891,13 @@ HELD_TABLES = (
 # group fails safe: a missing key counts as a difference.
 
 
-def _held_items_affected(db: Session, db_tables: dict) -> list[dict]:
+def _held_items_affected(db: Session, db_tables: dict, zf: zipfile.ZipFile | None = None) -> list[dict]:
     """Held photos and documents the restore would remove or change.
 
     A held item the backup carries unchanged (same fields, same digest) is not
-    affected. Computed before anything is deleted.
+    affected. A held photo's flight and incident links, and its flights'
+    telemetry, are held with it (_held_photo_links_changed). Computed before
+    anything is deleted.
     """
     affected = []
     for kind, table, model, fields, meta_fields in HELD_TABLES:
@@ -888,13 +905,131 @@ def _held_items_affected(db: Session, db_tables: dict) -> list[dict]:
         if not held:
             continue
         in_backup = {r.get("id"): r for r in _parse_rows(db_tables.get(table, []), model)}
+        links_changed = set()
+        if kind == "photo":
+            links_changed = _held_photo_links_changed(db, db_tables, zf, [h.id for h in held])
         for item in held:
             row = in_backup.get(item.id)
-            if row is None or any(_comparable(row.get(f)) != _comparable(getattr(item, f)) for f in fields) \
+            if row is None or item.id in links_changed \
+                    or any(_comparable(row.get(f)) != _comparable(getattr(item, f)) for f in fields) \
                     or any(f in row and _comparable(row[f]) != _comparable(getattr(item, f)) for f in meta_fields):
                 affected.append({"type": kind, "id": item.id,
                                  "title": getattr(item, "title", None) or item.filename})
     return affected
+
+
+def _links_by_photo(pairs) -> dict[int, set[int]]:
+    links: dict[int, set[int]] = {}
+    for photo_id, other_id in pairs:
+        links.setdefault(photo_id, set()).add(other_id)
+    return links
+
+
+def _held_photo_links_changed(db: Session, db_tables: dict, zf: zipfile.ZipFile | None,
+                              held_ids: list[int]) -> set[int]:
+    """Ids of held photos whose flight or incident links the restore would
+    change: links that differ from the backup's, a linked flight or incident
+    the backup does not carry, or (when the backup carries telemetry, which
+    replaces all of it) a linked flight whose telemetry differs."""
+    held = set(held_ids)
+    flights_of, changed = _photo_links_changed(db, db_tables, held, PhotoFlight, "photo_flights", "flight_id",
+                                               "flights")
+    changed |= _photo_links_changed(db, db_tables, held, PhotoIncident, "photo_incidents", "incident_id",
+                                    "incidents")[1]
+    if zf is not None and TELEMETRY_FILE in zf.namelist():
+        unchanged = held - changed
+        differ = _flights_with_different_telemetry(
+            zf, {f for photo_id in unchanged for f in flights_of.get(photo_id, ())})
+        changed |= {p for p in unchanged if flights_of.get(p, set()) & differ}
+    return changed
+
+
+def _photo_links_changed(db: Session, db_tables: dict, held: set[int], model, table: str, column: str,
+                         parents: str) -> tuple[dict[int, set[int]], set[int]]:
+    """One link table: the held photos' live links, and the held photos whose
+    links differ from the backup's or point at a record it does not carry."""
+    other = getattr(model, column)
+    live = _links_by_photo(db.query(model.photo_id, other).filter(model.photo_id.in_(held)).all())
+    backup = _links_by_photo((r.get("photo_id"), r.get(column)) for r in db_tables.get(table, [])
+                             if r.get("photo_id") in held)
+    in_backup = {r.get("id") for r in db_tables.get(parents, [])}
+    changed = {p for p in held
+               if live.get(p, set()) != backup.get(p, set()) or not live.get(p, set()) <= in_backup}
+    return live, changed
+
+
+def _telemetry_key(row: dict, columns: list[str]) -> tuple:
+    return tuple(_comparable(row.get(c)) for c in columns)
+
+
+def _point_flight_id(record) -> int:
+    """A telemetry record's flight id. Anything but an object with a whole
+    number there raises ValueError: SQLite would store "7" as 7, so a point
+    the check passed over could still land on a held flight."""
+    if not isinstance(record, dict):
+        raise ValueError("telemetry record is not an object")
+    flight_id = record.get("flight_id")
+    if not isinstance(flight_id, int) or isinstance(flight_id, bool):
+        raise ValueError("telemetry record has no whole-number flight_id")
+    return flight_id
+
+
+_MULTISET_MODULUS = 1 << 256
+
+
+class _PointTally:
+    """A flight's telemetry points as a count and a keyed multiset hash: the sum
+    of each point's HMAC, so the order of points does not matter, a point that
+    appears twice counts twice, and memory stays the same however many points
+    there are. The key is new for each restore, so no backup can be built to
+    match a different set of points."""
+
+    def __init__(self, key: bytes):
+        self.key, self.count, self.total = key, 0, 0
+
+    def add(self, point: tuple) -> None:
+        # Whole numbers as int, as == compares them (10.0 == 10, True == 1).
+        canon = tuple(int(v) if isinstance(v, bool) or (isinstance(v, float) and v.is_integer()) else v
+                      for v in point)
+        digest = hmac.new(self.key, repr(canon).encode(), hashlib.sha256).digest()
+        self.count += 1
+        self.total = (self.total + int.from_bytes(digest, "big")) % _MULTISET_MODULUS
+
+    def __eq__(self, other) -> bool:
+        return (self.count, self.total) == (other.count, other.total)
+
+    __hash__ = None
+
+
+def _flights_with_different_telemetry(zf: zipfile.ZipFile, flight_ids: set[int]) -> set[int]:
+    """Of flight_ids, those whose telemetry points in the backup differ from the
+    live ones (ids aside). Reads the live points in batches and the backup's
+    telemetry through once, keeping only a tally per flight, not the points."""
+    if not flight_ids:
+        return set()
+    columns = [c for c in _get_columns(TelemetryPoint) if c != "id"]
+    key = secrets.token_bytes(32)
+    live = {f: _PointTally(key) for f in flight_ids}
+    tel_db = _telemetry_session()
+    try:
+        points = tel_db.query(TelemetryPoint).filter(TelemetryPoint.flight_id.in_(flight_ids)).yield_per(2000)
+        for point in points:
+            live[point.flight_id].add(_telemetry_key(vars(point), columns))
+    finally:
+        tel_db.close()
+    backup = {f: _PointTally(key) for f in flight_ids}
+    col_types = _get_column_types(TelemetryPoint)
+    renames = LEGACY_COLUMN_RENAMES.get(TelemetryPoint.__tablename__, {})
+    try:
+        with zf.open(TELEMETRY_FILE) as stream:
+            for record in _stream_json_array(stream):
+                flight_id = _point_flight_id(record)
+                if flight_id in backup:
+                    backup[flight_id].add(_telemetry_key(_parse_row(record, col_types, renames), columns))
+    except ValueError:
+        # Checked before anything changes, so a damaged dump changes nothing.
+        raise HTTPException(400, f"Invalid backup: {TELEMETRY_FILE} could not be read") from None
+    return {f for f in flight_ids if live[f] != backup[f]}
 
 
 def _comparable(value):
@@ -925,7 +1060,8 @@ def _create_audit_triggers(db: Session) -> None:
 
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
                          principal: str = "system",
-                         backup_date: str = "unknown", snapshot: str = "") -> tuple[int, int, int, AuditLog]:
+                         backup_date: str = "unknown", snapshot: str = "",
+                         plain_secrets: bool = False) -> tuple[int, int, int, AuditLog]:
     """Replace the main-DB tables from the backup, in one atomic transaction.
 
     A restore makes the database match the backup, so each table is wiped and
@@ -965,7 +1101,7 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
             if name != "audit_logs":
                 db.execute(model.__table__.delete())
         for name, model in EXPORT_ORDER:
-            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model))
+            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets)
             if not rows:
                 continue
             db.execute(model.__table__.insert(), rows)
@@ -1191,7 +1327,7 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
     db_tables = json.loads(zf.read(DATABASE_FILE))
     # Decided before the first delete: a restore that would remove or change a
     # legal hold needs the typed confirmation, and changes nothing without it.
-    held_items = _held_items_affected(db, db_tables)
+    held_items = _held_items_affected(db, db_tables, zf)
     if held_items and confirm_holds != CONFIRM_HOLDS_TEXT:
         return JSONResponse(status_code=409, content={
             "held_items": held_items, "confirm_text": CONFIRM_HOLDS_TEXT})
@@ -1206,7 +1342,8 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
 
     backup_date = str(manifest.get("export_date") or "unknown")[:10]
     tables_imported, rows_imported, _, summary = _restore_main_tables(
-        db, db_tables, held_items, principal, backup_date, snapshot)
+        db, db_tables, held_items, principal, backup_date, snapshot,
+        plain_secrets=_plain_secrets(manifest.get("app_version")))
 
     # The restored password hashes normally leave a usable login, and then the
     # install token has done its job and is retired. A backup made before hashes

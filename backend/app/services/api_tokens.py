@@ -5,7 +5,16 @@ other credentials at a glance. Only the SHA-256 hash is stored. Every request
 authenticated by a token is checked against the token's read_only flag and
 area scopes; any path outside the scope map (auth, settings, users, backup,
 sync, the token API itself) is denied to all tokens. The audit log is reachable
-only by a token that names the "audit" scope.
+only by a token that names the "audit" scope, and the import routes under
+/api/export only by a token that names the "flights" scope (or all areas).
+
+A token acts for its owner only while the owner is an active admin. Deactivating
+or demoting the owner revokes every token they made (``revoke_owner_tokens``),
+and the owner is still checked on every request as a backstop. An owner locked
+for not being used (the inactivity lock) stops their tokens on each request
+without revoking them. The token request checks the dates itself, so an owner
+past the inactivity period is locked and refused even when nobody has tried to
+sign in to the account.
 """
 
 import hashlib
@@ -18,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.models.api_token import ApiToken
 from app.models.user import User
+from app.services import sign_in_policy
 from app.services.audit_capture import set_actor
 
 TOKEN_PREFIX = "dum_"
@@ -25,6 +35,11 @@ TOKEN_PREFIX = "dum_"
 # The audit log and its export. Only a token that names the "audit" scope
 # reaches them: all-areas tokens and the reports scope do not.
 AUDIT_PREFIXES = ["/api/audit", "/api/export/audit"]
+
+# Imports that live under /api/export. They write flights, so the reports scope
+# (exports are reads) does not reach them; the flights scope does.
+IMPORT_PREFIXES = ["/api/export/flights/import", "/api/export/excel/import"]
+IMPORT_SCOPE = "flights"
 
 # API areas selectable when creating a token, mapped to route prefixes.
 # A request path must fall under one of the token's areas to be allowed.
@@ -84,6 +99,8 @@ def _under(path: str, prefixes: list[str]) -> bool:
 def _path_allowed(path: str, scopes: list[str] | None) -> bool:
     if _under(path, AUDIT_PREFIXES):
         return scopes is not None and "audit" in scopes
+    if _under(path, IMPORT_PREFIXES):
+        return scopes is None or IMPORT_SCOPE in scopes
     areas = SCOPE_PREFIXES.keys() if scopes is None else scopes
     return any(_under(path, SCOPE_PREFIXES.get(area, [])) for area in areas)
 
@@ -105,11 +122,34 @@ def authenticate_api_token(db: Session, raw: str, method: str, path: str) -> Use
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token is read-only")
     if not _path_allowed(path, token_scopes(token)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token scope does not allow this endpoint")
-    user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True)).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token owner is inactive")
+    # Only admins create tokens. One whose owner was deactivated or is no longer
+    # an admin stops here, on this request, without anyone revoking it. So does
+    # one whose owner is locked for not being used: that lock is not a
+    # revocation, so the token works again once the account is unlocked. The
+    # dates are checked here too, so an owner past the inactivity period is
+    # locked on this request, as a sign-in attempt would lock them.
+    user = db.query(User).filter(User.id == token.user_id, User.is_active.is_(True),
+                                 User.role == "admin", User.locked_at.is_(None)).first()
+    if not user or sign_in_policy.check_dormant(db, user, now):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Token owner is no longer an active admin")
     set_actor(db, user)
     if token.last_used_at is None or now - token.last_used_at > _LAST_USED_MIN_INTERVAL:
         token.last_used_at = now
         db.commit()
     return user
+
+
+def revoke_owner_tokens(db: Session, owner: User, actor: User, reason: str) -> int:
+    """Revoke every live token ``owner`` made, in the caller's transaction, and
+    audit each one as the manual revoke does. Returns how many were revoked."""
+    from app.services.audit import log_action
+
+    tokens = (db.query(ApiToken)
+              .filter(ApiToken.user_id == owner.id, ApiToken.revoked_at.is_(None)).all())
+    now = datetime.now(timezone.utc)
+    for token in tokens:
+        token.revoked_at = now
+        log_action(db, actor.id, actor.display_name, "delete", "api_token", token.id, token.name,
+                   details=f"revoked: {reason}")
+    return len(tokens)

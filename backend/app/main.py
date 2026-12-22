@@ -8,6 +8,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 from pathlib import Path
 from uuid import uuid4
 
@@ -122,6 +123,42 @@ def check_secrets_key() -> None:
         raise RuntimeError(str(e)) from None
 
 
+# Docker's default bridge gateway. Connections from the host, and from other
+# containers through a published port, can arrive from it, so trusting it lets
+# them set the client address.
+DOCKER_BRIDGE_GATEWAY = ip_address((172 << 24) | (17 << 16) | 1)  # 172.17.0.1
+# A private range wider than this (IPv4 /24, IPv6 /64) is more than Caddy's
+# own edge network needs.
+_NARROWEST_WIDE_PREFIX = {4: 24, 6: 64}
+
+
+# An IPv4 network this size or smaller has no gateway address to warn about.
+_NO_GATEWAY_PREFIX = 31
+
+
+def check_trusted_proxies() -> None:
+    """Warn when TRUSTED_PROXIES lets more than Caddy vouch for the client
+    address: a range holding Docker's default bridge gateway, a wide private
+    range, or a private IPv4 range holding its own gateway (its first address,
+    which the host and published ports connect from on a Docker network).
+    Sign-in limits and the audit log key on that address."""
+    for net in auth.trusted_networks(settings.TRUSTED_PROXIES):
+        if DOCKER_BRIDGE_GATEWAY in net:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, which holds Docker's default bridge gateway %s: other "
+                "containers and the host can set the client address. Set TRUSTED_PROXIES to Caddy's "
+                "address alone (CADDY_IP).", net, DOCKER_BRIDGE_GATEWAY)
+        elif net.is_private and net.prefixlen < _NARROWEST_WIDE_PREFIX[net.version]:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, a wide private range: any machine or container in it can "
+                "set the client address. Set TRUSTED_PROXIES to Caddy's address alone (CADDY_IP).", net)
+        elif net.version == 4 and net.is_private and net.prefixlen < _NO_GATEWAY_PREFIX:
+            logger.warning(
+                "TRUSTED_PROXIES includes %s, which holds its gateway %s: on a Docker network the host "
+                "and anything reaching a published port connect from it and can set the client address. "
+                "Set TRUSTED_PROXIES to Caddy's address alone (CADDY_IP).", net, net.network_address + 1)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler: migrate schema, seed data, start scheduler."""
@@ -129,6 +166,7 @@ async def lifespan(app: FastAPI):
     enable_decompression_bomb_errors()
     check_public_origin()
     check_secrets_key()
+    check_trusted_proxies()
     # Main DB schema via Alembic (migrate -> seed order matters)
     from alembic.config import Config
     from alembic import command
@@ -344,6 +382,7 @@ def _health_warnings(db) -> list[str]:
     from app.models.setting import Setting
     from app.services.backup_jobs import get_backup_enabled, get_backup_public_key
     from app.services.scheduler import scheduler_running
+    from app.routers.auth import untrusted_forwarding_peer
     from app.services.secrets import unreadable_secrets
     values = {row.key: row.value for row in db.query(Setting).filter(
         Setting.key.in_(["last_backup_at", "last_sync_timestamp", "skydio_api_token", "smtp_username",
@@ -367,6 +406,14 @@ def _health_warnings(db) -> list[str]:
     unwritable = _unwritable_upload_folders()
     if unwritable:
         warnings.append(f"{unwritable} upload folder(s) are not writable by the app; uploads into them will fail")
+    peer = untrusted_forwarding_peer()
+    if peer:
+        warnings.append(f"Forwarding headers came from {peer}, the address that connected to the app, and "
+                        "TRUSTED_PROXIES does not name it, so they were ignored. If that address is your own "
+                        "reverse proxy, add it to TRUSTED_PROXIES: until then every visitor behind it shares one "
+                        "address for sign-in limits and the audit log. If no proxy is in front of the app, a visitor "
+                        "sent them, they are being ignored, and nothing needs changing "
+                        "(docs/self-hosting.md, Troubleshooting)")
     return warnings
 
 

@@ -26,11 +26,12 @@ from pydantic import BaseModel
 from app.config import settings
 from app.constants import MIME_JPEG, MIME_PNG, PHOTO_NOT_FOUND, FLIGHT_NOT_FOUND, INCIDENT_NOT_FOUND, UTC_OFFSET
 from app.database import get_db
-from app.deps import AdminUser, DBSession, UploadForm, require_form_user
+from app.deps import DBSession, SessionAdmin, UploadForm, require_form_user
 from app.models.user import User
 from app.models.photo import Photo, PhotoPilot, PhotoFlight, PhotoIncident
 from app.models.pilot import Pilot
 from app.models.flight import Flight
+from app.services.flight_scope import live_flight_clause
 from app.models.incident import Incident
 from app.responses import responses
 from app.routers.auth import require_permission
@@ -595,7 +596,7 @@ def update_photo(
 def link_photo_flight(photo_id: int, flight_id: int, db: DBSession, user: CustodyUser):
     """Link a photo to a flight (idempotent)."""
     _live_photo(db, photo_id)
-    if not db.query(Flight).filter(Flight.id == flight_id).first():
+    if not db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first():
         raise HTTPException(404, FLIGHT_NOT_FOUND)
     exists = db.query(PhotoFlight).filter(PhotoFlight.photo_id == photo_id, PhotoFlight.flight_id == flight_id).first()
     if not exists:
@@ -605,12 +606,14 @@ def link_photo_flight(photo_id: int, flight_id: int, db: DBSession, user: Custod
     return {"ok": True}
 
 
-@router.delete("/{photo_id}/flight/{flight_id}", responses=responses(401, 404))
+@router.delete("/{photo_id}/flight/{flight_id}", responses=responses(401, 404, 409))
 def unlink_photo_flight(photo_id: int, flight_id: int, db: DBSession, user: CustodyUser):
-    """Unlink a photo from a flight. 404 when either does not exist."""
-    _live_photo(db, photo_id)
-    if not db.query(Flight).filter(Flight.id == flight_id).first():
+    """Unlink a photo from a flight. 404 when either does not exist, 409 while
+    the photo is on legal hold: a held photo keeps its links."""
+    photo = _live_photo(db, photo_id)
+    if not db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first():
         raise HTTPException(404, FLIGHT_NOT_FOUND)
+    evidence.check_editable(photo)
     link = delete_links(db.query(PhotoFlight).filter(PhotoFlight.photo_id == photo_id, PhotoFlight.flight_id == flight_id))
     if link:
         log_action(db, user.id, user.display_name, "unlink", "photo", photo_id, changes=link,
@@ -633,12 +636,14 @@ def link_photo_incident(photo_id: int, incident_id: int, db: DBSession, user: Cu
     return {"ok": True}
 
 
-@router.delete("/{photo_id}/incident/{incident_id}", responses=responses(401, 404))
+@router.delete("/{photo_id}/incident/{incident_id}", responses=responses(401, 404, 409))
 def unlink_photo_incident(photo_id: int, incident_id: int, db: DBSession, user: CustodyUser):
-    """Unlink a photo from an incident. 404 when either does not exist."""
-    _live_photo(db, photo_id)
+    """Unlink a photo from an incident. 404 when either does not exist, 409
+    while the photo is on legal hold: a held photo keeps its links."""
+    photo = _live_photo(db, photo_id)
     if not db.query(Incident).filter(Incident.id == incident_id).first():
         raise HTTPException(404, INCIDENT_NOT_FOUND)
+    evidence.check_editable(photo)
     link = delete_links(db.query(PhotoIncident).filter(PhotoIncident.photo_id == photo_id, PhotoIncident.incident_id == incident_id))
     if link:
         log_action(db, user.id, user.display_name, "unlink", "photo", photo_id, changes=link,
@@ -680,19 +685,21 @@ def restore_photo(photo_id: int, db: DBSession, user: CustodyUser):
 
 
 @router.put("/{photo_id}/hold", responses=responses(401, 403, 404))
-def set_photo_hold(photo_id: int, data: evidence.HoldUpdate, db: DBSession, user: CustodyUser):
-    """Place or release a legal hold. A held photo cannot be deleted or purged."""
+def set_photo_hold(photo_id: int, data: evidence.HoldUpdate, request: Request, db: DBSession, user: CustodyUser):
+    """Place or release a legal hold. A held photo cannot be deleted or purged.
+    Only an admin, signed in with a session, releases one, and gives a reason."""
+    details = evidence.check_release(request, user, data)
     photo = _photo_or_404(db, photo_id)
     if photo.legal_hold != data.legal_hold:
         photo.legal_hold = data.legal_hold
         log_action(db, user.id, user.display_name, "hold" if data.legal_hold else "release_hold",
-                   "photo", photo_id, photo.original_filename)
+                   "photo", photo_id, photo.original_filename, details=details)
         db.commit()
     return {"ok": True, "legal_hold": photo.legal_hold}
 
 
 @router.delete("/{photo_id}/purge", responses=responses(401, 403, 404, 409))
-def purge_photo(photo_id: int, db: DBSession, admin: AdminUser):
+def purge_photo(photo_id: int, db: DBSession, admin: SessionAdmin):
     """Remove a deleted photo for good: its links, its files, and its record.
     Refused unless the photo is already deleted and not on legal hold."""
     photo = _photo_or_404(db, photo_id)

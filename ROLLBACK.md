@@ -2,7 +2,7 @@
 
 ## Release images
 
-Production runs a pinned version tag on Unraid (port 3014), not `:latest`.
+Production runs a pinned version tag on Unraid, not `:latest`.
 Which version it runs is recorded in the owner's own notes, not here, so this
 file changes only when a release is cut: each release PR adds its row below and
 a "Roll production back" section for the release before it.
@@ -15,6 +15,7 @@ images below were built before the move and stay at `ghcr.io/jongaydos`.
 
 | Version | Tag | Commit | Image | Extra Parameters |
 | --- | --- | --- | --- | --- |
+| 4.0.0 | `v4.0.0` | set when tagged | `ghcr.io/pineops/drone-unit-manager:4.0.0` (digest recorded after the tag build) | Unraid: network `dum-edge`, no published port, and the hardening flags in `docs/self-hosting.md` section 8; Compose: `docker-compose.yml` |
 | 3.7.2 | `v3.7.2` | set when tagged | `ghcr.io/jongaydos/drone-unit-manager:3.7.2` (digest recorded after the tag build) | `--restart unless-stopped` |
 | 3.7.1 | `v3.7.1` | set when tagged | `ghcr.io/jongaydos/drone-unit-manager:3.7.1` (digest recorded after the tag build) | `--restart unless-stopped` |
 | 3.7.0 | `v3.7.0` | 0c776f4 | `ghcr.io/jongaydos/drone-unit-manager:3.7.0` (digest recorded after the tag build) | `--restart unless-stopped` |
@@ -28,6 +29,201 @@ A version's image tag (`:3.3.0`) exists only after its `vX.Y.Z` git tag is
 pushed and the release build has finished. Check it on ghcr.io before changing
 production's Repository; an Apply to a missing tag removes the running container
 and then fails to pull.
+
+## Roll production back to 3.7.2 (from 4.0.0)
+
+4.0.0 adds five migrations (0019 to 0023) and moves every install behind
+Caddy. An older image cannot undo the migrations, so run each downgrade
+inside 4.0.0, newest first, before switching back. The 3.7.2 image was built
+before the repository move: use the image in its row of the table above
+(there is no `ghcr.io/pineops` 3.7.2).
+
+In order. Every step that uses the app comes before the first downgrade:
+from the 0022 downgrade on, 4.0.0 can no longer save anything (the audit log
+it writes with every change has lost a column it expects), so a backup, a
+setting or a flight can no longer be changed in the app.
+
+1. Take a backup in the app (Settings, General, Backup & Restore, Export
+   Backup), and copy the data folder as well. A 4.0.0 backup can only be
+   restored by 4.0.0; if 3.7.2 may need to restore one, decrypt it first (see
+   "Backups" under migration 0021).
+2. Open Settings, General as an admin. If it warns "SECRETS_KEY does not open
+   these settings", open Integrations and enter each setting it names again
+   (the SMTP password, the Skydio API token or token id), and save. The 0021
+   downgrade stops on a setting the key does not open.
+3. In Flights, Deleted, restore or purge every flight listed (step 1 of the
+   0023 section).
+4. If 3.7.2 is to run the old way, as one container publishing its own port,
+   follow "Go back to the single-container layout" below. It changes neither
+   the version nor the data.
+5. Run the migration steps below in this order: 0023, 0022, 0021, 0020, 0019.
+   Each section ends by pointing to the next. Use the same `SECRETS_KEY` the
+   container runs with.
+6. The last step of 0019 switches the image to 3.7.2 (its row in the table
+   above). Check that Settings, General shows the admin "Drone Unit Manager
+   3.7.2" at the bottom.
+
+### Go back to the single-container layout
+
+4.0.0 moves every install behind Caddy (`docs/upgrading.md`, "4.0.0: moving
+behind Caddy"). Going back to one container that publishes its own port
+changes neither the version nor the data, and needs no migration step. Do it
+before a version rollback to 3.7.2 if the older release is to run the old way.
+
+**Docker Compose.**
+
+1. Put back the `docker-compose.yml` from before the move (from git, or the
+   3.7.2 release): one `drone-unit-manager` service with
+   `ports: - "${PORT:-3014}:8000"` and the same `dum-data` volume.
+2. In `.env`, set `PORT=3014` and `TRUSTED_PROXIES` back to your tunnel's
+   address, if any. `SITE_DOMAIN` and the `CADDY_*` and `EDGE_*` settings
+   can stay; nothing reads them then. In `docker-compose.override.yml`, if
+   you have one, remove the `caddy:` part (the old file has no such service)
+   and keep a `./data` volume override for `drone-unit-manager`.
+   If people reach the app by its address on a closed network
+   (`PUBLIC_ORIGIN=http://<host>`), set `PUBLIC_ORIGIN` to the address they
+   will now type, `http://<host>:3014`: 4.0.0 refuses sign-ins from any other
+   address. A tunnel or HTTPS address stays as it is.
+3. `docker compose up -d --remove-orphans`. The app is recreated with its
+   port, and the Caddy container is removed. Run it from the same folder, so
+   the `dum-data` volume is the same.
+4. Point the tunnel back at port 3014.
+5. The `caddy-data` and `caddy-config` volumes and the `edge` network
+   are left; remove them once you are sure
+   (`docker volume rm <folder>_caddy-data <folder>_caddy-config`).
+
+**Unraid.**
+
+1. Stop and remove the Caddy container (`dum-caddy`).
+2. Edit the Drone Unit Manager container: Network Type back to `bridge`, add
+   the Web UI Port mapping back (3014 to 8000), and set Trusted Proxies back to
+   the tunnel's address. On a closed network reached by address, set Public
+   Origin to `http://<host>:3014` too. Apply.
+3. Point the tunnel back at port 3014.
+4. `docker network rm dum-edge` once nothing uses it.
+
+The app starts with the same data either way. With a changed `PUBLIC_ORIGIN` on
+plain http, the sign-in cookie's name changes with the port, so everyone signs
+in again. With Trusted Proxies set to `172.17.0.1`, 4.0.0 logs a startup
+warning; that is expected in this layout.
+
+### Roll back a release with migration 0023 (flight soft delete)
+
+Migration 0023 adds `deleted_at` and `deleted_by_id` to `flights`. A deleted
+flight keeps its row until an admin purges it. The older release does not know
+the columns, so a flight still marked deleted would come back as live there,
+in every list, total and report.
+
+1. In the new release, before any downgrade, open Flights, then Deleted, and
+   restore or purge every flight listed. Purge refuses a flight linked to a
+   photo on legal hold: restore that one, or release the hold first. The list
+   must be empty.
+2. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0022_audit_append_only
+
+3. Check it reported
+   `Running downgrade 0023_flight_soft_delete -> 0022_audit_append_only`.
+4. Continue with "Roll back a release with migration 0022".
+
+The downgrade drops both columns. Telemetry, photo, media and incident links
+are untouched.
+
+### Roll back a release with migration 0022 (append-only audit log)
+
+Migration 0022 adds the `sealed` column, an index and two triggers to
+`audit_logs`. Run the downgrade inside the new image:
+
+1. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0021_encrypt_secret_settings
+
+2. Check it reported
+   `Running downgrade 0022_audit_append_only -> 0021_encrypt_secret_settings`.
+3. Continue with "Roll back a release with migration 0021".
+
+The downgrade loses nothing but the protection: every audit entry stays.
+
+### Roll back a release with migration 0021 (encrypted secret settings)
+
+Migration 0021 encrypts the SMTP password and the Skydio token with
+`SECRETS_KEY`. Its downgrade puts them back in plain text, so it needs the
+same `SECRETS_KEY` the container is running with. Run it inside the new
+image, after the 0022 steps:
+
+1. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0020_sign_in
+
+2. Check it reported `Running downgrade 0021_encrypt_secret_settings -> 0020_sign_in`.
+   If it stopped naming a setting the key does not open, nothing changed. The
+   app cannot save the setting at this point (see "Roll production back to
+   3.7.2", above), so bring the schema back to 4.0.0 first:
+
+        docker exec -w /app <container> alembic upgrade head
+
+   It re-applies 0022 and 0023; no flight is marked deleted. In the app, enter
+   the named setting again in Integrations and save, check that Settings,
+   General no longer warns about it, and start again at the 0023 section.
+   Restarting the container (to change `SECRETS_KEY`, say) also brings the
+   schema back to 4.0.0, as 4.0.0 migrates on start.
+3. Continue with "Roll back a release with migration 0020".
+
+Backups: 3.7.2 cannot open the encrypted `.zip.age` backups 4.0.0 writes.
+Before rolling back, decrypt the newest one on the computer that holds the
+backup secret key (`age -d -i dum-backup-key.txt -o backup.zip backup.zip.age`)
+if 3.7.2 will need to restore it, and treat the decrypted `.zip` as carefully
+as the database. Unencrypted `.zip` backups from before the upgrade restore in
+3.7.2 as before. A 4.0.0 backup also holds the SMTP password and the Skydio
+API token and token id encrypted under `SECRETS_KEY`, which `age -d` does not
+undo and 3.7.2 cannot read: after restoring one in 3.7.2, enter those settings
+again in Integrations (email and Skydio sync fail until then). The restore
+snapshots in `/app/data/backups/restore-snapshots` can be left in place.
+
+### Roll back a release with migration 0020 (sign-in codes and limits)
+
+Migration 0020 adds the sign-in tables (`auth_throttle`, `ip_blocks`,
+`trusted_addresses`, `email_codes`, `trusted_devices`, `email_changes`,
+`password_resets`, `sign_in_links`, `rate_limits`), six columns on `users`
+(`email_confirmed_at`, `last_sign_in_at`, `password_set_at`, `locked_at`,
+`code_forced_at`, `lock_reason`) and `notification_preferences.email_override_confirmed_at`.
+Run the downgrade inside the new image:
+
+1. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0019_sessions
+
+2. Check it reported `Running downgrade 0020_sign_in -> 0019_sessions`.
+3. Continue with "Roll back a release with migration 0019 (sessions)".
+
+The downgrade loses: waiting codes, reset links and address confirmations,
+trusted devices, address blocks, trusted addresses, every "confirmed" mark on
+an email address, the last sign-in times, any dormant lock and any account
+marked to need the code after many wrong passwords. Email
+addresses themselves stay. Address changes waiting for their link are lost;
+the account keeps its current address.
+
+### Roll back a release with migration 0019 (sessions)
+
+Migration 0019 creates the `sessions` table. Run the downgrade inside the new
+image before switching back:
+
+1. With the new image still running, step the schema back one revision:
+
+        docker exec -w /app <container> alembic downgrade 0018_rolling_requirements
+
+2. Check it reported `Running downgrade 0019_sessions -> 0018_rolling_requirements`.
+3. Set the Repository to the 3.7.2 image (its row in the table above) and
+   Apply. The data folder and Extra Parameters stay as they are.
+   `PUBLIC_ORIGIN` and `SECRETS_KEY` can stay; the older release ignores
+   them.
+
+The downgrade drops the `sessions` table and adds one to every account's
+`users.token_version`, the column the older release checks in its login
+tokens. A login token issued before the upgrade is therefore refused, even if
+it has not run out, so everyone signs in again on the older release. No other
+data changes. API tokens do not use that column and keep working on both,
+except that a token revoked in 4.0.0 stays revoked.
 
 ## Roll production back to 3.7.1 (from 3.7.2)
 
@@ -169,102 +365,6 @@ an older image, so a rollback needs the data folder copied before the upgrade
 
 Anything recorded in production after the upgrade is in the `failed-3.2.0`
 folder, not in the restored copy.
-
-## Roll back a release with migration 0022 (append-only audit log)
-
-4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
-Going back to 3.7.2 also needs the 0021, 0020 and 0019 steps below, in that
-order, after these.
-
-Migration 0022 adds the `sealed` column, an index and two triggers to
-`audit_logs`. An older image cannot undo it, so run the downgrade inside the
-new image:
-
-1. Copy the data folder first. A 4.0.0 backup can only be restored by 4.0.0.
-2. With the new image still running, step the schema back one revision:
-
-        docker exec -w /app <container> alembic downgrade 0021_encrypt_secret_settings
-
-3. Check it reported
-   `Running downgrade 0022_audit_append_only -> 0021_encrypt_secret_settings`.
-4. Continue with "Roll back a release with migration 0021".
-
-The downgrade loses nothing but the protection: every audit entry stays.
-
-## Roll back a release with migration 0021 (encrypted secret settings)
-
-Migration 0021 encrypts the SMTP password and the Skydio token with
-`SECRETS_KEY`. Its downgrade puts them back in plain text, so it needs the
-same `SECRETS_KEY` the container is running with. Run it inside the new
-image, after the 0022 steps:
-
-1. With the new image still running, step the schema back one revision:
-
-        docker exec -w /app <container> alembic downgrade 0020_sign_in
-
-2. Check it reported `Running downgrade 0021_encrypt_secret_settings -> 0020_sign_in`.
-   If it stopped naming a setting the key does not open, nothing changed:
-   either set the right `SECRETS_KEY` and run it again, or clear that setting
-   in the app, run it again, and enter the setting again after the rollback.
-3. Continue with "Roll back a release with migration 0020".
-
-Backups: 3.7.2 cannot open the encrypted `.zip.age` backups 4.0.0 writes.
-Before rolling back, decrypt the newest one on the computer that holds the
-backup secret key (`age -d -i dum-backup-key.txt -o backup.zip backup.zip.age`)
-if 3.7.2 will need to restore it, and treat the decrypted `.zip` as carefully
-as the database. Unencrypted `.zip` backups from before the upgrade restore in
-3.7.2 as before. The restore snapshots in
-`/app/data/backups/restore-snapshots` can be left in place.
-
-## Roll back a release with migration 0020 (sign-in codes and limits)
-
-4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
-Going back to 3.7.2 also needs the 0019 steps below, after these.
-
-Migration 0020 adds the sign-in tables (`auth_throttle`, `ip_blocks`,
-`trusted_addresses`, `email_codes`, `trusted_devices`, `email_changes`,
-`password_resets`, `sign_in_links`, `rate_limits`), six columns on `users`
-(`email_confirmed_at`, `last_sign_in_at`, `password_set_at`, `locked_at`,
-`code_forced_at`, `lock_reason`) and `notification_preferences.email_override_confirmed_at`.
-An older image cannot undo it, so run the downgrade inside the new image:
-
-1. In the app, take a backup first (Settings, General, Backup & Restore,
-   Export Backup), and copy the data folder as well.
-2. With the new image still running, step the schema back one revision:
-
-        docker exec -w /app <container> alembic downgrade 0019_sessions
-
-3. Check it reported `Running downgrade 0020_sign_in -> 0019_sessions`.
-4. Continue with "Roll back a release with migration 0019 (sessions)".
-
-The downgrade loses: waiting codes, reset links and address confirmations,
-trusted devices, address blocks, trusted addresses, every "confirmed" mark on
-an email address, the last sign-in times, any dormant lock and any account
-marked to need the code after many wrong passwords. Email
-addresses themselves stay. Address changes waiting for their link are lost;
-the account keeps its current address.
-
-## Roll back a release with migration 0019 (sessions)
-
-4.0.0 is the first release with this migration, so its rollback target is 3.7.2.
-
-Migration 0019 creates the `sessions` table. An older image cannot undo it,
-so run the downgrade inside the new image before switching back:
-
-1. In the app, take a backup first (Settings, General, Backup & Restore,
-   Export Backup), and copy the data folder as well.
-2. With the new image still running, step the schema back one revision:
-
-        docker exec -w /app <container> alembic downgrade 0018_rolling_requirements
-
-3. Check it reported `Running downgrade 0019_sessions -> 0018_rolling_requirements`.
-4. Set the Repository to the older tag and Apply. The data folder and Extra
-   Parameters stay as they are. `PUBLIC_ORIGIN` can stay; the older release
-   ignores it.
-
-The downgrade drops the `sessions` table, so everyone signs in again on the
-older release. No other data changes: the `users.token_version` column the
-older release uses was kept. API tokens keep working on both.
 
 ## Roll back a release with migration 0011 (role permissions)
 

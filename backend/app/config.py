@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import ipaddress
 import os
 import secrets
 from pathlib import Path
@@ -25,6 +26,15 @@ def normalized_origin(value: str) -> str:
             or parts.password or parts.path not in ("", "/") or parts.query or parts.fragment):
         raise ValueError("PUBLIC_ORIGIN must look like https://dum.example.gov, with no path")
     scheme, host = parts.scheme.lower(), parts.hostname.lower()
+    # A browser writes an IPv6 address compressed and a Unicode name in its
+    # ASCII (IDNA) form.
+    try:
+        host = ipaddress.ip_address(host).compressed
+    except ValueError:
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError as e:
+            raise ValueError("PUBLIC_ORIGIN has a host name that is not valid") from e
     if ":" in host:
         host = f"[{host}]"
     # A browser leaves the scheme's default port out of the Origin it sends.
@@ -100,19 +110,28 @@ class Settings(BaseSettings):
         unconfigured app never sends the cookie in the clear."""
         return not self.PUBLIC_ORIGIN.startswith("http://")
 
+    def _cookie_name(self, base: str) -> str:
+        """``__Host-<base>`` on https. On http, ``<base>_<port>``: a browser
+        does not keep cookies apart by port, so two instances on one host (for
+        example production on 3014 and staging on 3015) would otherwise sign
+        each other out."""
+        if self.secure_cookies:
+            return f"__Host-{base}"
+        return f"{base}_{urlsplit(self.PUBLIC_ORIGIN).port or 80}"
+
     @property
     def session_cookie_name(self) -> str:
-        return "__Host-dum_session" if self.secure_cookies else "dum_session"
+        return self._cookie_name("dum_session")
 
     @property
     def sign_in_cookie_name(self) -> str:
         """The cookie that ties an emailed code to the browser that entered the password."""
-        return "__Host-dum_signin" if self.secure_cookies else "dum_signin"
+        return self._cookie_name("dum_signin")
 
     @property
     def trust_cookie_name(self) -> str:
         """The cookie of a trusted device, which skips the emailed code."""
-        return "__Host-dum_trust" if self.secure_cookies else "dum_trust"
+        return self._cookie_name("dum_trust")
 
     def load_secrets_key(self) -> bytes:
         """The 32-byte key for secret settings. Raises ValueError, with a message

@@ -174,9 +174,11 @@ def get_current_user(
     """
     if credentials:
         if credentials.credentials.startswith(api_tokens_service.TOKEN_PREFIX):
-            return api_tokens_service.authenticate_api_token(
+            user = api_tokens_service.authenticate_api_token(
                 db, credentials.credentials, request.method, request.scope["path"]
             )
+            request.state.api_token = True
+            return user
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     return user_from_session_cookie(request, db)
 
@@ -185,6 +187,27 @@ def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
     """Dependency that restricts access to admin-role users only."""
     if user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    return user
+
+
+NEEDS_SESSION = "This action needs a signed-in session. API tokens cannot do it."
+
+
+def refuse_api_token(request: Request) -> None:
+    """Refuse a request signed in by an API token: evidence actions (purge,
+    legal hold release) need a person at a signed-in browser.
+
+    Raises:
+        HTTPException: 403 when the request used an API token.
+    """
+    if getattr(request.state, "api_token", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NEEDS_SESSION)
+
+
+def require_session_admin(request: Request, user: Annotated[User, Depends(require_admin)]) -> User:
+    """Dependency for admin actions on evidence: an admin, signed in with a
+    session rather than an API token."""
+    refuse_api_token(request)
     return user
 
 
@@ -217,10 +240,11 @@ def _own_user_out(db: Session, user: User) -> UserOut:
 _DUMMY_HASH = "$2b$12$tYed0VZP9TYZnGi8GM9ciui5Mm6TZ61SIzb5EKZewqo5gVGMFz/0"
 
 _warned_untrusted_proxy = False
+_untrusted_forwarding_peer: str | None = None
 
 
 @lru_cache(maxsize=4)
-def _trusted_networks(spec: str) -> tuple:
+def trusted_networks(spec: str) -> tuple:
     """Parse the comma-separated TRUSTED_PROXIES CIDR list (cached per value).
 
     A malformed entry is skipped with a warning rather than raised, so a typo in
@@ -243,7 +267,7 @@ def _is_trusted_proxy(host: str) -> bool:
         addr = ip_address(host)
     except ValueError:
         return False
-    return any(addr in net for net in _trusted_networks(settings.TRUSTED_PROXIES))
+    return any(addr in net for net in trusted_networks(settings.TRUSTED_PROXIES))
 
 
 def _client_ip(request) -> str:
@@ -295,18 +319,27 @@ def _forwarded_ip(request) -> str | None:
 
 
 def _warn_untrusted_forwarding(request, peer: str) -> None:
-    """Log once when forwarding headers arrive from a peer that is not trusted,
-    the sign of a reverse proxy that TRUSTED_PROXIES does not name yet. Until
-    it does, every client behind that proxy shares one login rate limit."""
-    global _warned_untrusted_proxy
+    """Note a peer that sends forwarding headers but is not trusted, the sign of
+    a reverse proxy that TRUSTED_PROXIES does not name yet. Until it does, every
+    client behind that proxy shares one login rate limit. The newest such peer
+    is kept for the health warnings; the log says it once."""
+    global _warned_untrusted_proxy, _untrusted_forwarding_peer
+    if not any(request.headers.get(h) for h in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip")):
+        return
+    _untrusted_forwarding_peer = peer
     if _warned_untrusted_proxy:
         return
-    if any(request.headers.get(h) for h in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip")):
-        _warned_untrusted_proxy = True
-        logger.warning(
-            "Forwarding headers arrived from %s, which is not in TRUSTED_PROXIES, so they are "
-            "ignored and clients behind it share one rate limit. Set TRUSTED_PROXIES to that "
-            "proxy's address to use the real client address.", peer)
+    _warned_untrusted_proxy = True
+    logger.warning(
+        "Forwarding headers arrived from %s, which is not in TRUSTED_PROXIES, so they are "
+        "ignored and clients behind it share one rate limit. Set TRUSTED_PROXIES to that "
+        "proxy's address to use the real client address.", peer)
+
+
+def untrusted_forwarding_peer() -> str | None:
+    """The last peer that sent forwarding headers without being trusted, since
+    the app started; None when there has been none."""
+    return _untrusted_forwarding_peer
 
 
 def _validate_password(password: str):
@@ -552,14 +585,38 @@ def _refuse_locked(db: Session, user: User, client_ip: str) -> None:
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCOUNT_LOCKED)
 
 
+def _refuse_if_password_changed(db: Session, user_id: int, verified_hash: str) -> None:
+    """401 when the account's password hash is no longer ``verified_hash``.
+
+    Writes the pending session first, so on SQLite this transaction holds the
+    database's write lock and reads the latest commit; on PostgreSQL the row
+    lock makes a reset in flight finish first. Either way a reset either lands
+    before this read and is seen, or waits for this commit and then ends the
+    new session with the rest."""
+    db.flush()
+    current = db.query(User.password_hash).filter(User.id == user_id).with_for_update().scalar()
+    if current != verified_hash:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+
+
 def complete_sign_in(db: Session, request: Request, response: Response, user: User,
-                     trusted_until: datetime | None = None, details: str = "Successful login") -> LoginResponse:
+                     trusted_until: datetime | None = None, details: str = "Successful login",
+                     verified_hash: str | None = None) -> LoginResponse:
     """Start the session once every step is done, record the sign-in, and clear
-    the account's failed-password counts."""
+    the account's failed-password counts.
+
+    ``verified_hash`` is the password hash the sign-in was checked against. A
+    password change or reset that lands between that check and this commit
+    ends only the sessions that exist when it runs, so the hash is read again
+    here, under the write lock the new session takes, and the sign-in is
+    refused if it changed."""
     from app.services.audit import log_action
     client_ip = _client_ip(request)
     set_actor(db, user)
     start_session(db, response, request, user, trusted_until)
+    if verified_hash is not None:
+        _refuse_if_password_changed(db, user.id, verified_hash)
     user.last_sign_in_at = policy.now_utc()
     user.code_forced_at = None
     log_action(db, user.id, user.display_name, "login", "auth", ip_address=client_ip, details=details)
@@ -569,8 +626,11 @@ def complete_sign_in(db: Session, request: Request, response: Response, user: Us
     return LoginResponse(status="signed_in", user=_own_user_out(db, user))
 
 
-def send_sign_in_code(db: Session, request: Request, response: Response, user: User) -> LoginResponse:
-    """Email a new code to the account's address and tie it to this browser."""
+def send_sign_in_code(db: Session, request: Request, response: Response, user: User,
+                      verified_hash: str | None = None) -> LoginResponse:
+    """Email a new code to the account's address and tie it to this browser.
+    With ``verified_hash``, as complete_sign_in: no code for a password that
+    changed since it was checked."""
     from app.services.audit import log_action
     if not (user.email or "").strip():
         set_actor(db, user)
@@ -582,6 +642,8 @@ def send_sign_in_code(db: Session, request: Request, response: Response, user: U
     if not sent.ok:
         _refuse(sent.retry_after, "Too many sign-in codes were sent to this account.")
     challenge, code = email_codes.issue(db, user)
+    if verified_hash is not None:
+        _refuse_if_password_changed(db, user.id, verified_hash)
     db.commit()
     if not auth_mail.send_code(db, user.email, code):
         raise HTTPException(status_code=503, detail=CODE_NOT_SENT)
@@ -626,6 +688,8 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
                    details=f"Failed login attempt for '{req.username}'")
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+    # What the password was checked against, before anything below commits.
+    verified_hash = user.password_hash
     if not user.is_active:
         # Same answer as a wrong password: a distinct message would confirm the
         # password was right. The attempt is still recorded for the audit trail.
@@ -639,8 +703,9 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     trust = trusted_devices.find(db, request.cookies.get(settings.trust_cookie_name), user.id)
     # Many failed passwords marked the account: the code, whatever the role or device.
     if user.code_forced_at is not None or (trust is None and policy.role_needs_code(db, user.role)):
-        return send_sign_in_code(db, request, response, user)
-    return complete_sign_in(db, request, response, user, trust.expires_at if trust else None)
+        return send_sign_in_code(db, request, response, user, verified_hash)
+    return complete_sign_in(db, request, response, user, trust.expires_at if trust else None,
+                            verified_hash=verified_hash)
 
 
 @router.post("/login/code", response_model=LoginResponse, responses=responses(400, 401, 403, 429),
@@ -655,15 +720,18 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
     if row is None:
         raise HTTPException(status_code=400, detail=SIGN_IN_EXPIRED)
     user = db.get(User, row.user_id)
+    # The password the code follows, before the commits below reload the user.
+    verified_hash = user.password_hash
     attempt = policy.take_attempt("code_verify", str(user.id))
     if not attempt.ok:
         _refuse(attempt.retry_after, "Too many code attempts for this account.")
+    # Read before the check commits: a resend may remove the row after that.
+    code_email = row.email
     result = email_codes.check(db, row, challenge, req.code)
     if result == email_codes.USED_UP:
         raise HTTPException(status_code=400, detail="Too many wrong codes. Sign in again to get a new code.")
     if result == email_codes.WRONG:
         raise HTTPException(status_code=400, detail="That code is not right. Check the newest email and try again.")
-    code_email = row.email
     email_codes.end_codes(db, user.id)
     db.commit()
     client_ip = _client_ip(request)
@@ -671,8 +739,10 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
     if policy.check_dormant(db, user):
         _refuse_locked(db, user, client_ip)
-    if user.email_confirmed_at is None and code_email and code_email == user.email:
-        # The code reached the address, which proves it.
+    if user.email_confirmed_at is None and code_email and code_email == user.email \
+            and not email_change.address_taken(db, code_email, user.id):
+        # The code reached the address, which proves it, unless another
+        # account already holds it confirmed: then it stays unconfirmed.
         user.email_confirmed_at = policy.now_utc()
     trusted_until = None
     days = policy.trusted_device_days(db)
@@ -680,7 +750,8 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
         raw, trusted_until = trusted_devices.trust(db, user.id, days)
         _set_cookie(response, settings.trust_cookie_name, raw, days * 86400)
     _drop_cookie(response, settings.sign_in_cookie_name)
-    return complete_sign_in(db, request, response, user, trusted_until, "Successful login with an emailed code")
+    return complete_sign_in(db, request, response, user, trusted_until, "Successful login with an emailed code",
+                            verified_hash=verified_hash)
 
 
 @router.post("/login/resend", response_model=LoginResponse, responses=responses(400, 429, 503),
@@ -821,7 +892,7 @@ def request_email_change(data: EmailChangeRequest, request: Request,
     return _own_user_out(db, user)
 
 
-@router.post("/email-change/confirm", responses=responses(400, 429),
+@router.post("/email-change/confirm", responses=responses(400, 409, 429),
              dependencies=[Depends(rate_limits.ceiling("link"))])
 def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     """Open a confirmation link: the new address takes effect and counts as
@@ -836,7 +907,12 @@ def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
     if current is not None and current.user_id == row.user_id:
         keep = current.id
     purpose = row.purpose
-    user, ended = email_change.confirm(db, row, keep)
+    try:
+        user, ended = email_change.confirm(db, row, keep)
+    except email_change.AddressInUse:
+        db.rollback()  # The link stays usable.
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN + " Ask an administrator to change one of them, "
+                                                                  "then open this link again.") from None
     db.commit()
     if user is None:
         raise HTTPException(status_code=400, detail=LINK_USED)
@@ -976,14 +1052,29 @@ def _admin_email_change(target: User, changes: dict, email: str | None) -> str |
 
 def _end_access_after_change(db: Session, target: User, changes: dict, keep_session_id: int | None) -> None:
     """A role, active or email change takes effect now, not when the user's
-    sessions run out; ``keep_session_id`` (an admin editing themselves) stays.
-    Deactivation and a new address also forget trusted devices and end waiting
-    codes, so the next sign-in needs a code at the current address."""
+    sessions run out; ``keep_session_id`` (an admin editing themselves) stays,
+    as an ordinary session when trusted devices are forgotten. Deactivation and
+    a new address also forget trusted devices and end waiting codes, so the next
+    sign-in needs a code at the current address. A new address set here also
+    ends every confirmation link still waiting for the account: an older one
+    would otherwise put back the address it was sent to."""
     if changes.keys() & {"role", "is_active", "email"}:
         sessions_service.end_sessions(db, target.id, keep_id=keep_session_id)
     if "email" in changes or ("is_active" in changes and not target.is_active):
         trusted_devices.forget(db, target.id)
+        sessions_service.end_trust(db, keep_session_id)
         email_codes.end_codes(db, target.id)
+    if "email" in changes:
+        email_change.end_pending(db, target.id)
+
+
+def _revoke_tokens_after_change(db: Session, target: User, changes: dict, admin: User) -> None:
+    """A token works only for an active admin, so deactivating or demoting its
+    owner revokes it for good, in the same transaction as the change."""
+    if "is_active" in changes and not target.is_active:
+        api_tokens_service.revoke_owner_tokens(db, target, admin, "owner deactivated")
+    elif "role" in changes and target.role != "admin":
+        api_tokens_service.revoke_owner_tokens(db, target, admin, "owner is no longer an admin")
 
 
 @router.patch("/users/{user_id}", response_model=UserOut, responses=responses(400, 404, 409, 503))
@@ -1022,6 +1113,7 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
                    target.username, changes=changes)
+    _revoke_tokens_after_change(db, target, changes, admin)
     db.commit()
     if confirmed_change:
         start_email_change(db, target, confirmed_change, actor=admin)

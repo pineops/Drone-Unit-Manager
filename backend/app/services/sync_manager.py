@@ -25,6 +25,7 @@ from app.models.pilot import Pilot
 from app.models.setting import Setting
 from app.services.audit_capture import machine_run
 from app.services.flight_delete import delete_flights, purge_flight_telemetry
+from app.services import outside_services
 from app.services.local_time import display_zone, local_flight_date
 
 logger = logging.getLogger(__name__)
@@ -634,12 +635,17 @@ def _enrich_each(flights: list[Flight], provider, creds, db: Session) -> tuple[i
 def _geocode_missing_addresses(db: Session, flights: list[Flight]) -> None:
     """Reverse-geocode flights that have coordinates but no address. Call with
     nothing pending, so the Nominatim requests hold no write lock."""
+    if not outside_services.enabled(db, outside_services.ADDRESS_LOOKUP):
+        return
     geocode_targets = [
         f for f in flights
         if not f.takeoff_address and f.takeoff_lat and f.takeoff_lon
     ]
     geocoded_count = 0
     for flight in geocode_targets:
+        # Checked before each request: turned off mid-pass, the rest send nothing.
+        if not outside_services.enabled_now(outside_services.ADDRESS_LOOKUP):
+            break
         address = _reverse_geocode(flight.takeoff_lat, flight.takeoff_lon)
         if address:
             flight.takeoff_address = address

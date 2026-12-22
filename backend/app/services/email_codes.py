@@ -62,22 +62,28 @@ def find(db: Session, challenge: str | None, now: datetime | None = None) -> Ema
 
 def check(db: Session, row: EmailCode, challenge: str, code: str) -> str:
     """Count one try, then compare. RIGHT, WRONG, or USED_UP when this wrong
-    try was the last one or none were left (the code is removed). Commits."""
+    try was the last one or none were left (the code is removed), or when a
+    resend removed it meanwhile. Commits."""
+    # The commit below expires row, and a resend may delete it before it is
+    # read again: from here on it is read by id, and a missing row is used up.
+    row_id = row.id
     counted = (
-        db.query(EmailCode).filter(EmailCode.id == row.id, EmailCode.attempts < MAX_TRIES)
+        db.query(EmailCode).filter(EmailCode.id == row_id, EmailCode.attempts < MAX_TRIES)
         .update({EmailCode.attempts: EmailCode.attempts + 1}, synchronize_session=False)
     )
     if not counted:
-        db.query(EmailCode).filter(EmailCode.id == row.id).delete(synchronize_session=False)
+        db.query(EmailCode).filter(EmailCode.id == row_id).delete(synchronize_session=False)
         db.commit()
         return USED_UP
     db.commit()
+    stored = db.query(EmailCode.code_hash, EmailCode.attempts).filter(EmailCode.id == row_id).first()
+    if stored is None:
+        return USED_UP
     digits = normalize(code)
-    if digits is not None and hmac.compare_digest(_code_hash(challenge, digits).encode(), row.code_hash.encode()):
+    if digits is not None and hmac.compare_digest(_code_hash(challenge, digits).encode(), stored.code_hash.encode()):
         return RIGHT
-    tries = db.query(EmailCode.attempts).filter(EmailCode.id == row.id).scalar()
-    if tries is None or tries >= MAX_TRIES:
-        db.query(EmailCode).filter(EmailCode.id == row.id).delete(synchronize_session=False)
+    if stored.attempts >= MAX_TRIES:
+        db.query(EmailCode).filter(EmailCode.id == row_id).delete(synchronize_session=False)
         db.commit()
         return USED_UP
     return WRONG

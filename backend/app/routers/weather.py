@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.deps import DBSession, CurrentUser
 from app.models.setting import Setting
 from app.responses import responses
+from app.services import outside_services
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/weather", tags=["weather"])
@@ -189,7 +190,13 @@ def get_weather_briefing(
     lat: Annotated[float, Query(ge=-90, le=90)],
     lon: Annotated[float, Query(ge=-180, le=180)],
 ):
-    """Get comprehensive weather briefing for a GPS location."""
+    """Get comprehensive weather briefing for a GPS location.
+
+    Each source is asked only while its Settings switch is on; a source that is
+    off is named in ``off`` so the page can say so instead of showing an error.
+    """
+    aviation_on = outside_services.enabled(db, outside_services.AVIATION_WEATHER)
+    forecast_on = outside_services.enabled(db, outside_services.FORECAST_WEATHER)
     result = {
         "location": {"lat": lat, "lon": lon},
         "metar": None,
@@ -197,23 +204,26 @@ def get_weather_briefing(
         "local_weather": None,
         "advisory": {"status": "unknown", "reasons": []},
         "station": None,
+        "off": {"aviation": not aviation_on, "forecast": not forecast_on},
     }
 
-    try:
-        aviation_data = _fetch_metar_taf(lat, lon)
-        result["metar"] = aviation_data["metar"]
-        result["taf"] = aviation_data["taf"]
-        result["station"] = aviation_data["station"]
-    except Exception as exc:
-        logger.warning("METAR/TAF fetch failed: %s", exc)
+    if aviation_on:
+        try:
+            aviation_data = _fetch_metar_taf(lat, lon)
+            result["metar"] = aviation_data["metar"]
+            result["taf"] = aviation_data["taf"]
+            result["station"] = aviation_data["station"]
+        except Exception as exc:
+            logger.warning("METAR/TAF fetch failed: %s", exc)
 
-    try:
-        local_weather, forecast = _fetch_local_weather(lat, lon)
-        result["local_weather"] = local_weather
-        if forecast:
-            result["forecast"] = forecast
-    except Exception as exc:
-        logger.warning("Open-Meteo fetch failed: %s", exc)
+    if forecast_on:
+        try:
+            local_weather, forecast = _fetch_local_weather(lat, lon)
+            result["local_weather"] = local_weather
+            if forecast:
+                result["forecast"] = forecast
+        except Exception as exc:
+            logger.warning("Open-Meteo fetch failed: %s", exc)
 
     thresholds = _get_thresholds(db)
     result["advisory"] = _compute_advisory(result, thresholds)
@@ -307,15 +317,20 @@ def _compute_advisory(data, thresholds=None):
     lw = data.get("local_weather") or {}
     metar = data.get("metar") or {}
     t = thresholds or DEFAULT_THRESHOLDS
+    off = data.get("off") or {}
 
     if not lw and not metar:
+        if off.get("aviation") and off.get("forecast"):
+            return {"status": "unknown", "reasons": ["Weather sources are off in Settings"]}
         return {"status": "unknown", "reasons": ["No weather data available for this location"]}
     if not metar:
         status = "caution"
-        reasons.append("No METAR observation nearby: flight category, ceiling and visibility not checked")
+        source = "Aviation weather is off in Settings" if off.get("aviation") else "No METAR observation nearby"
+        reasons.append(f"{source}: flight category, ceiling and visibility not checked")
     if not lw:
         status = "caution"
-        reasons.append("Local forecast unavailable: temperature and precipitation not checked")
+        source = "Forecast weather is off in Settings" if off.get("forecast") else "Local forecast unavailable"
+        reasons.append(f"{source}: temperature and precipitation not checked")
 
     wind = lw.get("wind_speed_mph") or (metar.get("wind_speed_kt", 0) or 0) * 1.151
     gusts = lw.get("wind_gusts_mph") or (metar.get("wind_gust_kt", 0) or 0) * 1.151

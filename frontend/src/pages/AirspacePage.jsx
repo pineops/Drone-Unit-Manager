@@ -3,11 +3,13 @@
  * Click anywhere on the map to set your location and search radius.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMap, useMapEvents } from 'react-leaflet'
+import { MapContainer, Marker, Popup, Circle, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
+import { MapTiles } from '@/components/MapTiles'
 import { api } from '@/api/client'
 import { useToast } from '@/contexts/ToastContext'
 import { resolveOrgLocation } from '@/lib/location'
+import { ADSB, OFF_MESSAGES, useOutsideService } from '@/lib/outsideServices'
 import { aircraftIconHtml, numericTrack } from '@/lib/aircraft'
 import { Radar, RefreshCw, Plane, MapPin } from 'lucide-react'
 
@@ -101,6 +103,8 @@ export default function AirspacePage() {
   const [lastFetch, setLastFetch] = useState(null)
   const [mapCenter, setMapCenter] = useState(DEFAULT_CENTER)
   const intervalRef = useRef(null)
+  // With ADS-B off in Settings the page sends no location and says why.
+  const adsbOff = useOutsideService(ADSB) === false
 
   // Save settings to localStorage
   useEffect(() => {
@@ -124,7 +128,7 @@ export default function AirspacePage() {
 
   const fetchAircraft = useCallback(async (point, manual = false) => {
     const p = point || selectedPoint
-    if (!p) return
+    if (!p || adsbOff) return
     const radiusNm = Math.round(radius * MILES_TO_NM)
 
     setLoading(true)
@@ -140,7 +144,7 @@ export default function AirspacePage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedPoint, radius, toast])
+  }, [selectedPoint, radius, toast, adsbOff])
 
   // Auto-refresh interval
   useEffect(() => {
@@ -224,7 +228,7 @@ export default function AirspacePage() {
           {/* Refresh Button */}
           <button
             onClick={() => fetchAircraft(null, true)}
-            disabled={loading || !selectedPoint}
+            disabled={loading || !selectedPoint || adsbOff}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
           >
             {loading ? (
@@ -245,6 +249,12 @@ export default function AirspacePage() {
         </div>
       </div>
 
+      {adsbOff && (
+        <p role="note" className="bg-card border border-border rounded-xl px-4 py-3 text-sm text-foreground">
+          {OFF_MESSAGES[ADSB]} No location is sent and no aircraft are shown.
+        </p>
+      )}
+
       {/* Map */}
       <div className="relative isolate" style={{ height: 'calc(100vh - 230px)', minHeight: '400px' }}>
         <div className="rounded-xl overflow-hidden border border-border h-full relative z-0">
@@ -254,10 +264,7 @@ export default function AirspacePage() {
             style={{ height: '100%', width: '100%' }}
             scrollWheelZoom={true}
           >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
+            <MapTiles />
             <RecenterMap center={mapCenter} />
             <MapClickHandler onMapClick={handleMapClick} />
 
@@ -333,7 +340,7 @@ export default function AirspacePage() {
         </div>
 
         {/* Initial prompt overlay */}
-        {!selectedPoint && aircraft.length === 0 && !loading && (
+        {!selectedPoint && aircraft.length === 0 && !loading && !adsbOff && (
           <div className="absolute inset-0 flex items-center justify-center z-[1000] pointer-events-none">
             <div className="bg-card/95 border border-border rounded-xl p-8 text-center shadow-lg">
               <Radar className="w-10 h-10 text-primary mx-auto mb-3" />

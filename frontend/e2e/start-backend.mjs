@@ -79,7 +79,7 @@ proc = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--port', '8000'], {
     // A fresh key per run, for the encrypted secret settings.
     SECRETS_KEY: randomBytes(32).toString('base64'),
     // The browser reaches the app through the Vite dev server, which proxies
-    // /api here. Plain http, so the cookie is dum_session without Secure.
+    // /api here. Plain http, so the cookie is dum_session_5173 without Secure.
     PUBLIC_ORIGIN: 'http://localhost:5173',
     TZ: 'America/Chicago',
   },

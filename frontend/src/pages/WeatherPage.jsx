@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { api } from '@/api/client'
 import { useToast } from '@/contexts/ToastContext'
 import { resolveOrgLocation } from '@/lib/location'
+import { ADDRESS_LOOKUP, AVIATION_WEATHER, FORECAST_WEATHER, OFF_MESSAGES, useOutsideService } from '@/lib/outsideServices'
 import {
   CloudSun, MapPin, Wind, Thermometer, Droplets, Eye, Cloud,
   CheckCircle, AlertTriangle, XCircle, ChevronDown, ChevronUp,
@@ -43,6 +44,8 @@ export default function WeatherPage() {
   // was last typed; Check Weather then uses the coordinates, not the address.
   const [coordsChosen, setCoordsChosen] = useState(false)
   const [briefing, setBriefing] = useState(null)
+  // With address lookup off, the location field takes coordinates only.
+  const lookupOff = useOutsideService(ADDRESS_LOOKUP) === false
   const [loading, setLoading] = useState(false)
   const [showMetar, setShowMetar] = useState(false)
   const [showTaf, setShowTaf] = useState(false)
@@ -82,6 +85,9 @@ export default function WeatherPage() {
       const { lat, lon, name } = resolveOrgLocation(settings)
       setCoords({ lat: String(lat), lon: String(lon) })
       setAddressInput(name)
+      // The default's coordinates, not an address to look up: Check Weather
+      // uses them as they are, with address lookup on or off.
+      setCoordsChosen(true)
       setLoading(true)
       try {
         const data = await api.get(`/weather/briefing?lat=${lat}&lon=${lon}`)
@@ -131,6 +137,10 @@ export default function WeatherPage() {
     }
     // Not coordinates: geocode it as an address.
     const q = addressInput.trim()
+    if (q.length >= 2 && lookupOff) {
+      toast.error(`${OFF_MESSAGES[ADDRESS_LOOKUP]} Enter coordinates as "lat, lon".`)
+      return
+    }
     if (q.length >= 2) {
       setLoading(true)
       try {
@@ -140,7 +150,7 @@ export default function WeatherPage() {
         await fetchBriefing(r.lat, r.lon)
       } catch (err) {
         setLoading(false)
-        toast.error(err.message?.includes('No match') ? 'No match for that address' : 'Address lookup failed')
+        toast.error(err.message?.includes('No match') ? 'No match for that address' : (err.message || 'Address lookup failed'))
       }
       return
     }
@@ -183,14 +193,22 @@ export default function WeatherPage() {
 
             <form onSubmit={handleSubmit} className="space-y-3">
               <div>
-                <label htmlFor="coordinates-or-address" className="block text-xs font-medium text-muted-foreground mb-1">Coordinates or Address</label>
+                <label htmlFor="coordinates-or-address" className="block text-xs font-medium text-muted-foreground mb-1">
+                  {lookupOff ? 'Coordinates' : 'Coordinates or Address'}
+                </label>
                 <input id="coordinates-or-address"
                   type="text"
                   value={addressInput}
                   onChange={e => { setAddressInput(e.target.value); setCoordsChosen(false) }}
-                  placeholder="Address, or 40.7128, -74.0060"
+                  placeholder={lookupOff ? '40.7128, -74.0060' : 'Address, or 40.7128, -74.0060'}
+                  aria-describedby={lookupOff ? 'address-lookup-off' : undefined}
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 />
+                {lookupOff && (
+                  <p id="address-lookup-off" className="text-xs text-muted-foreground mt-1">
+                    {OFF_MESSAGES[ADDRESS_LOOKUP]} Enter coordinates, or pick a point on the map.
+                  </p>
+                )}
               </div>
 
               <LocationPickerMap
@@ -199,7 +217,10 @@ export default function WeatherPage() {
                 onSelect={async (newLat, newLon) => {
                   setCoords({ lat: newLat.toFixed(6), lon: newLon.toFixed(6) })
                   setCoordsChosen(true)
-                  // Fill the address field from the clicked point (best effort).
+                  // The old name no longer fits; fill it from the clicked point (best
+                  // effort), or leave it empty so the coordinates label the location.
+                  setAddressInput('')
+                  if (lookupOff) return
                   try {
                     const r = await api.get(`/geocode/reverse?lat=${newLat}&lon=${newLon}`)
                     if (r?.display_name) setAddressInput(r.display_name)
@@ -315,6 +336,18 @@ export default function WeatherPage() {
                   ))}
                 </div>
               </div>
+
+              {/* Sources an admin turned off: say so, rather than show blanks as an error. */}
+              {(briefing.off?.aviation || briefing.off?.forecast) && (
+                <div role="note" className="bg-card border border-border rounded-xl p-4 text-sm text-foreground space-y-1">
+                  {briefing.off.aviation && (
+                    <p>{OFF_MESSAGES[AVIATION_WEATHER]} METAR, TAF, visibility and ceiling are not shown.</p>
+                  )}
+                  {briefing.off.forecast && (
+                    <p>{OFF_MESSAGES[FORECAST_WEATHER]} Current conditions and the hourly forecast are not shown.</p>
+                  )}
+                </div>
+              )}
 
               {/* Current Conditions */}
               <div className="bg-card border border-border rounded-xl overflow-hidden">

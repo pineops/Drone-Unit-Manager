@@ -33,7 +33,10 @@ from tests.age_helpers import decrypt
 IMPORT_URL = "/api/backup/import"
 EXPORT_URL = "/api/backup/export"
 OTHER_SECRET = "AGE-SECRET-KEY-1" + "Q" * 58
-RECIPIENT = "age1" + "q" * 58
+# The example recipient in age's own README: a real public key, checksum included.
+RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+# The same key with its last character changed: the right shape, a wrong checksum.
+TYPO = RECIPIENT[:-1] + "q"
 # Kept before the suite points snapshots at each test's own folder.
 REAL_SNAPSHOT_DIR = restore_snapshot.snapshot_dir
 
@@ -69,6 +72,31 @@ def test_key_formats_are_checked():
     assert not age_crypto.valid_recipient(OTHER_SECRET)
     assert age_crypto.valid_identity(OTHER_SECRET)
     assert not age_crypto.valid_identity(RECIPIENT)
+
+
+@pytest.mark.parametrize("value", [
+    TYPO,
+    RECIPIENT[:10] + ("q" if RECIPIENT[10] != "q" else "p") + RECIPIENT[11:],
+    "age1" + "q" * 58,
+])
+def test_a_public_key_with_a_wrong_checksum_is_refused(value):
+    """The shape alone lets a one-character typo through; age would then refuse
+    it at the first backup. BIP-173 bech32 catches any one changed character."""
+    assert age_crypto.valid_recipient(value) is False
+
+
+def test_the_checksum_follows_bip173():
+    """The BIP-173 test vectors: valid strings pass, a changed character fails."""
+    assert age_crypto.bech32_checksum_ok("A12UEL5L")
+    assert age_crypto.bech32_checksum_ok("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+    assert not age_crypto.bech32_checksum_ok("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5")
+    assert not age_crypto.bech32_checksum_ok("A12UEL5LX")
+
+
+def test_a_mistyped_public_key_is_refused_when_saved(client, admin_headers):
+    resp = client.put("/api/settings", headers=admin_headers, json={"key": "backup_public_key", "value": TYPO})
+    assert resp.status_code == 422
+    assert "age public key" in resp.json()["detail"]
 
 
 def test_the_public_key_setting_is_validated(client, admin_headers, age_keys):
@@ -345,3 +373,33 @@ def test_restore_without_age_changes_nothing(client, db, admin_headers, age_keys
     assert resp.status_code == 500
     assert "cannot be opened on this server" in resp.json()["detail"]
     assert _pilots(db) == ["Later"]
+
+
+def test_age_reads_the_public_key_from_a_pipe_not_its_command_line(monkeypatch, age_keys, tmp_path):
+    """The public key reaches age as data (a recipients file on a pipe), so no
+    value from Settings or the command line is ever an argument of age. Both
+    ways of encrypting still produce a file the secret key opens."""
+    public, secret = age_keys
+    real_popen = age_crypto.subprocess.Popen
+    commands = []
+
+    def recording_popen(args, **kwargs):
+        commands.append(list(args))
+        return real_popen(args, **kwargs)
+
+    monkeypatch.setattr(age_crypto.subprocess, "Popen", recording_popen)
+
+    streamed = b"".join(age_crypto.encrypt_stream(iter([b"streamed"]), public))
+    with open(tmp_path / "out.age", "wb") as out:
+        with age_crypto.encrypting_to(public, out) as encrypted:
+            encrypted.write(b"to a file")
+
+    assert decrypt(streamed, secret) == b"streamed"
+    assert decrypt((tmp_path / "out.age").read_bytes(), secret) == b"to a file"
+    # Opening the files runs age too (subprocess.run goes through Popen); only the encrypting runs matter here.
+    encrypting = [command for command in commands if "--encrypt" in command]
+    assert len(encrypting) == 2
+    for command in encrypting:
+        assert public not in command
+        assert "--recipient" not in command
+        assert "--recipients-file" in command

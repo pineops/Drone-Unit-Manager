@@ -185,7 +185,7 @@ def test_cookie_on_a_plain_http_origin_drops_secure_and_the_prefix(client, pilot
                        json={"username": "pilot", "password": PILOT_PASSWORD})
 
     cookie = resp.headers["set-cookie"]
-    assert cookie.startswith("dum_session=")
+    assert cookie.startswith("dum_session_5173=")
     attributes = {part.strip().lower() for part in cookie.split(";")[1:]}
     assert {"httponly", "path=/", "samesite=lax"} <= attributes
     assert "secure" not in attributes
@@ -460,6 +460,13 @@ def test_cross_site_check_needs_public_origin(monkeypatch):
     ("http://192.0.2.10:8000", "http://192.0.2.10:8000"),
     ("http://[::1]:8000", "http://[::1]:8000"),
     (" https://dum.example.gov ", "https://dum.example.gov"),
+    # As a browser sends them: IPv6 compressed, a Unicode name in IDNA ASCII.
+    ("http://[0:0:0:0:0:0:0:1]:3014", "http://[::1]:3014"),
+    ("https://[2001:DB8:0:0:0:0:0:1]", "https://[2001:db8::1]"),
+    ("https://[2001:db8::1]:443", "https://[2001:db8::1]"),
+    ("https://bücher.example", "https://xn--bcher-kva.example"),
+    ("http://BÜCHER.example:3014", "http://xn--bcher-kva.example:3014"),
+    ("https://xn--bcher-kva.example", "https://xn--bcher-kva.example"),
 ])
 def test_public_origin_is_normalized(value, expected):
     assert normalized_origin(value) == expected
@@ -474,6 +481,7 @@ def test_public_origin_is_normalized(value, expected):
     "https://user:pass@dum.example.gov",
     "https://dum.example.gov:99999",
     "https://",
+    "https://" + "a" * 64 + ".example",
 ])
 def test_public_origin_must_be_an_origin(value):
     with pytest.raises(ValueError):
@@ -504,6 +512,41 @@ def test_unset_public_origin_still_marks_the_cookie_secure(monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "")
     assert settings.secure_cookies
     assert settings.session_cookie_name == "__Host-dum_session"
+
+
+@pytest.mark.parametrize("origin, suffix", [
+    ("http://192.0.2.10:3014", "_3014"),
+    ("http://192.0.2.10:3015", "_3015"),
+    ("http://dum.example.gov", "_80"),
+])
+def test_plain_http_cookie_names_carry_the_port(monkeypatch, origin, suffix):
+    """Two instances on one host, told apart only by port, must not share a
+    cookie: a browser does not keep cookies apart by port."""
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", origin)
+    assert settings.session_cookie_name == f"dum_session{suffix}"
+    assert settings.sign_in_cookie_name == f"dum_signin{suffix}"
+    assert settings.trust_cookie_name == f"dum_trust{suffix}"
+
+
+def test_https_cookie_names_keep_the_host_prefix(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "https://dum.example.gov:8443")
+    assert settings.session_cookie_name == "__Host-dum_session"
+    assert settings.sign_in_cookie_name == "__Host-dum_signin"
+    assert settings.trust_cookie_name == "__Host-dum_trust"
+
+
+def test_signing_in_on_one_port_leaves_the_other_instance_signed_in(client, pilot_user, monkeypatch):
+    """Production on 3014 and staging on 3015 of one host: a sign-in to one
+    sets a cookie the other does not read, so it cannot replace the other's."""
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://192.0.2.10:3014")
+    production = client.post("/api/auth/login", headers={"Origin": "http://192.0.2.10:3014"},
+                             json={"username": "pilot", "password": PILOT_PASSWORD})
+    assert production.headers["set-cookie"].startswith("dum_session_3014=")
+
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://192.0.2.10:3015")
+    staging = client.post("/api/auth/login", headers={"Origin": "http://192.0.2.10:3015"},
+                          json={"username": "pilot", "password": PILOT_PASSWORD})
+    assert staging.headers["set-cookie"].startswith("dum_session_3015=")
 
 
 def test_a_bearer_that_is_not_an_api_token_gets_no_exemption(bare, admin_user):

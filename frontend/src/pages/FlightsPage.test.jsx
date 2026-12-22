@@ -458,12 +458,50 @@ describe('FlightsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete' }))  // toolbar button opens confirm
     // The confirm dialog adds a second "Delete" button; the dialog's is the last.
-    await screen.findByText(/Permanently delete 1 selected flight/)
+    await screen.findByText(/Move 1 selected flight\(s\) to Deleted/)
     const deletes = screen.getAllByRole('button', { name: 'Delete' })
     await user.click(deletes[deletes.length - 1])
 
     await screen.findByRole('link', { name: 'Jane Doe' })  // reloaded
     expect(bulkBody).toEqual({ flight_ids: [1] })
+  })
+
+  it('bulk delete refuses more than 100 flights and says why', async () => {
+    const many = Array.from({ length: 101 }, (_, i) => ({ ...FLIGHTS[0], id: i + 1, external_id: `ext${i + 1}` }))
+    mockMount({ flights: () => HttpResponse.json({ flights: many, total: many.length, total_pages: 1 }) })
+    await selectEveryRow()
+
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByText('Delete takes at most 100 flights at a time.')).toBeInTheDocument()
+  })
+
+  it('Deleted lists deleted flights and restores one', async () => {
+    let restored = null
+    mockMount()
+    server.use(
+      http.get('/api/flights/deleted', () => HttpResponse.json([
+        { id: 9, name: 'Flight ext9', date: '2026-05-03', pilot_name: 'Jane Doe', deleted_at: '2026-05-04T10:00:00',
+          deleted_by: 'Sam Super', legal_hold: false },
+      ])),
+      http.post('/api/flights/9/restore', () => { restored = 9; return HttpResponse.json({ ok: true }) }),
+    )
+    const { user } = renderWithProviders(<FlightsPage />, { role: 'supervisor' })
+    await screen.findByRole('link', { name: 'Jane Doe' })
+
+    await user.click(screen.getByRole('button', { name: 'Deleted' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Flight ext9')).toBeInTheDocument()
+    // Supervisors restore; only an admin sees Purge.
+    expect(within(dialog).queryByRole('button', { name: /permanently/ })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /Restore/ }))
+    await waitFor(() => expect(restored).toBe(9))
+  })
+
+  it('hides Deleted from a role without flights.delete', async () => {
+    mockMount()
+    renderWithProviders(<FlightsPage />, { role: 'pilot' })
+    await screen.findByRole('link', { name: 'Jane Doe' })
+    expect(screen.queryByRole('button', { name: 'Deleted' })).not.toBeInTheDocument()
   })
 
   it('bulk-update (supervisor): "Mark reviewed" POSTs /flights/bulk-update with the selected ids', async () => {

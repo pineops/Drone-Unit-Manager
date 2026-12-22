@@ -10,12 +10,14 @@ import DigestPreferencesCard from '@/components/settings/DigestPreferencesCard'
 import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
 import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
 import SignInSecurityCard from '@/components/settings/SignInSecurityCard'
+import OutsideServicesCard from '@/components/settings/OutsideServicesCard'
+import { ADDRESS_LOOKUP, OFF_MESSAGES } from '@/lib/outsideServices'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { DEFAULT_ORG_LOCATION } from '@/lib/location'
 import { TIMEZONES } from '@/lib/utils'
 import { IDLE_LOCK_MINUTES, idleLockLabel } from '@/lib/idleLock'
-import { Save, Loader2, Upload, Download, UserPlus, Key, Trash2, Shield, Image as ImageIcon, ChevronUp, ChevronDown, ExternalLink, X, Edit2, MapPin, Search, GripVertical } from 'lucide-react'
+import { Save, Loader2, Upload, Download, UserPlus, Key, Trash2, Shield, Image as ImageIcon, ChevronUp, ChevronDown, ExternalLink, X, Edit2, MapPin, Search, GripVertical, AlertTriangle } from 'lucide-react'
 import { SIDEBAR_META, GROUP_ORDER } from '@/lib/sidebarNav'
 
 const IntegrationsContent = React.lazy(() => import('@/pages/IntegrationsPage'))
@@ -193,14 +195,16 @@ function SettingsTabs() {
   const [addingUser, setAddingUser] = useState(false)
 
   // The running version, and whether the API docs exist (only when the server
-  // sets EXPOSE_API_DOCS). Both come from the admin-only health details.
+  // sets EXPOSE_API_DOCS), and the server's warnings. All come from the admin-only health details.
   const [apiDocs, setApiDocs] = useState(false)
   const [appVersion, setAppVersion] = useState('')
+  const [healthWarnings, setHealthWarnings] = useState([])
   useEffect(() => {
     if (!isAdmin) return
     api.get('/health/details').then(h => {
       setApiDocs(h?.api_docs === true)
       setAppVersion(h?.version || '')
+      setHealthWarnings(Array.isArray(h?.warnings) ? h.warnings : [])
     }).catch(() => {})
   }, [isAdmin])
 
@@ -295,6 +299,8 @@ function SettingsTabs() {
   const [changingPw, setChangingPw] = useState(false)
   // Bumped when a password change signs the other devices out, so their list reloads.
   const [devicesVersion, setDevicesVersion] = useState(0)
+  // Bumped after a profile save, so Email Readiness sees an admin's own new address.
+  const [readinessVersion, setReadinessVersion] = useState(0)
 
   // Edit user state
   const [editUser, setEditUser] = useState(null)
@@ -336,8 +342,10 @@ function SettingsTabs() {
   const handleSendUserConfirmLink = async (u) => {
     try {
       const updated = await api.post(`/auth/users/${u.id}/confirm-link`)
-      setUsers(users.map(x => x.id === u.id ? updated : x))
-      setEditUser(updated)
+      setUsers(prev => prev.map(x => x.id === u.id ? updated : x))
+      // Only while that user's dialog is still open: closed or switched to
+      // another user meanwhile, it stays that way.
+      setEditUser(prev => prev?.id === u.id ? updated : prev)
       toast.success(`A confirmation link was sent to ${u.email}`)
     } catch (err) { toast.error(err.message) }
   }
@@ -371,6 +379,7 @@ function SettingsTabs() {
       const updated = await api.patch('/auth/me', payload)
       updateUser(updated)
       setProfile(p => ({ ...p, email: updated.email || '' }))
+      setReadinessVersion(v => v + 1)
       setProfilePassword('')
       if (updated.pending_email && updated.pending_email !== currentUser?.pending_email) {
         toast.success(`Profile saved. Open the link sent to ${updated.pending_email} to start using it.`)
@@ -1047,6 +1056,7 @@ function SettingsTabs() {
   }
 
   const renderDefaultLocation = () => {
+    const lookupOff = settings.outside_address_lookup === 'false'
     if (!isAdmin) return null
     return (
         <div className="bg-card border border-border rounded-xl p-6">
@@ -1054,7 +1064,7 @@ function SettingsTabs() {
             <MapPin className="w-5 h-5" /> Default Location
           </h3>
           <p className="text-sm text-muted-foreground mb-3">
-            Organization default used by Weather, Airspace, and the dashboard weather tile. Search an address to set it.
+            Organization default used by the Weather and Airspace pages, and for day and night in flight requirements. Search an address to set it.
           </p>
           <div className="mb-3 p-3 bg-muted/30 rounded-lg text-sm">
             {settings.org_default_lat && settings.org_default_lon ? (
@@ -1066,9 +1076,17 @@ function SettingsTabs() {
               <p className="text-muted-foreground">Defaults to the White House ({DEFAULT_ORG_LOCATION.lat}, {DEFAULT_ORG_LOCATION.lon}).</p>
             )}
           </div>
+          {lookupOff && (
+            <p id="default-location-lookup-off" className="text-sm text-foreground mb-2">
+              {OFF_MESSAGES[ADDRESS_LOOKUP]} Turn it on under Outside Services to search an address.
+            </p>
+          )}
           <div className="flex gap-2">
             <input
               type="text"
+              aria-label="Address or place"
+              disabled={lookupOff}
+              aria-describedby={lookupOff ? 'default-location-lookup-off' : undefined}
               value={addressQuery}
               onChange={e => setAddressQuery(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleGeocodeSearch() } }}
@@ -1078,7 +1096,7 @@ function SettingsTabs() {
             <button
               type="button"
               onClick={handleGeocodeSearch}
-              disabled={geoLoading}
+              disabled={geoLoading || lookupOff}
               className="flex items-center gap-2 px-4 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground hover:bg-accent/30 disabled:opacity-50"
             >
               {geoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
@@ -1110,7 +1128,7 @@ function SettingsTabs() {
         <div className="bg-card border border-border rounded-xl p-6">
           <h3 className="text-lg font-semibold text-foreground mb-1">Backup & Restore</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore, use the Setup page on a fresh install, or the backup API on this install (it asks for the secret key and a typed confirmation).
+            Download a complete backup of your database, settings, and uploaded files. Every backup, downloaded or scheduled, is encrypted with age to the backup public key below, so only the matching secret key opens it. Keep that secret key off this server, somewhere you can reach if the server is lost. To restore a backup made here, start the app on an empty data folder and use the Setup page with the secret key. A server backup made with scripts/backup.sh is restored with scripts/restore.sh. The user manual (Backup & Restore) and docs/upgrading.md (Restoring a backup) give the steps.
           </p>
           <div className="mb-4">
             <label htmlFor="backup-public-key" className="block text-sm font-medium text-foreground mb-1">Backup public key</label>
@@ -1427,6 +1445,17 @@ function SettingsTabs() {
       </div>
   )
 
+  const renderHealthWarnings = () => isAdmin && healthWarnings.length > 0 && (
+      <section aria-labelledby="server-warnings-heading" className="bg-card border border-border rounded-xl p-6">
+        <h3 id="server-warnings-heading" className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
+          <AlertTriangle className="w-5 h-5 text-warning" aria-hidden="true" /> Server Warnings
+        </h3>
+        <ul className="list-disc pl-5 text-sm text-foreground space-y-1 break-words">
+          {healthWarnings.map(w => <li key={w}>{w}</li>)}
+        </ul>
+      </section>
+  )
+
   const renderApiDocs = () => isAdmin && apiDocs && (
       <div className="bg-card border border-border rounded-xl p-6">
         <h3 className="text-lg font-semibold text-foreground mb-2">API Documentation</h3>
@@ -1696,11 +1725,13 @@ function SettingsTabs() {
       {/* General Tab */}
       {activeTab === 'general' && (
       <div className="space-y-6 max-w-2xl">
+      {renderHealthWarnings()}
       {renderProfile()}
       {renderChangePassword()}
       <SignedInDevicesCard key={devicesVersion} />
-      {isAdmin && <EmailReadinessCard />}
+      {isAdmin && <EmailReadinessCard refreshKey={readinessVersion} />}
       {isAdmin && <SignInSecurityCard />}
+      {isAdmin && <OutsideServicesCard onSaved={values => setSettings(prev => ({ ...prev, ...values }))} />}
       <DigestPreferencesCard />
       {renderOrganization()}
       {renderCertLabels()}

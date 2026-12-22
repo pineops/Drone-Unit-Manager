@@ -6,10 +6,10 @@ const API = 'http://localhost:8000/api'
 // What start-backend.mjs sets PUBLIC_ORIGIN to. A change made with the session
 // cookie must name it, as the browser does for the app's own pages.
 const APP_ORIGIN = 'http://localhost:5173'
-// The session cookie's name on a plain-http origin.
-const SESSION_COOKIE = 'dum_session'
+// The session cookie's name on a plain-http origin: its base and the port.
+const SESSION_COOKIE = 'dum_session_5173'
 // The cookie that ties an emailed code to the browser that entered the password.
-const SIGN_IN_COOKIE = 'dum_signin'
+const SIGN_IN_COOKIE = 'dum_signin_5173'
 
 // Prefer getAdminToken() over apiLogin() in specs: the suite shares a per-IP
 // 5-logins/60s rate limit; only global-setup and auth.spec should spend real logins.

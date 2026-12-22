@@ -74,3 +74,18 @@ describe('manual dismiss', () => {
     expect(screen.queryByText('Close me')).not.toBeInTheDocument()
   })
 })
+
+describe('announcing toasts', () => {
+  it('shows toasts in a polite live region', () => {
+    renderHarness({ method: 'success', message: 'Saved' })
+    fireEvent.click(screen.getByText('fire'))
+    expect(screen.getByText('Saved').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('makes an error toast an alert', () => {
+    renderHarness({ method: 'error', message: 'Could not save' })
+    fireEvent.click(screen.getByText('fire'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save')
+  })
+})

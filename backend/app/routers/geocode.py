@@ -14,9 +14,10 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 
-from app.deps import CurrentUser
+from app.deps import CurrentUser, DBSession
 from app.logsafe import for_log
 from app.responses import responses
+from app.services import outside_services
 
 logger = logging.getLogger(__name__)
 
@@ -85,13 +86,15 @@ def _nominatim(endpoint: str, params: dict, context: str):
     return result
 
 
-@router.get("", responses=responses(404, 429, 502))
-def geocode(q: Annotated[str, Query(min_length=2, max_length=200)], user: CurrentUser):
+@router.get("", responses=responses(404, 409, 429, 502))
+def geocode(q: Annotated[str, Query(min_length=2, max_length=200)], user: CurrentUser, db: DBSession):
     """Forward-geocode an address via Nominatim and return the best match.
 
     Returns ``{lat, lon, display_name}`` for the first result. Raises 404 when
-    there is no match and 502 on any upstream/network error.
+    there is no match, 409 when address lookup is off in Settings, and 502 on
+    any upstream/network error.
     """
+    outside_services.require_enabled(db, outside_services.ADDRESS_LOOKUP)
     results = _nominatim(
         "search",
         {"q": q, "format": "jsonv2", "limit": 1, "addressdetails": 0},
@@ -108,18 +111,21 @@ def geocode(q: Annotated[str, Query(min_length=2, max_length=200)], user: Curren
     return {"lat": lat, "lon": lon, "display_name": r.get("display_name", q)}
 
 
-@router.get("/reverse", responses=responses(404, 429, 502))
+@router.get("/reverse", responses=responses(404, 409, 429, 502))
 def reverse_geocode(
     lat: Annotated[float, Query(ge=-90, le=90)],
     lon: Annotated[float, Query(ge=-180, le=180)],
     user: CurrentUser,
+    db: DBSession,
 ):
     """Reverse-geocode coordinates to a display address via Nominatim.
 
     Returns ``{lat, lon, display_name}``. Raises 404 when there is no address
-    for the point and 502 on any upstream/network error. Lets the weather
-    location picker fill the address field when the user clicks the map.
+    for the point, 409 when address lookup is off in Settings, and 502 on any
+    upstream/network error. Lets the weather location picker fill the address
+    field when the user clicks the map.
     """
+    outside_services.require_enabled(db, outside_services.ADDRESS_LOOKUP)
     lat, lon = round(lat, _COORD_DECIMALS), round(lon, _COORD_DECIMALS)
     result = _nominatim(
         "reverse",

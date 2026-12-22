@@ -168,6 +168,98 @@ def test_migration_encrypts_plain_secrets_and_the_downgrade_decrypts(tmp_path, m
         engine.dispose()
 
 
+def test_migration_encrypts_a_legacy_password_that_starts_with_the_mark(tmp_path, monkeypatch):
+    """A 3.x SMTP password may itself start with "v2.": it is plain text all the
+    same, and must come out of the upgrade readable."""
+    url = f"sqlite:///{tmp_path / 'legacy.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "0020_sign_in")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO settings (key, value) VALUES ('smtp_password', 'v2.mail-pass')"))
+        command.upgrade(cfg, "0021_encrypt_secret_settings")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert secrets.decrypt(stored, "smtp_password") == "v2.mail-pass"
+        command.downgrade(cfg, "0020_sign_in")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert stored == "v2.mail-pass"
+    finally:
+        engine.dispose()
+
+
+def test_the_rollback_route_for_a_setting_the_key_does_not_open(tmp_path, monkeypatch):
+    """ROLLBACK.md, 3.7.2 from 4.0.0: once 0022 is downgraded the 4.0.0 app can
+    save nothing (each save writes an audit entry, whose sealed column is
+    gone), so a setting the key does not open is entered again only after
+    `alembic upgrade head`; the downgrades then go through."""
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+    from app.models.audit_log import AuditLog
+    url = f"sqlite:///{tmp_path / 'rollback.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO settings (key, value) VALUES ('smtp_password', :v)"),
+                         {"v": secrets.encrypt_with(os.urandom(32), "old-pass", "smtp_password")})
+        with Session(engine) as db:
+            assert secrets.unreadable_secrets(db) == ["smtp_password"]
+
+        command.downgrade(cfg, "0021_encrypt_secret_settings")
+        with Session(engine) as db:
+            db.add(AuditLog(user_name="Tester", action="update", entity_type="setting"))
+            with pytest.raises(OperationalError):
+                db.commit()
+        with pytest.raises(RuntimeError, match="smtp_password"):
+            command.downgrade(cfg, "0020_sign_in")
+
+        command.upgrade(cfg, "head")
+        with Session(engine) as db:
+            db.get(Setting, "smtp_password").value = secrets.encrypt("new-pass", "smtp_password")
+            db.add(AuditLog(user_name="Tester", action="update", entity_type="setting"))
+            db.commit()
+            assert secrets.unreadable_secrets(db) == []
+        command.downgrade(cfg, "0020_sign_in")
+        with engine.connect() as conn:
+            stored = conn.execute(text("SELECT value FROM settings WHERE key = 'smtp_password'")).scalar_one()
+        assert stored == "new-pass"
+    finally:
+        engine.dispose()
+
+
+# Restore -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("version, plain", [
+    ("3.7.2", True), ("2.2.0", True), (None, True), ("x", True), ("4.0.0", False), ("4.1.3", False),
+])
+def test_backups_before_four_hold_plain_secrets(version, plain):
+    from app.routers.backup import _plain_secrets
+    assert _plain_secrets(version) is plain
+
+
+def test_restoring_an_older_backup_encrypts_a_password_that_starts_with_the_mark(db):
+    from app.routers.backup import _restore_main_tables
+    _restore_main_tables(db, {"settings": [{"key": "smtp_password", "value": "v2.mail-pass"}]},
+                         plain_secrets=True)
+    db.commit()
+    assert secrets.is_encrypted(_stored(db, "smtp_password"))
+    assert secrets.read_secret(db, "smtp_password") == "v2.mail-pass"
+
+
+def test_restoring_a_four_backup_keeps_its_ciphertext(db):
+    from app.routers.backup import _restore_main_tables
+    enc = secrets.encrypt("mail-pass", "smtp_password")
+    _restore_main_tables(db, {"settings": [{"key": "smtp_password", "value": enc}]})
+    db.commit()
+    assert _stored(db, "smtp_password") == enc
+
+
 # The key change ----------------------------------------------------------------
 
 def test_rotate_moves_every_secret_to_the_new_key(db, monkeypatch):
@@ -306,6 +398,16 @@ def test_a_new_password_saved_with_the_new_host_is_kept(client, db, admin_header
         {"key": "smtp_host", "value": "new.example.test"}, {"key": "smtp_password", "value": "new-pass"}])
     assert resp.status_code == 200
     assert secrets.read_secret(db, "smtp_password") == "new-pass"
+
+
+def test_the_same_password_typed_with_a_new_host_is_kept(client, db, admin_headers):
+    """Typed again with the new server, the unchanged password is not a change
+    but it is still the one the admin chose for that server."""
+    _smtp(db, "true")
+    resp = client.put(BULK, headers=admin_headers, json=[
+        {"key": "smtp_host", "value": "new.example.test"}, {"key": "smtp_password", "value": "mail-pass"}])
+    assert resp.status_code == 200
+    assert secrets.read_secret(db, "smtp_password") == "mail-pass"
 
 
 def test_saving_the_same_smtp_host_keeps_the_password(client, db, admin_headers):

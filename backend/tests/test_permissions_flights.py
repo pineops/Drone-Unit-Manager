@@ -195,7 +195,8 @@ def test_bulk_delete_needs_delete_at_all(client, db, admin_headers, supervisor_h
     _grid(client, admin_headers, ("supervisor", "flights.delete", "all"))
     assert _bulk_delete(client, supervisor_headers, flight_id).status_code == 200
     db.expire_all()
-    assert db.query(Flight).filter(Flight.id == flight_id).first() is None
+    # Moved to Deleted, not removed.
+    assert db.query(Flight).filter(Flight.id == flight_id).one().deleted_at is not None
 
 
 def test_bulk_delete_with_delete_but_no_review_is_refused(client, db, admin_headers, pilot_headers):

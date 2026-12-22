@@ -842,21 +842,48 @@ def machine_run(session, action: str, entity_type: str, details: str | None = No
 
 def _seal_run_row(session, run: _MachineRun) -> None:
     """Seal the row of a run that raised. Inside a transaction it is sealed
-    with that transaction's commit (a rollback leaves it to the startup sweep).
-    With none open (a block that committed and then raised) it is sealed now,
-    on a connection of its own, so nothing the block left pending is committed."""
+    with that transaction's commit. A row an earlier commit already wrote is
+    also sealed when the transaction ends without one (the caller closes the
+    session after a read, say), once the session has let go of its connection,
+    so the separate write never waits on this session's lock. A row only this
+    transaction wrote goes with its rollback. With no transaction open (a block
+    that committed and then raised) it is sealed now, on a connection of its
+    own, so nothing the block left pending is committed."""
     if run.entry_id is None:
         return
     if session.in_transaction():
         _mark_unsealed(session, [run.entry_id])
+        if run.committed_entry_id is not None:
+            session.info.setdefault(_SEAL_AFTER_END_KEY, set()).add(run.committed_entry_id)
         return
+    _seal_now(session, [run.entry_id])
+
+
+_SEAL_AFTER_END_KEY = "audit_seal_after_end"
+
+
+def _seal_now(session, ids) -> None:
+    """Seal ids on a connection of the session's engine, outside its transaction."""
     table = _audit_table()
     try:
         with session.get_bind().begin() as connection:
-            connection.execute(table.update().where(table.c.id == run.entry_id, table.c.sealed.is_(False))
+            connection.execute(table.update().where(table.c.id.in_(sorted(ids)), table.c.sealed.is_(False))
                                .values(sealed=True))
     except Exception:
         logger.exception("Could not seal the audit entry of a finished run; startup will")
+
+
+def _seal_after_end(session, transaction) -> None:
+    """Seal committed run rows _seal_run_row left for the end of the transaction.
+    Runs after the session released its connection; a commit sealed them
+    already, and the update then changes nothing."""
+    if transaction.parent is None:
+        ids = session.info.pop(_SEAL_AFTER_END_KEY, None)
+        if ids:
+            _seal_now(session, ids)
+
+
+event.listen(Session, "after_transaction_end", _seal_after_end)
 
 
 def _model_names() -> dict:

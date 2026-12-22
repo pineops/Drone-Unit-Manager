@@ -100,9 +100,23 @@ describe('SignedInDevicesCard', () => {
     const section = await card()
     await user.click(await within(section).findByRole('button', { name: 'Sign out of this device' }))
 
-    await waitFor(() => expect(calls.logout).toBe(1))
+    await waitFor(() => expect(localStorage.getItem('signedIn')).toBeNull())
+    expect(calls.logout).toBe(1)
     expect(calls.deleted).toEqual([])
-    expect(localStorage.getItem('signedIn')).toBeNull()
+  })
+
+  it('stays signed in and says so when the server cannot end this session', async () => {
+    mockSessions([HERE, PHONE])
+    server.use(http.post('/api/auth/logout', () => HttpResponse.json({ detail: 'Server error' }, { status: 500 })))
+    const { user } = renderWithProviders(<SignedInDevicesCard />, { role: 'pilot' })
+    const section = await card()
+    await user.click(await within(section).findByRole('button', { name: 'Sign out of this device' }))
+
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      'Could not sign out of this device: Server error. You are still signed in; try again.')
+    expect(localStorage.getItem('signedIn')).toBe('test-session')
+    // The button is back, to try again.
+    expect(within(section).getByRole('button', { name: 'Sign out of this device' })).toBeEnabled()
   })
 
   it('says in words when the list cannot be loaded', async () => {

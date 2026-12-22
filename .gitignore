@@ -39,6 +39,8 @@ uploads/
 
 # Docker
 docker-compose.override.yml
+# scripts/update.sh keeps its record of the last update here
+/var/
 
 # Coverage output
 .coverage

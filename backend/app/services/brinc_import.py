@@ -33,6 +33,7 @@ from app.models.flight import Flight
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
 from app.services.audit_capture import update_recorded
+from app.services import outside_services
 from app.services.local_time import display_zone, local_flight_date
 
 logger = logging.getLogger(__name__)
@@ -260,6 +261,10 @@ def _resolve_addresses(db: Session, addresses: set) -> tuple[dict, int]:
             resolved[addr] = (lat, lon)
             remaining.discard(addr)
 
+    # Address lookup off in Settings: keep what is already known, send nothing.
+    if not outside_services.enabled(db, outside_services.ADDRESS_LOOKUP):
+        return resolved, len(remaining)
+
     unresolved = 0
     deadline = time.monotonic() + GEOCODE_BUDGET_SECONDS
     for i, addr in enumerate(sorted(remaining)):
@@ -267,6 +272,10 @@ def _resolve_addresses(db: Session, addresses: set) -> tuple[dict, int]:
             deferred = len(remaining) - i
             unresolved += deferred
             logger.info("brinc_import: geocode budget spent, %d address(es) deferred", deferred)
+            break
+        # Checked before each request: turned off mid-import, the rest send nothing.
+        if not outside_services.enabled_now(outside_services.ADDRESS_LOOKUP):
+            unresolved += len(remaining) - i
             break
         if i:
             time.sleep(GEOCODE_INTERVAL_SECONDS)

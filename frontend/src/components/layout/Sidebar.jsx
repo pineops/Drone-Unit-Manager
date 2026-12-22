@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
+import { useToast } from '@/contexts/ToastContext'
 import { api } from '@/api/client'
 import { ChevronLeft, ChevronRight, LogOut, BookOpen } from 'lucide-react'
 import { QuadcopterIcon } from '@/components/icons/QuadcopterIcon'
@@ -55,9 +56,26 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
   const [reviewCount, setReviewCount] = useState(0)
   const [pendingPlansCount, setPendingPlansCount] = useState(0)
   const { user, logout, can } = useAuth()
+  const toast = useToast()
+  const [signingOut, setSigningOut] = useState(false)
   const canSeeFlights = can('flights.view')
   const canSeePlans = can('flight_plans.view')
   const location = useLocation()
+
+  // The page shows the sign-out only once the server has ended the session; if
+  // it could not, say so and leave the button to try again. The button stays
+  // enabled (keeping focus) and ignores clicks while a sign-out is in flight.
+  const handleLogout = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await logout()
+    } catch (err) {
+      toast.error(`Could not sign out: ${err.message}. You are still signed in; try again.`)
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
@@ -236,7 +254,8 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
               <p className="text-sm font-medium text-foreground truncate">{user.display_name}</p>
               <p className="text-xs text-muted-foreground">{user.role}</p>
             </div>
-            <button onClick={logout} aria-label="Log out" className="text-muted-foreground hover:text-foreground p-1">
+            <button onClick={handleLogout} aria-label="Log out" aria-busy={signingOut}
+              className="text-muted-foreground hover:text-foreground p-1">
               <LogOut className="w-4 h-4" />
             </button>
           </div>

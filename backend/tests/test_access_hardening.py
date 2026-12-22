@@ -188,6 +188,27 @@ def test_warns_once_when_proxy_headers_arrive_untrusted(caplog, monkeypatch):
     assert len(warnings) == 1
 
 
+def test_the_last_untrusted_forwarding_peer_is_remembered(monkeypatch):
+    monkeypatch.setattr(auth_router, "_warned_untrusted_proxy", False)
+    monkeypatch.setattr(auth_router, "_untrusted_forwarding_peer", None)
+    assert auth_router.untrusted_forwarding_peer() is None
+
+    auth_router._client_ip(_req("192.168.0.5", {"X-Forwarded-For": "198.51.100.7"}))
+    auth_router._client_ip(_req("192.168.0.6", {"X-Real-IP": "198.51.100.8"}))
+    auth_router._client_ip(_req("192.168.0.7"))
+
+    assert auth_router.untrusted_forwarding_peer() == "192.168.0.6"
+
+
+def test_a_trusted_peer_is_not_remembered(monkeypatch):
+    monkeypatch.setattr(settings, "TRUSTED_PROXIES", "192.168.0.5")
+    monkeypatch.setattr(auth_router, "_untrusted_forwarding_peer", None)
+
+    auth_router._client_ip(_req("192.168.0.5", {"X-Forwarded-For": "198.51.100.7"}))
+
+    assert auth_router.untrusted_forwarding_peer() is None
+
+
 def test_no_warning_without_forwarding_headers(caplog, monkeypatch):
     monkeypatch.setattr(auth_router, "_warned_untrusted_proxy", False)
 

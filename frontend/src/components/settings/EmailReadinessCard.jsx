@@ -6,26 +6,32 @@ const BREAK_GLASS = 'docker exec -it <container> python -m app.cli admin-signin 
 
 /**
  * Settings > General card, admins only: whether sign-in codes can be emailed,
- * and which active users have no address to receive one.
+ * and which active users have no address to receive one. A new `refreshKey`
+ * (SettingsPage bumps it after a profile save) checks again.
  */
-export default function EmailReadinessCard() {
+export default function EmailReadinessCard({ refreshKey = 0 }) {
   const [missing, setMissing] = useState(null)
   const [unconfirmed, setUnconfirmed] = useState(0)
   const [smtp, setSmtp] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
+    // A newer refresh supersedes this one: its late answers are ignored.
+    let current = true
     api.get('/auth/users')
       .then(rows => {
+        if (!current) return
         const active = (Array.isArray(rows) ? rows : []).filter(u => u.is_active)
         setMissing(active.filter(u => !u.email?.trim()))
         setUnconfirmed(active.filter(u => u.email?.trim() && !u.email_confirmed_at).length)
+        setError('')
       })
-      .catch(err => setError(`Could not check user email addresses: ${err.message}`))
+      .catch(err => { if (current) setError(`Could not check user email addresses: ${err.message}`) })
     api.get('/auth/sign-in-status')
-      .then(status => setSmtp(!!status?.smtp_configured))
-      .catch(() => setSmtp(null))
-  }, [])
+      .then(status => { if (current) setSmtp(!!status?.smtp_configured) })
+      .catch(() => { if (current) setSmtp(null) })
+    return () => { current = false }
+  }, [refreshKey])
 
   if (missing === null && !error) return null
 

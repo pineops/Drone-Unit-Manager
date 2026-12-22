@@ -69,8 +69,12 @@ def is_inline_safe(mime: str) -> bool:
 
 
 def user_file_headers(mime: str) -> dict[str, str]:
-    """Response headers for serving a user-uploaded file of this type."""
-    headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+    """Response headers for serving a user-uploaded file of this type.
+
+    no-store: the file's URL is the same for every user and session, so a
+    kept copy could be shown after sign-out, or to the next account in this
+    browser, without the permission check."""
+    headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
     if mime != PDF:
         headers["Content-Security-Policy"] = USER_FILE_CSP
     return headers

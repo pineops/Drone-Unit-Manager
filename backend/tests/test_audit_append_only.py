@@ -149,6 +149,41 @@ def test_a_run_that_commits_and_then_raises_seals_its_row(session, db):
     assert sum(row.changes["Pilot"]["counts"].values()) == 1
 
 
+def test_a_run_that_commits_reads_and_raises_seals_its_row_when_the_session_closes(session, db):
+    """The read after the last commit leaves a transaction open, so the row
+    cannot be sealed at once; the caller closes without committing, and the
+    row is sealed then, not left open until the next startup."""
+    with pytest.raises(RuntimeError):
+        with machine_run(session, "import", "flight"):
+            session.add(Pilot(first_name="Run", last_name="One"))
+            session.commit()
+            session.query(Pilot).count()
+            raise RuntimeError("provider went away")
+    db.expire_all()
+    assert db.query(AuditLog).one().sealed is False
+    session.close()
+
+    db.expire_all()
+    row = db.query(AuditLog).one()
+    assert row.sealed
+    assert sum(row.changes["Pilot"]["counts"].values()) == 1
+
+
+def test_a_run_row_only_a_rolled_back_transaction_wrote_is_not_sealed_later(session, db):
+    """Nothing committed: the rollback takes the row, and nothing is sealed in
+    its place."""
+    with pytest.raises(RuntimeError):
+        with machine_run(session, "import", "flight"):
+            session.add(Pilot(first_name="Run", last_name="One"))
+            session.flush()
+            session.query(Pilot).count()
+            raise RuntimeError("provider went away")
+    session.rollback()
+    session.close()
+    db.expire_all()
+    assert db.query(AuditLog).count() == 0
+
+
 def test_a_rolled_back_entry_is_not_sealed_by_a_later_commit(session, _engines, db):
     """SQLite may hand a rolled-back row's id to another session's row."""
     log_action(session, None, "Tester", "approve", "pilot", 1)

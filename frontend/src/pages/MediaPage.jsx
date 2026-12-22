@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { RecentlyDeletedModal } from '@/components/RecentlyDeletedModal'
+import { ReleaseHoldDialog } from '@/components/ReleaseHoldDialog'
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api'
 
@@ -43,7 +44,9 @@ export default function MediaPage() {
   const [showEdit, setShowEdit] = useState(null)
   const [lightbox, setLightbox] = useState(null)
   const [showDeleted, setShowDeleted] = useState(false)
-  const { user, can, canRecord } = useAuth()
+  const { user, can, canRecord, isAdmin } = useAuth()
+  // The held photo an admin is releasing, while the reason dialog is open.
+  const [releasing, setReleasing] = useState(null)
   const canUpload = can('files.upload')
   const canCustody = can('files.custody')
   const toast = useToast()
@@ -104,13 +107,23 @@ export default function MediaPage() {
     })
   }
 
+  // Placing a hold is one click. Releasing one asks an admin for a reason.
   const toggleHold = async (photo) => {
+    if (photo.legal_hold) {
+      setReleasing(photo)
+      return
+    }
     try {
-      await api.put(`/photos/${photo.id}/hold`, { legal_hold: !photo.legal_hold })
+      await api.put(`/photos/${photo.id}/hold`, { legal_hold: true })
       load()
     } catch (err) {
       toast.error(err.message || 'Could not change the legal hold')
     }
+  }
+
+  const releaseHold = async (reason) => {
+    await api.put(`/photos/${releasing.id}/hold`, { legal_hold: false, reason })
+    load()
   }
 
   const formatSize = (bytes) => {
@@ -234,6 +247,7 @@ export default function MediaPage() {
                         <PhotoActions
                           canEdit={canRecord('files.edit', ownsRecord(user, photo.uploaded_by_id))}
                           canCustody={canCustody}
+                          canRelease={isAdmin}
                           legalHold={photo.legal_hold}
                           onEdit={() => setShowEdit(photo)}
                           onToggleHold={() => { void toggleHold(photo) }}
@@ -281,6 +295,10 @@ export default function MediaPage() {
         />
       )}
       <RecentlyDeletedModal kind="photos" open={showDeleted} onClose={() => setShowDeleted(false)} onChanged={load} />
+      {releasing && (
+        <ReleaseHoldDialog itemName={releasing.title || releasing.filename} onSubmit={releaseHold}
+          onClose={() => setReleasing(null)} />
+      )}
       <ConfirmDialog {...confirmProps} />
     </div>
   )
@@ -361,7 +379,7 @@ function LightboxModal({ photos, index, onClose, onPrev, onNext, formatDate, for
 
 // A photo card's controls. The bar holds whichever the user may use, and is
 // left out when there are none.
-function PhotoActions({ canEdit, canCustody, legalHold, onEdit, onToggleHold, onDelete }) {
+function PhotoActions({ canEdit, canCustody, canRelease, legalHold, onEdit, onToggleHold, onDelete }) {
   if (!canEdit && !canCustody) return null
   const act = (handler) => (e) => { e.stopPropagation(); handler() }
   return (
@@ -376,7 +394,8 @@ function PhotoActions({ canEdit, canCustody, legalHold, onEdit, onToggleHold, on
           <Edit2 className="w-3.5 h-3.5" />
         </button>
       )}
-      {canCustody && (
+      {/* Only an admin releases a hold. */}
+      {canCustody && (!legalHold || canRelease) && (
         <button
           onClick={act(onToggleHold)}
           className={`p-1.5 rounded-md transition-colors hover:bg-amber-500/10 ${legalHold ? 'text-amber-500' : 'text-muted-foreground hover:text-amber-500'}`}

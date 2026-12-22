@@ -126,8 +126,13 @@ def count_password_failure(username: str, now: datetime | None = None) -> None:
         take_attempt_in(conn, "password", key, now)
         n, _ = _count(conn, "password", key, now)
         if n >= THROTTLE_LIMITS["password"]:
-            conn.execute(update(User).where(func.lower(User.username) == key, User.code_forced_at.is_(None))
-                         .values(code_forced_at=now))
+            # Matched in Python with username_key: SQLite's lower() folds ASCII
+            # only and keeps surrounding space, so "Änne" or " Bob " would be missed.
+            ids = [row.id for row in conn.execute(select(User.id, User.username))
+                   if username_key(row.username) == key]
+            if ids:
+                conn.execute(update(User).where(User.id.in_(ids), User.code_forced_at.is_(None))
+                             .values(code_forced_at=now))
 
 
 def clear_attempts(kind: str, key: str) -> None:
@@ -168,10 +173,14 @@ def _setting(db: Session, key: str) -> str | None:
 
 
 def _days(db: Session, key: str, default: int) -> int:
+    """The stored number of days, read with int() as the settings API checks
+    it (so "+0" or " 0 " is 0); the default for anything else."""
     value = _setting(db, key)
-    if value is None or not value.isdigit():
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
         return default
-    return min(int(value), MAX_SETTING_DAYS)
+    return default if days < 0 else min(days, MAX_SETTING_DAYS)
 
 
 def trusted_device_days(db: Session) -> int:
@@ -220,10 +229,18 @@ def is_inactive(last_sign_in_at: datetime | None, created_at: datetime, password
     return now - base > timedelta(days=lock_days)
 
 
+def _same(column, value):
+    return column.is_(None) if value is None else column == value
+
+
 def check_dormant(db: Session, user: User, now: datetime | None = None) -> bool:
     """Lock the account when it has not been used within the set number of
     days, audited as the system. True when the account is locked (already, or
-    now). Commits when it locks."""
+    now). Commits when it locks.
+
+    ``user`` may have been loaded before a password check, and a reset or
+    sign-in may have landed since: the lock is written only while both dates
+    are still the ones judged here, and the stored state is returned."""
     if user.locked_at is not None:
         return True
     days = dormant_days(db)
@@ -232,7 +249,9 @@ def check_dormant(db: Session, user: User, now: datetime | None = None) -> bool:
         return False
     from app.services.audit import log_action
     locked = (
-        db.query(User).filter(User.id == user.id, User.locked_at.is_(None))
+        db.query(User).filter(User.id == user.id, User.locked_at.is_(None),
+                              _same(User.last_sign_in_at, user.last_sign_in_at),
+                              _same(User.password_set_at, user.password_set_at))
         .update({User.locked_at: now, User.lock_reason: INACTIVITY}, synchronize_session=False)
     )
     if locked:
@@ -240,7 +259,7 @@ def check_dormant(db: Session, user: User, now: datetime | None = None) -> bool:
                    details=f"Locked after {inactivity_period_text(days)} without a sign-in")
     db.commit()
     db.refresh(user)
-    return True
+    return user.locked_at is not None
 
 
 def unlock(db: Session, user: User, reason: str) -> None:

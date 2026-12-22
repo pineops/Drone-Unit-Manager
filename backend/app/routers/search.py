@@ -6,6 +6,7 @@ from app.deps import DBSession, CurrentUser
 from app.models.pilot import Pilot
 from app.models.vehicle import Vehicle
 from app.models.flight import Flight
+from app.services.flight_scope import live_flight_clause
 from app.services.permissions import can
 from app.services.pilot_contacts import hides_contacts
 
@@ -52,7 +53,7 @@ def _search_vehicles(db, text: str, limit: int) -> list[dict]:
 def _search_flights(db, text: str, limit: int) -> list[dict]:
     """Flights whose external id / case # / takeoff address / purpose contains `text`."""
     results = []
-    for f in db.query(Flight).filter(or_(
+    for f in db.query(Flight).filter(live_flight_clause(), or_(
         Flight.external_id.icontains(text, autoescape=True),
         Flight.case_number.icontains(text, autoescape=True),
         Flight.takeoff_address.icontains(text, autoescape=True),

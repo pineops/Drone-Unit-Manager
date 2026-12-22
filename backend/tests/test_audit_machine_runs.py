@@ -110,6 +110,7 @@ ALLOWED_WRITES = {
     ("services/password_reset.py", "issue_sign_in_link"): SIGN_IN,
     ("services/email_change.py", "start"): SIGN_IN,
     ("services/email_change.py", "confirm"): SIGN_IN,
+    ("services/email_change.py", "end_pending"): SIGN_IN,
     ("services/one_time.py", "use_up"): SIGN_IN,
     ("services/trusted_devices.py", "prune"): SIGN_IN,
     ("services/trusted_devices.py", "forget"): SIGN_IN,
@@ -726,16 +727,29 @@ def _flight_with_references(db, submitter):
             "plan": plan.id, "media": media.id, "link": link.id}
 
 
-def test_bulk_flight_delete_records_each_flight_and_reference(client, db, admin_user, admin_headers):
+def test_bulk_flight_delete_records_each_flight(client, db, admin_user, admin_headers):
     ids = _flight_with_references(db, admin_user)
 
     resp = client.post("/api/flights/bulk-delete", headers=admin_headers, json={"flight_ids": [ids[FLIGHT]]})
     assert resp.status_code == 200, resp.text
     assert resp.json()[DELETED] == 1
 
-    deleted = [e for e in _entries(db, entity_type=FLIGHT, entity_id=ids[FLIGHT]) if e.action == DELETE]
-    assert deleted[0].changes[PURPOSE] == _change(PATROL, None)
+    # A soft delete: the flight's entry records deleted_at, and no reference changes.
+    entry, = _entries(db, entity_type=FLIGHT, entity_id=ids[FLIGHT])
+    assert entry.changes["deleted_at"]["old"] is None
+    assert entry.changes["deleted_by_id"] == _change(None, str(admin_user.id))
     assert [e.action for e in _entries(db, action="bulk_delete")] == ["bulk_delete"]
+    assert not _entries(db, entity_type=INCIDENT, entity_id=ids[INCIDENT])
+
+
+def test_flight_purge_records_the_flight_and_each_reference(client, db, admin_user, admin_headers):
+    ids = _flight_with_references(db, admin_user)
+    assert client.delete(f"/api/flights/{ids[FLIGHT]}", headers=admin_headers).status_code == 200
+
+    assert client.delete(f"/api/flights/{ids[FLIGHT]}/purge", headers=admin_headers).status_code == 200
+
+    purged, = [e for e in _entries(db, entity_type=FLIGHT, entity_id=ids[FLIGHT]) if e.action == "purge"]
+    assert purged.changes[PURPOSE] == _change(PATROL, None)
     old_flight = _change(str(ids[FLIGHT]), None)
     assert _entries(db, entity_type=INCIDENT, entity_id=ids[INCIDENT])[0].changes["flight_id"] == old_flight
     completion = _entries(db, entity_type="checklist_completion", entity_id=ids["completion"])[0]
@@ -752,7 +766,7 @@ def test_single_flight_delete_writes_one_entry_with_values(client, db, admin_use
     assert client.delete(f"/api/flights/{ids['flight']}", headers=admin_headers).status_code == 200
 
     entry, = [e for e in _entries(db, entity_type=FLIGHT, entity_id=ids[FLIGHT]) if e.action == DELETE]
-    assert entry.changes[PURPOSE] == _change(PATROL, None)
+    assert entry.changes["deleted_by_id"] == _change(None, str(admin_user.id))
     assert entry.entity_name == f"Flight {ids['flight']}"
 
 

@@ -5,11 +5,15 @@ import { useToast } from '@/contexts/ToastContext'
 import { changedFields, flightSavedMessage, formatDistance, formatDuration, normalizeDateValue, showPickerSafely, zonedInputToUtcIso } from '@/lib/utils'
 import { ownsFlight } from '@/lib/ownership'
 import { sortByName, sortVehicles, sortPilotsActiveFirst, vehicleDisplayName, telemetryLabel } from '@/lib/formatters'
-import { Plus, Search, CheckCircle, ChevronUp, ChevronDown, Pencil, X, Check, Download, Loader2, Copy, Trash2 } from 'lucide-react'
+import { Plus, Search, CheckCircle, ChevronUp, ChevronDown, Pencil, X, Check, Download, Loader2, Copy, Trash2, History } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Modal } from '@/components/ui/Modal'
 import { OperatingCost } from '@/components/OperatingCost'
+import { RecentlyDeletedModal } from '@/components/RecentlyDeletedModal'
+
+// The most flights one bulk delete takes (the server refuses more): one page.
+const BULK_DELETE_MAX = 100
 
 const FLIGHT_NUMBER_FIELDS = ['takeoff_lat', 'takeoff_lon', 'landing_lat', 'landing_lon', 'distance_m', 'operating_cost']
 
@@ -298,6 +302,8 @@ export default function FlightsPage() {
   const canCreate = can('flights.create')
   const canBulkEdit = level('flights.edit') === 'all'
   const canBulkDelete = level('flights.delete') === 'all'
+  const canDelete = can('flights.delete')
+  const [showDeleted, setShowDeleted] = useState(false)
   const toast = useToast()
 
   // Status filter: 'all' | 'needs_review' | 'reviewed'
@@ -327,6 +333,7 @@ export default function FlightsPage() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const bulkControlsOff = bulkBusy || selectedIds.size === 0
   const bulkReason = selectedIds.size === 0 ? 'Select flights first' : undefined
+  const overDeleteCap = selectedIds.size > BULK_DELETE_MAX
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
   // The flight a row's delete control is asking to confirm.
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -525,7 +532,7 @@ export default function FlightsPage() {
     setBulkBusy(true)
     try {
       await api.post('/flights/bulk-delete', { flight_ids: [...selectedIds] }, { timeout: 120000 })
-      toast.success(`${selectedIds.size} flight(s) deleted`)
+      toast.success(`${selectedIds.size} flight(s) moved to Deleted`)
       load()
     } catch (err) { toast.error(err.message) } finally { setBulkBusy(false) }
   }
@@ -533,7 +540,7 @@ export default function FlightsPage() {
   const runDelete = async () => {
     try {
       await api.delete(`/flights/${deleteTarget.id}`, { timeout: 120000 })
-      toast.success('Flight deleted')
+      toast.success('Flight moved to Deleted')
       load()
     } catch (err) { toast.error(err.message) }
   }
@@ -602,7 +609,13 @@ export default function FlightsPage() {
           <input type="text" placeholder="Search flights..." value={search} onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          {canDelete && (
+            <button onClick={() => setShowDeleted(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-secondary text-secondary-foreground rounded-lg text-sm font-medium hover:opacity-90">
+              <History className="w-4 h-4" aria-hidden="true" /> Deleted
+            </button>
+          )}
           {can('reports.export') && (
             <button onClick={handleExport}
               className="flex items-center gap-2 px-4 py-2 bg-secondary text-secondary-foreground rounded-lg text-sm font-medium hover:opacity-90">
@@ -644,8 +657,14 @@ export default function FlightsPage() {
           </select>}
           <button disabled={bulkControlsOff} title={bulkReason} onClick={confirmBulkReviewed}
             className="px-3 py-1 bg-emerald-600 text-white rounded text-sm font-medium hover:opacity-90 disabled:opacity-50">Mark reviewed</button>
-          {canBulkDelete && <button disabled={bulkControlsOff} title={bulkReason} onClick={() => setShowBulkDeleteConfirm(true)}
+          {canBulkDelete && <button disabled={bulkControlsOff || overDeleteCap} title={bulkReason}
+            aria-describedby={overDeleteCap ? 'bulk-delete-cap' : undefined} onClick={() => setShowBulkDeleteConfirm(true)}
             className="px-3 py-1 bg-destructive text-destructive-foreground rounded text-sm font-medium hover:opacity-90 disabled:opacity-50">Delete</button>}
+          {canBulkDelete && overDeleteCap && (
+            <span id="bulk-delete-cap" role="status" className="text-xs text-foreground">
+              Delete takes at most {BULK_DELETE_MAX} flights at a time.
+            </span>
+          )}
           <button disabled={bulkControlsOff} title={bulkReason} onClick={() => setSelectedIds(new Set())} className="ml-auto text-sm text-muted-foreground hover:text-foreground">Clear</button>
         </div>
       )}
@@ -814,7 +833,7 @@ export default function FlightsPage() {
         onClose={() => setShowBulkDeleteConfirm(false)}
         onConfirm={runBulkDelete}
         title="Delete Flights"
-        message={`Permanently delete ${selectedIds.size} selected flight(s)? This also removes their telemetry and cannot be undone.`}
+        message={`Move ${selectedIds.size} selected flight(s) to Deleted? They leave every list, total and report, and keep their telemetry and links. A supervisor can restore them from Deleted.`}
         confirmLabel="Delete"
         confirmVariant="danger"
       />
@@ -824,9 +843,18 @@ export default function FlightsPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={runDelete}
         title="Delete Flight"
-        message="Permanently delete this flight? This also removes its telemetry and cannot be undone."
+        message="Move this flight to Deleted? It leaves every list, total and report, and keeps its telemetry and links. It can be restored from Deleted."
         confirmLabel="Delete"
         confirmVariant="danger"
+      />
+
+      <RecentlyDeletedModal
+        kind="flights"
+        open={showDeleted}
+        onClose={() => setShowDeleted(false)}
+        onChanged={load}
+        purgeNote="Its telemetry and its photo, media and incident links are removed, and it cannot be recovered."
+        heldLabel="Held evidence"
       />
     </div>
   )

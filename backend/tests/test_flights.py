@@ -4,13 +4,13 @@ Covers the real behavior of ``app.routers.flights``, the most intricate module
 because flight deletion spans the MAIN db and the SEPARATE telemetry db:
 
 * POST ``/api/flights`` creates a flight (pilot or higher) and persists it.
-* POST ``/api/flights/bulk-delete`` (supervisor/admin) purges telemetry from the
+* POST ``/api/flights/bulk-delete`` and DELETE ``/api/flights/{id}`` only mark
+  the flight deleted: its telemetry and every reference stay, so it can be restored.
+* DELETE ``/api/flights/{id}/purge`` (admin) then purges telemetry from the
   telemetry db and, in the main db, NULLs the FK refs that ``purge_flight_references``
   nulls (Incident.flight_id, ChecklistCompletion.flight_id, FlightPlan.linked_flight_id)
-  and DELETEs the ones it deletes (MediaFile, PhotoFlight), so the delete commits
+  and DELETEs the ones it deletes (MediaFile, PhotoFlight), so the purge commits
   with no IntegrityError.
-* DELETE ``/api/flights/{id}`` does the same single-flight purge for a referenced
-  flight without IntegrityError.
 * PATCH ``/api/flights/{id}`` with an invalid ``review_status`` is rejected by the
   schema validator (422).
 * POST ``/api/flights/bulk-update`` is supervisor-gated; a pilot gets 403.
@@ -111,19 +111,44 @@ def test_create_flight_persists(client, db, pilot_headers):
     assert flight.data_source == "manual"
 
 
-# 2. Bulk-delete purges telemetry + clears FK refs --------------------------
+# 2. Bulk delete keeps everything; purge clears it --------------------------
 
-def test_bulk_delete_purges_telemetry_and_clears_fk_refs(client, db, telemetry_db, admin_headers, admin_user):
+def _assert_references_kept(db, telemetry_db, flight_id, refs, points):
+    assert _telemetry_count(telemetry_db, flight_id) == points
+    assert db.query(Incident).filter(Incident.id == refs["incident_id"]).one().flight_id == flight_id
+    assert db.query(ChecklistCompletion).filter(ChecklistCompletion.id == refs["completion_id"]).one().flight_id == flight_id
+    assert db.query(FlightPlan).filter(FlightPlan.id == refs["plan_id"]).one().linked_flight_id == flight_id
+    assert db.query(MediaFile).filter(MediaFile.id == refs["media_id"]).one().flight_id == flight_id
+    assert db.query(PhotoFlight).filter(PhotoFlight.id == refs["photo_flight_id"]).one().flight_id == flight_id
+
+
+def test_bulk_delete_keeps_telemetry_and_references(client, db, telemetry_db, admin_headers, admin_user):
+    admin_id = admin_user.id
     pilot = _seed_pilot(db)
     flight = _seed_flight(db, purpose="patrol")
     _seed_telemetry(telemetry_db, flight.id, n=4)
     refs = _seed_references(db, flight.id, pilot_id=pilot.id, user_id=admin_user.id)
 
-    assert _telemetry_count(telemetry_db, flight.id) == 4
-
     resp = client.post(BULK_DELETE_URL, headers=admin_headers, json={"flight_ids": [flight.id]})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"ok": True, "deleted": 1}
+
+    db.expunge_all()
+    kept = db.query(Flight).filter(Flight.id == flight.id).one()
+    assert kept.deleted_at is not None
+    assert kept.deleted_by_id == admin_id
+    _assert_references_kept(db, telemetry_db, flight.id, refs, 4)
+
+
+def test_purge_removes_telemetry_and_clears_fk_refs(client, db, telemetry_db, admin_headers, admin_user):
+    pilot = _seed_pilot(db)
+    flight = _seed_flight(db, purpose="patrol")
+    _seed_telemetry(telemetry_db, flight.id, n=4)
+    refs = _seed_references(db, flight.id, pilot_id=pilot.id, user_id=admin_user.id)
+    assert client.post(BULK_DELETE_URL, headers=admin_headers, json={"flight_ids": [flight.id]}).status_code == 200
+
+    resp = client.delete(f"{FLIGHTS_URL}/{flight.id}/purge", headers=admin_headers)
+    assert resp.status_code == 200, resp.text
 
     db.expunge_all()
     # Flight gone.
@@ -141,7 +166,8 @@ def test_bulk_delete_purges_telemetry_and_clears_fk_refs(client, db, telemetry_d
 
 # 3. Single delete of a referenced flight -----------------------------------
 
-def test_single_delete_referenced_flight(client, db, telemetry_db, admin_headers, admin_user):
+def test_single_delete_keeps_references_and_restore_brings_it_back(client, db, telemetry_db, admin_headers,
+                                                                    admin_user):
     pilot = _seed_pilot(db)
     flight = _seed_flight(db, purpose="patrol")
     _seed_telemetry(telemetry_db, flight.id, n=2)
@@ -150,12 +176,15 @@ def test_single_delete_referenced_flight(client, db, telemetry_db, admin_headers
     resp = client.delete(f"{FLIGHTS_URL}/{flight.id}", headers=admin_headers)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"ok": True}
+    assert client.get(f"{FLIGHTS_URL}/{flight.id}", headers=admin_headers).status_code == 404
 
     db.expunge_all()
-    assert db.query(Flight).filter(Flight.id == flight.id).first() is None
-    assert _telemetry_count(telemetry_db, flight.id) == 0
-    assert db.query(Incident).filter(Incident.id == refs["incident_id"]).one().flight_id is None
-    assert db.query(MediaFile).filter(MediaFile.id == refs["media_id"]).first() is None
+    _assert_references_kept(db, telemetry_db, flight.id, refs, 2)
+
+    assert client.post(f"{FLIGHTS_URL}/{flight.id}/restore", headers=admin_headers).status_code == 200
+    assert client.get(f"{FLIGHTS_URL}/{flight.id}", headers=admin_headers).status_code == 200
+    db.expunge_all()
+    assert db.query(Flight).filter(Flight.id == flight.id).one().deleted_at is None
 
 
 # 4. Invalid review_status -> 422 -------------------------------------------

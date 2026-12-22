@@ -21,6 +21,7 @@ from app.models.setting import Setting
 from app.responses import responses
 from app.schemas.user import Layout
 from app.services.age_crypto import valid_recipient
+from app.services import outside_services
 from app.services.secrets import SecretUnreadable, decrypt, is_encrypted, stored_value
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -45,6 +46,7 @@ ALLOWED_SETTING_KEYS = {
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
     "sign_in_code_pilot", "sign_in_code_viewer", "trusted_device_days", "dormant_lock_days",
+    *outside_services.SWITCH_KEYS,
 }
 
 # Minutes of no input before a browser locks. One value for every role.
@@ -85,6 +87,8 @@ PUBLIC_KEYS = {
     "idle_lock_minutes",
     "requirements_grace_days", "fiscal_year_start_month", "requirements_emails_enabled",
     "default_dashboard_layout", "default_analytics_layout",
+    # Every page that would reach an outside service reads its switch.
+    *outside_services.SWITCH_KEYS,
 }
 
 
@@ -108,6 +112,7 @@ def _check_idle_lock(key: str, value: str) -> None:
 # Settings stored as the text "true" or "false".
 BOOLEAN_KEYS = {
     "sidebar_show_groups", "requirements_emails_enabled", "sign_in_code_pilot", "sign_in_code_viewer",
+    *outside_services.SWITCH_KEYS,
 }
 
 
@@ -201,7 +206,7 @@ def _check_value(key: str, value: str) -> None:
         raise HTTPException(422, "Organization name is required")
     if key == "backup_public_key" and value.strip() and not valid_recipient(value.strip()):
         raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
-                                 "and digits")
+                                 "and digits, copied exactly as age-keygen printed it")
 
 
 def _plain_value(setting: Setting) -> str | None:
@@ -220,10 +225,11 @@ def _plain_value(setting: Setting) -> str | None:
 SMTP_SERVER_KEYS = {"smtp_host", "smtp_username"}
 
 
-def _clear_smtp_password_if_server_changed(db, changed: list[str]) -> None:
+def _clear_smtp_password_if_server_changed(db, changed: list[str], password_given: bool = False) -> None:
     """Clear the SMTP password when the host or user changed and the same save
-    did not also set a new password. Adds smtp_password to ``changed``."""
-    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed:
+    did not also send a password (``password_given``: typed, even if it is the
+    one already saved). Adds smtp_password to ``changed``."""
+    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed or password_given:
         return
     stored = db.query(Setting).filter(Setting.key == "smtp_password").first()
     if stored and stored.value:
@@ -350,12 +356,14 @@ def _upsert_settings(db, data) -> list[str]:
     stored secret with an empty or redacted placeholder value. Returns the keys
     whose value actually changed."""
     changed = []
+    password_given = False
     for item in data:
         if item.key not in ALLOWED_SETTING_KEYS:
             continue
         item.value = _trimmed(item.key, item.value)
         if item.key in SECRET_KEYS and (item.value or "") in ("", REDACTED_MARKER):
             continue
+        password_given = password_given or item.key == "smtp_password"
         setting = db.query(Setting).filter(Setting.key == item.key).first()
         if setting:
             if _plain_value(setting) != item.value:
@@ -364,7 +372,7 @@ def _upsert_settings(db, data) -> list[str]:
         else:
             changed.append(item.key)
             db.add(Setting(key=item.key, value=stored_value(item.key, item.value)))
-    _clear_smtp_password_if_server_changed(db, changed)
+    _clear_smtp_password_if_server_changed(db, changed, password_given)
     return changed
 
 

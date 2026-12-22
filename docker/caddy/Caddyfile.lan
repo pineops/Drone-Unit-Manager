@@ -1,0 +1,63 @@
+# Copied and adapted from docker/caddy/Caddyfile.lan in pineops/signal90 at commit a4c206d.
+# Proxies in front of Caddy (a tunnel or a cloud load balancer) whose word on the visitor's address is believed:
+# CADDY_TRUSTED_PROXIES in .env, ranges separated by spaces, or private_ranges (docs/self-hosting.md). Unset: no one,
+# and the address that connected to Caddy is the visitor's. From a trusted proxy the visitor's address is
+# X-Forwarded-For read from the right past the trusted proxies. CADDY_CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For
+# (Cloudflare mode) reads CF-Connecting-IP first: set it only when CADDY_TRUSTED_PROXIES lists nothing but a cloudflared
+# connector or Cloudflare's published ranges, since any other proxy passes on a CF-Connecting-IP the visitor made up.
+{
+	# Nothing uses Caddy's admin API (a changed file is read on restart), so it is not served at all.
+	admin off
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
+		trusted_proxies_strict
+		client_ip_headers {$CADDY_CLIENT_IP_HEADERS:X-Forwarded-For}
+	}
+}
+
+# Used only when SITE_DOMAIN is empty: plain HTTP on port 80, for HTTPS provided in front of Caddy (a tunnel or a
+# load balancer), or for an install with no domain name on a closed local network. In that last case passwords and
+# sign-in codes cross the network unencrypted; prefer a domain (Caddyfile.https).
+:80 {
+	encode zstd gzip
+	log {
+		output file /data/access.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 336h
+		}
+		# The app puts reset, confirmation and sign-in link codes after "#", which no browser sends, so they never
+		# reach this log. A path form or a token query value is redacted anyway, in case a link is ever made that way.
+		format filter {
+			request>uri regexp "(/(?:reset-password|confirm-email|sign-in-link)/)[^/?]+|([?&](?:t|%74)(?:o|%6[fF])(?:k|%6[bB])(?:e|%65)(?:n|%6[eE])=)[^&]*" "${1}${2}REDACTED"
+			request>headers>Referer delete
+			resp_headers>Location delete
+			wrap json
+		}
+	}
+
+	# The app's largest request: a bulk archive (MAX_ARCHIVE_SIZE, 500 MiB) and its form framing (1 MiB). The app
+	# checks each route's own limit; this stops anything larger at the door. Raise both together.
+	request_body {
+		max_size 501MiB
+	}
+
+	# The app, by its name on the edge network: the Compose service, or DUM_UPSTREAM (name:port) for a container
+	# named otherwise, such as an Unraid one (docs/self-hosting.md).
+	reverse_proxy {$DUM_UPSTREAM:drone-unit-manager:8000} {
+		# While the app restarts, Caddy keeps trying for 5 seconds before it answers with an error. Only a request that
+		# gets no answer counts: an error page from the app is its answer.
+		lb_try_duration 5s
+		# uvicorn closes a connection left idle for 5 seconds. Caddy drops its own idle ones sooner, so it never sends
+		# a request on one uvicorn is closing.
+		transport http {
+			keepalive 4s
+		}
+		# The one client address the app believes (it trusts forwarding headers only from Caddy's edge network): the
+		# visitor's, as settled above. CF-Connecting-IP and X-Real-IP are always removed, in Cloudflare mode too (the
+		# address it held is already in X-Forwarded-For), since the app would otherwise read CF-Connecting-IP first.
+		header_up X-Forwarded-For {client_ip}
+		header_up -CF-Connecting-IP
+		header_up -X-Real-IP
+	}
+}

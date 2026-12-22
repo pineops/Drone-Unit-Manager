@@ -69,3 +69,21 @@ def test_restore_on_a_fresh_install_needs_no_confirmation(client, db, admin_user
     resp = _post(client, {"X-Install-Token": "fresh-token"}, archive)
 
     assert resp.status_code == 200, resp.text
+
+
+def test_an_admin_api_token_cannot_restore(client, db, admin_user, admin_headers, tmp_path, monkeypatch):
+    """Restore on a running install takes a signed-in admin's session only;
+    the docs no longer offer an API token for it."""
+    _env(tmp_path, monkeypatch)
+    archive = build_backup_archive(db, include_telemetry=False)[0].read()
+    db.add(Pilot(first_name="Added", last_name="Later", status="active"))
+    db.commit()
+    token = client.post("/api/api-tokens", headers=admin_headers, json={"name": "script"}).json()["token"]
+
+    resp = client.post(IMPORT_URL, headers={"Authorization": f"Bearer {token}"},
+                       data={"confirm_restore": CONFIRM_RESTORE_TEXT},
+                       files={"file": ("b.zip", archive, "application/zip")})
+
+    assert resp.status_code == 401
+    db.expire_all()
+    assert db.query(Pilot).filter_by(last_name="Later").count() == 1

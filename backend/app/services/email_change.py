@@ -41,6 +41,13 @@ def start(db: Session, user: User, new_email: str, purpose: str = ACCOUNT, now: 
     return raw
 
 
+def end_pending(db: Session, user_id: int) -> None:
+    """End the account address changes waiting for their link, as when an
+    admin sets the address directly. The caller commits."""
+    db.query(EmailChange).filter(EmailChange.user_id == user_id, EmailChange.purpose == ACCOUNT) \
+        .delete(synchronize_session=False)
+
+
 def pending_email(db: Session, user_id: int, now: datetime | None = None) -> str | None:
     """The account address waiting for its link, if any."""
     row = (db.query(EmailChange)
@@ -59,6 +66,10 @@ def address_taken(db: Session, email: str, user_id: int) -> bool:
     ).first() is not None
 
 
+class AddressInUse(Exception):
+    """Another account holds, confirmed, the address a link would confirm."""
+
+
 def find(db: Session, raw: str | None, now: datetime | None = None) -> EmailChange | None:
     """The live change a link's token names."""
     if not usable(raw):
@@ -74,10 +85,17 @@ def confirm(db: Session, row: EmailChange, keep_session_id: int | None,
     """Apply a change whose link was opened. Returns the user and how many of
     its sessions ended; no user when the link was used in the meantime, the
     account is turned off, or (for the digest) the override has changed since.
-    The caller commits."""
+    Raises AddressInUse when another account has the account address confirmed
+    (checked again here: the check at the start cannot see an account that
+    confirmed it meanwhile); the caller then rolls back, so nothing changed
+    and the link still works. The check follows the write that uses the link
+    up, so on SQLite it runs under the write lock and two links for one
+    address cannot both pass it. The caller commits."""
     now = now or now_utc()
     if not use_up(db, EmailChange, row):
         return None, 0
+    if row.purpose == ACCOUNT and address_taken(db, row.new_email, row.user_id):
+        raise AddressInUse()
     user = db.get(User, row.user_id)
     if user is None or not user.is_active:
         return None, 0
@@ -100,6 +118,8 @@ def confirm(db: Session, row: EmailChange, keep_session_id: int | None,
     user.email_confirmed_at = now
     ended = sessions_service.end_sessions(db, user.id, keep_id=keep_session_id)
     trusted_devices.forget(db, user.id)
+    # The browser that stays signed in stays only as an ordinary session.
+    sessions_service.end_trust(db, keep_session_id)
     email_codes.end_codes(db, user.id)
     # Reset links went to the old address.
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete(synchronize_session=False)

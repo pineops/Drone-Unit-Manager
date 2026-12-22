@@ -1,30 +1,115 @@
+# Hardening, logging, networks and the Caddy service copied and adapted from docker-compose.yml in pineops/signal90 at commit a4c206d.
+# Drone Unit Manager on one machine: Caddy (HTTPS) in front of the app. Only Caddy publishes ports; the app is
+# reached through it alone. Settings go in .env (copy .env.example). Guide: docs/self-hosting.md.
+#
+#   docker compose up -d
+#
+# A host whose ports 80 and 443 are taken maps other ports in docker-compose.override.yml, never here
+# (docs/self-hosting.md). Updates: scripts/update.sh, which takes an encrypted backup first.
+
+# Every container keeps at most five 10 MB log files, so a busy install cannot fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Every container starts with no Linux capabilities and can never gain any (setuid programs included). A service adds
+# back only what it uses.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
 services:
   drone-unit-manager:
+    <<: *hardening
+    # The entrypoint starts as root only to give /app/data to the app's user (PUID:PGID, default 99:100) and switch
+    # to it; these are what that takes. The app itself runs as that user with none of them.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     build: .
     image: ghcr.io/pineops/drone-unit-manager:latest
     container_name: drone-unit-manager
-    ports:
-      - "${PORT:-3014}:8000"
     volumes:
       - dum-data:/app/data
     environment:
-      # The address people type to reach the app, for example https://dum.example.gov
+      # The address people type to reach the app: https:// and SITE_DOMAIN, or the https:// address a tunnel or load
+      # balancer serves, or http:// and this machine's address on a closed local network (docs/self-hosting.md).
       - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the address people use to reach the app}
-      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      # Signing key for internal values. Empty: the entrypoint makes one and keeps it in the data folder.
+      - SECRET_KEY=${SECRET_KEY:-}
       # Encrypts secret settings (SMTP password, Skydio token). base64 of 32 random
       # bytes: openssl rand -base64 32. Keep a copy in your password manager.
       - SECRETS_KEY=${SECRETS_KEY:?Set SECRETS_KEY to base64 of 32 random bytes, see docs/upgrading.md}
       - TZ=${TZ:-America/Chicago}
-      # Address of your reverse proxy, if any, so client addresses are read from its headers
-      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      # Only Caddy may vouch for the client address (sign-in limits and the audit log key on it): its fixed address
+      # on the edge network, not the whole network, whose gateway the host and published ports connect from. Unset,
+      # it follows CADDY_IP.
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-${CADDY_IP:-172.30.28.2}/32}
     restart: unless-stopped
+    # Room for a large import or a full backup. If the log shows the app was killed for memory, raise it in
+    # docker-compose.override.yml.
+    mem_limit: 2g
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 15s
+    # The edge network only, so the one firewall rule in scripts/block-imds.sh covers both containers.
+    networks: [edge]
+
+  caddy:
+    <<: *hardening
+    cap_add: [NET_BIND_SERVICE]
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      # Healthy, not just started: the first requests would otherwise get 502 while the app migrates and starts.
+      drone-unit-manager:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # A domain name: HTTPS, and every plain-HTTP request (by IP address too) redirects to it. Empty: plain HTTP on
+      # port 80, for HTTPS from a tunnel or load balancer in front, or a closed local network (docs/self-hosting.md).
+      SITE_DOMAIN: ${SITE_DOMAIN:-}
+      # Proxies in front of Caddy whose word on the visitor's address it believes (see .env.example). Unset: none.
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-}
+      # Headers Caddy reads the visitor's address from, on requests from those proxies only. Cloudflare mode adds
+      # CF-Connecting-IP; set it only when CADDY_TRUSTED_PROXIES lists nothing but Cloudflare (docs/self-hosting.md).
+      CADDY_CLIENT_IP_HEADERS: ${CADDY_CLIENT_IP_HEADERS:-X-Forwarded-For}
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        if [ -n "$$SITE_DOMAIN" ]; then exec caddy run --config /etc/caddy/Caddyfile.https --adapter caddyfile;
+        else exec caddy run --config /etc/caddy/Caddyfile.lan --adapter caddyfile; fi
+    volumes:
+      - ./docker/caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        # A fixed address, the one the app trusts (TRUSTED_PROXIES).
+        ipv4_address: ${CADDY_IP:-172.30.28.2}
+
+networks:
+  # Caddy and the app only. If its range clashes with your network or another install, set EDGE_SUBNET in .env to
+  # another private /29, CADDY_IP to its second address (the first is the gateway) and EDGE_IP_RANGE to its upper
+  # half, where Docker picks the app's address, so the app never takes Caddy's. TRUSTED_PROXIES above follows CADDY_IP
+  # unless set on its own.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.28.0/29}
+          ip_range: ${EDGE_IP_RANGE:-172.30.28.4/30}
 
 volumes:
+  # The database, telemetry and uploads. scripts/backup.sh backs them up.
   dum-data:
     driver: local
+  caddy-data: {}
+  caddy-config: {}

@@ -67,3 +67,42 @@ def test_the_openapi_document_reports_the_same_version():
 def test_the_version_is_not_a_placeholder():
     assert APP_VERSION
     assert APP_VERSION[0].isdigit(), APP_VERSION
+
+
+# Forwarding headers from a peer TRUSTED_PROXIES does not name ------------------
+
+def _forwarded_sign_in(client, peer_headers):
+    return client.post("/api/auth/login", headers=peer_headers, json={"username": "nobody", "password": "x"})
+
+
+def _proxy_warnings(body):
+    return [w for w in body["warnings"] if "TRUSTED_PROXIES" in w]
+
+
+def test_health_warns_about_forwarding_headers_from_an_untrusted_peer(client, admin_headers, monkeypatch):
+    from app.config import settings
+    from app.routers import auth as auth_router
+    monkeypatch.setattr(auth_router, "_warned_untrusted_proxy", False)
+    monkeypatch.setattr(auth_router, "_untrusted_forwarding_peer", None)
+    monkeypatch.setattr(settings, "TRUSTED_PROXIES", "")
+    assert _proxy_warnings(client.get("/api/health/details", headers=admin_headers).json()) == []
+
+    # The test client connects from "testclient", which no TRUSTED_PROXIES names.
+    _forwarded_sign_in(client, {"X-Forwarded-For": "198.51.100.7"})
+
+    warnings = _proxy_warnings(client.get("/api/health/details", headers=admin_headers).json())
+    assert len(warnings) == 1
+    assert "testclient" in warnings[0]
+    assert "docs/self-hosting.md" in warnings[0]
+    assert "your own reverse proxy" in warnings[0]
+    assert "nothing needs changing" in warnings[0]
+    assert "198.51.100.7" not in warnings[0]
+
+
+def test_health_does_not_warn_without_forwarding_headers(client, admin_headers, monkeypatch):
+    from app.routers import auth as auth_router
+    monkeypatch.setattr(auth_router, "_untrusted_forwarding_peer", None)
+
+    _forwarded_sign_in(client, {})
+
+    assert _proxy_warnings(client.get("/api/health/details", headers=admin_headers).json()) == []

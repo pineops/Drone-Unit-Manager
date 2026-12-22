@@ -187,7 +187,8 @@ def test_held_photo_cannot_be_deleted_or_purged(client, db, photo, pilot_user, s
     assert client.delete(f"/api/photos/{photo.id}", headers=_signed_in(pilot_user)).status_code == 409
     assert client.get("/api/photos", headers=_signed_in(pilot_user)).json()[0]["legal_hold"] is True
 
-    client.put(f"/api/photos/{photo.id}/hold", headers=_signed_in(supervisor_user), json={"legal_hold": False})
+    client.put(f"/api/photos/{photo.id}/hold", headers=_signed_in(admin_user),
+               json={"legal_hold": False, "reason": "Case closed"})
     client.delete(f"/api/photos/{photo.id}", headers=_signed_in(pilot_user))
     client.put(f"/api/photos/{photo.id}/hold", headers=_signed_in(supervisor_user), json={"legal_hold": True})
     assert client.delete(f"/api/photos/{photo.id}/purge", headers=_signed_in(admin_user)).status_code == 409

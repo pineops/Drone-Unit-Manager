@@ -15,139 +15,153 @@ without it every visitor shares the proxy's address.
 
 ## 4.0.0: what changes on upgrade
 
-- **Set `PUBLIC_ORIGIN` first.** The app will not start without it. Set it
-  to the address people type to reach the app, scheme and host only, for
-  example `https://dum.example.gov` (on Unraid, the new **Public Origin**
-  field). Behind a proxy or tunnel, it is the proxy's https address, not the
-  container's. With `http://` the app starts but logs a warning: the
-  sign-in cookie cannot be marked Secure. Signing in from any other address
-  (for example the server's IP) is refused with a message naming the
-  configured one.
+4.0.0 is a security release. Sign-in, sessions, email, backups, stored secrets
+and the way the app is deployed all change. Read this whole section before
+upgrading, and do the steps under "Before you upgrade" first. Going back to
+3.7.2 is under "Rollback" at the end of this section.
+
+### Before you upgrade
+
+1. **Set `PUBLIC_ORIGIN` and `SECRETS_KEY`.** 4.0.0 will not start without
+   either.
+   - **Unraid with auto-update: the container stops at this release until
+     both are set.** An existing Unraid container does not pick up new
+     template fields by itself, so an auto-update to 4.0.0 leaves it
+     stopped. Before the update reaches it, edit the container and add both
+     as variables (Add another Path, Port, Variable, Label or Device; type
+     Variable): `PUBLIC_ORIGIN` and `SECRETS_KEY`. Or turn auto-update off
+     for this container and set its Repository to the 3.7.2 image listed in
+     `ROLLBACK.md` until you are ready (3.7.2 was published before the
+     repository move, so `ghcr.io/pineops` has no 3.7.2 tag). If it has
+     already stopped, add the two variables and start it: no data is changed
+     while it is stopped.
+   - **`PUBLIC_ORIGIN`** is the address people type to reach the app, scheme
+     and host only, for example `https://dum.example.gov` (on Unraid, the new
+     **Public Origin** field). Behind a proxy or tunnel, it is the proxy's
+     https address, not the container's. With `http://` the app starts but
+     logs a warning: the sign-in cookie cannot be marked Secure. Signing in
+     from any other address (for example the server's IP) is refused with a
+     message naming the configured one.
+   - **`SECRETS_KEY`** encrypts the SMTP password and the Skydio token in the
+     database. Make one with `openssl rand -base64 32` and set it as
+     `SECRETS_KEY` (on Unraid, the new masked **Secrets Key** field), or put
+     it in a file outside the data folder and set `SECRETS_KEY_FILE` to that
+     file's path. Keep a copy where you keep other passwords: without it,
+     those settings cannot be read and must be entered again. Staging and
+     production use different keys.
+2. **Make email work: an address for every user, and SMTP over TLS or port
+   465.** Signing in now needs a 6-digit code emailed to the account's
+   address, for every role by default.
+   - On the Users tab, check that every active user has an address. A user
+     without one cannot sign in after the upgrade until an admin adds one.
+     After the upgrade, Settings, General, **Email Readiness** lists anyone
+     still missing one. From now on, setup and **Add User** require an
+     address.
+   - The app will not send the SMTP username and password over an
+     unencrypted connection. In Integrations, Email (SMTP), turn on **Use
+     TLS**, or use port 465. A server that offers no STARTTLS is refused,
+     never used in plain text. The SMTP server's certificate must be valid
+     for its host name. Changing the SMTP host or username without entering
+     a new password clears the saved one.
+   - Choose **Send Test Email** before upgrading. If email stops after the
+     upgrade, the health page says why (see "If email is not working" below).
+3. **Make a backup key pair.** Backups are now always encrypted with
+   [age](https://age-encryption.org). On another computer, run
+   `age-keygen -o dum-backup-key.txt`. The file holds the secret key; the
+   public key (it starts with `age1`) is printed. After the upgrade, paste
+   the public key in Settings, General, Backup & Restore, **Backup public
+   key**. Keep the secret key file off the server, somewhere you can reach if
+   the server is lost: without it no backup can be restored.
+4. **Know that every address starts unconfirmed, and digests pause until it
+   is confirmed.** After the upgrade no address counts as confirmed. The
+   first sign-in code entered confirms the address, and so does a
+   confirmation link (an admin can send one from **Edit user**). Digests and
+   flight requirement emails go only to confirmed addresses, so they stop for
+   each user until that user confirms: a pilot or viewer let in with the
+   password alone gets none until they open a confirmation link.
+   - **Supervisors and admins: save the digest address again.** An address
+     set under Email Digest, **Send to another address**, starts unconfirmed
+     and gets no digest until it opens its link. Open Settings, General,
+     Email Digest and choose **Save Preferences**: a link goes to that
+     address. The card shows **Waiting for confirmation** until it is opened.
+   - **Pilots without a login get no requirement emails.** Requirement
+     emails go to the confirmed address of the pilot's linked, active user
+     account. The email on a pilot record is no longer used for them.
+5. **Right after the upgrade, sign in once as each admin**, so their
+   addresses are confirmed and a password reset by email works for them.
+6. **Move behind Caddy.** Follow "4.0.0: moving behind Caddy" below.
+
+**If email is not working, use a one-time sign-in link.** On the server, run
+`docker exec -it <container> python -m app.cli admin-signin <username>`
+(with Compose, `docker compose exec drone-unit-manager python -m app.cli
+admin-signin <username>`) for an active administrator. It prints a link that
+works once, within 15 minutes, skips the code and is recorded in the audit
+log. Fix email from Settings once signed in.
+
+### What changes for users
+
+**Signing in and sessions**
+
 - **Everyone signs in again.** Sign-ins move from a token kept in the browser
   to a server session in an HttpOnly cookie. Sign-ins from before the upgrade
   stop working; each person sees the sign-in screen once.
-- **API tokens keep working.** Scripts that send `Authorization: Bearer dum_...`
-  need no change. Any other bearer value is now refused.
-- **Migration 0019 runs on start.** It adds the `sessions` table. To go back,
-  see "Roll back a release with migration 0019 (sessions)" in `ROLLBACK.md`.
+- **Sign-in codes.** The code goes to the account's address. Admins and
+  supervisors always need it; pilots and viewers can be let in with the
+  password alone (Settings, General, **Sign-in Security**).
+- **Trusted devices.** After entering a code, a person can tick "Trust this
+  device" to skip the code there for 30 days (Settings can change it, 0 turns
+  it off). Sign out other devices, an admin's Sign out of all devices, and a
+  password change or reset all forget every trusted device. Sign out other
+  devices also limits the browser it is chosen on to the normal 12 hours.
 - **The server ends idle sessions.** A session ends after the **Idle lock**
   time without a request (30 minutes unless an admin changed it), and after
   12 hours whatever happens. An open page that is being used keeps itself
   signed in.
 - **Log out signs out this browser only.** Other devices stay signed in.
   Settings, General has a **Signed-in Devices** card to see and sign out the
-  others. Admins can sign a user out everywhere from **Edit user**. Changing a
-  password, role or active status, or confirming a new email address, still
+  others. Admins can sign a user out everywhere from **Edit user**.
+- **Account changes end other sign-ins.** Changing your own password keeps
+  this browser signed in and signs you out on every other device. Confirming a
+  new address for your own account does the same, keeping the browser you open
+  the link in if you are signed in there. An admin's password
+  reset, role or active status change, or address change for another user
   signs that person out everywhere.
+- **Accounts not used for 90 days lock.** The count starts at the upgrade, so
+  nobody is locked by it on the first day. A locked account is unlocked by a
+  password reset (Forgot your password, or an admin's reset). The days are in
+  Settings, General, **Sign-in Security**; 0 turns the lock off.
+- **Forgot your password.** The sign-in page links to it. A reset link goes
+  only to a confirmed address and works once, within 1 hour. Asking again
+  sends another link that ends when the first does, so nobody can cancel a
+  link by asking for more. Links carry their code after "#", so it never
+  reaches a server or proxy log.
+- **Sign-in limits are kept in the database.** Five password attempts for one
+  account from one address, right or wrong, refuse that address for 15
+  minutes. Ten wrong passwords for an account from anywhere mark it: its next
+  sign-in needs the code, whatever its role or device, until a sign-in with a
+  code or a password reset; they never lock the owner out. An address with 15
+  wrong passwords in 15 minutes is blocked for 15 minutes, then 1 hour, then
+  24 hours. Private and local addresses are never blocked; an admin can trust
+  an office's public address and lift a block early under **Sign-in
+  Security**. Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor
+  shares the proxy's address. While forwarding headers arrive from a peer
+  that `TRUSTED_PROXIES` does not name, Settings, General shows a **Server
+  Warnings** card naming that peer's address.
+- **Changing an email address.** A changed address takes effect only when the
+  new address opens the confirmation link sent to it; the old address is
+  told. If another account has that address confirmed by the time the link
+  is opened, the link is refused and nothing changes. A sign-in code does not
+  confirm an address another account already has confirmed. Changing your
+  own address needs your current password.
 - **Changes must come from the app's own address.** A change made with the
   sign-in cookie from any other origin is refused with 403. API tokens are
   not affected.
 - **Photo links are plain links.** Photos load with the sign-in cookie and the
   same permission checks as the rest of the app; the signed, expiring links
   are gone. A copied photo link does nothing for someone who is not signed in.
-- **Backups never hold sessions.** Restoring a backup signs everyone out.
-- **Before upgrading: give every user an email address and make email work.**
-  Signing in now needs a 6-digit code emailed to the account's address, for
-  every role by default. Before upgrading, check on the Users tab that every
-  active user has an address, and that **Email Settings** sends a test email.
-  After the upgrade, Settings, General, **Email Readiness** lists anyone still
-  missing one. A user without an address cannot sign in after the upgrade until
-  an admin adds one. From now on, setup and **Add User** require an address.
-  Pilots and viewers can be let in with the password alone (Settings,
-  General, **Sign-in Security**); admins and supervisors always need the code.
-- **If email is not working, use a one-time sign-in link.** On the server,
-  run `docker exec -it <container> python -m app.cli admin-signin <username>`
-  for an active administrator. It prints a link that works once, within 15
-  minutes, skips the code and is recorded in the audit log. Fix email from
-  Settings once signed in.
-- **Migration 0020 runs on start.** It adds the sign-in tables and columns.
-  To go back, see "Roll back a release with migration 0020" in `ROLLBACK.md`.
-- **Addresses start unconfirmed.** The first sign-in code entered confirms the
-  address, and so does a confirmation link (an admin can send one from
-  **Edit user**). A changed address takes effect only when the new address
-  opens the confirmation link sent to it; the old address is told. Changing
-  your own address needs your current password. Digests and flight
-  requirement emails go only to confirmed addresses, so they pause for anyone
-  who has not signed in since the upgrade.
-- **Supervisors and admins: save the digest address again.** An address set
-  under Email Digest, **Send to another address**, starts unconfirmed and gets
-  no digest until it opens its link. Open Settings, General, Email Digest and
-  choose **Save Preferences**: a link goes to that address. The card shows
-  **Waiting for confirmation** until it is opened.
-- **Pilots without a login get no requirement emails.** Requirement emails go
-  to the confirmed address of the pilot's linked, active user account. The
-  email on a pilot record is no longer used for them.
-- **Trusted devices.** After entering a code, a person can tick "Trust this
-  device" to skip the code there for 30 days (Settings can change it, 0 turns
-  it off). Sign out other devices, an admin's Sign out of all devices, and a
-  password change or reset all forget every trusted device. Sign out other
-  devices also limits the browser it is chosen on to the normal 12 hours.
-- **Accounts not used for 90 days lock.** The count starts at the upgrade, so
-  nobody is locked by it on the first day. A locked account is unlocked by a
-  password reset (Forgot your password, or an admin's reset). The days are in
-  Settings, General, **Sign-in Security**; 0 turns the lock off.
-- **Forgot your password.** The sign-in page links to it. A reset link goes
-  only to a confirmed address and works once, within 1 hour. Asking again sends
-  another link that ends when the first does, so nobody can cancel a link by
-  asking for more. Links carry their code after "#", so it never reaches a
-  server or proxy log.
-- **Sign-in limits are kept in the database.** Five password attempts for one
-  account from one address, right or wrong, refuse that address for 15
-  minutes. Ten wrong passwords for an account from anywhere mark it: its next
-  sign-in needs the code, whatever its role or device, until a sign-in with a
-  code or a password reset; they never lock the owner out. An address with 15 wrong
-  passwords in 15 minutes is blocked for 15 minutes, then 1 hour, then 24
-  hours. Private and local addresses are never blocked; an admin can trust an
-  office's public address and lift a block early under **Sign-in Security**.
-  Behind a proxy, `TRUSTED_PROXIES` must be set, or every visitor shares the
-  proxy's address.
-- **Before upgrading: make sure mail does not need a plain-text login.** From
-  4.0.0 the app will not send the SMTP username and password over an
-  unencrypted connection, and sign-in codes go by email. In Integrations,
-  Email (SMTP), turn on **Use TLS**, or use port 465, and choose **Send Test
-  Email** before upgrading. If email stops after the upgrade, the health page
-  says why, and `docker exec -it <container> python -m app.cli admin-signin
-  <username>` prints a one-time sign-in link to get in and fix it.
-- **Before upgrading: set `SECRETS_KEY`.** The app will not start without it.
-  It encrypts the SMTP password and the Skydio token in the database. Make
-  one with `openssl rand -base64 32` and set it as `SECRETS_KEY` (on Unraid,
-  the new masked **Secrets Key** field), or put it in a file outside the data
-  folder and set `SECRETS_KEY_FILE` to that file's path. Keep a copy where
-  you keep other passwords: without it, those settings cannot be read and
-  must be entered again. Staging and production use different keys.
-- **Migration 0021 runs on start.** It encrypts the stored SMTP password and
-  Skydio token with `SECRETS_KEY`. To go back, see "Roll back a release with
-  migration 0021" in `ROLLBACK.md`; it needs the same key.
-- **Changing the key.** Stop the app. Put both keys in a file readable only
-  by you, for example `rotate.env` with the lines `SECRETS_KEY=<new key>` and
-  `SECRETS_KEY_OLD=<old key>`, and run the command once in a throwaway
-  container on the same data folder, as the user that owns it (99:100 on
-  Unraid):
 
-        docker run --rm --user 99:100 -v <data folder>:/app/data \
-          --env-file rotate.env --entrypoint python <image> \
-          -m app.cli rotate-secrets-key
+**Backups and restore**
 
-  With Docker Compose, put the new key in `.env` as `SECRETS_KEY`, then
-  `SECRETS_KEY_OLD=<old key> docker compose run --rm -e SECRETS_KEY_OLD
-  --entrypoint python drone-unit-manager -m app.cli rotate-secrets-key`.
-  It moves every secret setting to the new key, or changes nothing if one
-  will not open. Then start the app with `SECRETS_KEY` set to the new key,
-  and delete `rotate.env`. If the key is lost, the health page names the
-  settings to enter again.
-- **Mail certificates are checked, and passwords need TLS.** The SMTP
-  server's certificate must be valid for its host name. With **Use TLS** off,
-  the app will not send the username and password over an unencrypted
-  connection: use port 465, or turn TLS on. A server that offers no STARTTLS
-  is refused, never used in plain text. Changing the SMTP host or username
-  without entering a new password clears the saved one.
-- **Before upgrading: make a backup key pair.** Backups are now always
-  encrypted with [age](https://age-encryption.org). On another computer, run
-  `age-keygen -o dum-backup-key.txt`. The file holds the secret key; the
-  public key (it starts with `age1`) is printed. After the upgrade, paste the
-  public key in Settings, General, Backup & Restore, **Backup public key**.
-  Keep the secret key file off the server, somewhere you can reach if the
-  server is lost: without it no backup can be restored.
 - **Scheduled backups stop until the key is set.** With no backup public key
   they refuse to run, raise a critical alert and show on the health page.
   Export Backup stays off until the key is saved. New backups are named
@@ -159,11 +173,16 @@ without it every visitor shares the proxy's address.
   old `.zip` files, since they hold every setting and password hash in the
   clear. Downloaded `.zip` backups elsewhere should be deleted or kept
   somewhere as safe as the database.
-- **Restoring takes the secret key.** The restore form (Setup page) and
-  `POST /api/backup/import` take the encrypted file and the secret key
-  (`AGE-SECRET-KEY-1...`, form field `backup_secret_key`) together. The key
-  is used for that request only and is never stored or logged. A wrong key
-  changes nothing.
+- **Restoring takes the secret key.** The restore form (Setup page) takes the
+  encrypted file and the secret key (`AGE-SECRET-KEY-1...`) together. The key
+  is used for that restore only and is never stored or logged. A wrong key
+  changes nothing. API tokens cannot restore. "Restoring a backup" below
+  gives the steps for each kind of install.
+- **A restore signs everyone out.** Backups never hold sessions. After any
+  restore (the Setup page, `scripts/restore.sh` or `scripts/revert.sh`) there
+  are no sessions, trusted devices, password reset links, sign-in links,
+  email-change links or waiting sign-in codes: everyone, the person who ran
+  the restore included, signs in again.
 - **A restore saves a snapshot first.** Before replacing anything, a restore
   writes both databases and the upload folder to
   `/app/data/backups/restore-snapshots/restore-snapshot-*.tar`; the newest 3
@@ -172,11 +191,184 @@ without it every visitor shares the proxy's address.
   `drone_unit_manager.db`, `telemetry.db` and `uploads` back in the data
   folder (removing any `-wal` and `-shm` files beside the databases), and
   start it.
-- **The audit log is append-only.** Migration 0022 adds database triggers
-  that refuse any change to or deletion of a recorded audit entry. Only a
-  restore lifts them, inside its own transaction, to detach this install's
-  entries from the user ids it replaces; they are back before it commits.
-  To go back, see "Roll back a release with migration 0022" in `ROLLBACK.md`.
+- **Restoring onto a machine with a different `SECRETS_KEY` loses the saved
+  secrets.** The SMTP password and the Skydio token in a backup open only
+  with the `SECRETS_KEY` in use when it was made. Restored under another key,
+  they cannot be read, so no sign-in code can be emailed and the one-time
+  sign-in link is the only way in. On the server, run the `admin-signin`
+  command (see "If email is not working" above) for an active administrator
+  from the restored data, and open the printed link within 15 minutes. Then,
+  in Integrations, enter the SMTP password again and choose **Send Test
+  Email**, and enter the Skydio token again. Settings, General, **Server
+  Warnings** names every saved secret that still cannot be read. To avoid
+  all this, restore with the old key in place.
+- **The audit log is append-only.** Database triggers refuse any change to or
+  deletion of a recorded audit entry. Only a restore lifts them, inside its
+  own transaction, to detach this install's entries from the user ids it
+  replaces; they are back before it commits.
+- **`scripts/restore.sh` and `scripts/revert.sh` drop audit entries written
+  since the backup from the live log.** They put whole database files back,
+  so the audit log becomes the backup's copy: every entry written between the
+  backup and the restore is gone from the Audit Log page. A copy stays in the
+  snapshot the script writes first (`backups/restore-snapshots/` in the data
+  folder); keep that snapshot as the record. They do not drop or change items
+  under legal hold unless run with `--allow-held-changes` (see "Restoring a
+  backup", Legal holds). The Setup page restore is different: it adds the
+  backup's entries to the install's own. The scripts and the image must
+  match: pull the 4.0.0 image before running the 4.0.0 `scripts/restore.sh`.
+
+**API tokens**
+
+- **API tokens keep working, and follow their owner.** Scripts that send
+  `Authorization: Bearer dum_...` need no change. Any other bearer value is
+  now refused. Disabling the admin who made a token, or changing them to
+  another role, revokes all their tokens in the same save, with an audit
+  entry for each; restoring the account does not bring them back. Every
+  request also checks that the owner is still an active admin (401
+  otherwise), which covers tokens of accounts changed before the upgrade.
+- **Tokens of an unused account stop until it is unlocked.** An owner who has
+  not signed in within the inactivity period gets 401 on every token too: the
+  token request itself checks the dates and locks the account, as a sign-in
+  attempt would. The tokens are not revoked: they work again once the
+  account is unlocked (a password reset).
+- **Some actions need a signed-in admin.** Releasing a legal hold and purging
+  deleted flights, documents or photos refuse tokens with 403. Flight imports
+  (`/api/export/flights/import`, `/api/export/excel/import`) need the Flights
+  area; a token with only Reports & Dashboard now gets 403 there.
+
+**Evidence, flights and outside services**
+
+- **Releasing a legal hold needs an admin and a reason.** Supervisors still
+  place holds. The reason goes on the audit entry. A photo on hold can no
+  longer be detached from its flights and incidents (409).
+- **Deleting a flight moves it to Deleted.** A deleted flight leaves every
+  list, total, report and export but keeps its telemetry and links, and can
+  be restored from **Deleted** on the Flights page. Only a signed-in admin
+  purges, and not while a linked photo is on legal hold. Bulk delete takes at
+  most 100 flights.
+- **Outside services have switches.** Settings, General, **Outside Services**
+  has one switch each for address lookup, map backgrounds, aviation weather,
+  forecast weather and ADS-B. All start on, so nothing changes until an admin
+  turns one off. The user manual lists what each receives. The daily address
+  backfill now also fills takeoff addresses a sync or import left empty, so
+  the first run after the upgrade may look up older flights too, one a second.
+
+**For admins: changing the secrets key**
+
+Stop the app. Put both keys in a file readable only by you, for example
+`rotate.env` with the lines `SECRETS_KEY=<new key>` and
+`SECRETS_KEY_OLD=<old key>`, and run the command once in a throwaway
+container on the same data folder, as the user that owns it (99:100 on
+Unraid):
+
+    docker run --rm --user 99:100 -v <data folder>:/app/data \
+      --env-file rotate.env --entrypoint python <image> \
+      -m app.cli rotate-secrets-key
+
+With Docker Compose, put the new key in `.env` as `SECRETS_KEY`, then
+`SECRETS_KEY_OLD=<old key> docker compose run --rm -e SECRETS_KEY_OLD
+--entrypoint python drone-unit-manager -m app.cli rotate-secrets-key`.
+It moves every secret setting to the new key, or changes nothing if one
+will not open. Then start the app with `SECRETS_KEY` set to the new key, and
+delete `rotate.env`. If the key is lost, the health page names the settings
+to enter again.
+
+### Rollback
+
+Five migrations run on start, in this order:
+
+- 0019 adds the `sessions` table.
+- 0020 adds the sign-in tables and columns.
+- 0021 encrypts the stored SMTP password and Skydio token with `SECRETS_KEY`.
+- 0022 adds the triggers that make the audit log append-only.
+- 0023 adds `flights.deleted_at` and `flights.deleted_by_id`.
+
+An older image cannot undo them. To go back to 3.7.2, follow "Roll production
+back to 3.7.2 (from 4.0.0)" in `ROLLBACK.md`: while 4.0.0 still works, take a
+backup, enter again any setting Settings, General says `SECRETS_KEY` does not
+open, and restore or purge every deleted flight; then run the downgrades
+inside 4.0.0 from 0023 back to 0019 with the same `SECRETS_KEY`, and switch
+the image. 3.7.2 cannot open the encrypted
+`.zip.age` backups 4.0.0 writes.
+
+## 4.0.0: moving behind Caddy
+
+From 4.0.0 every install runs Caddy in front of the app, and the app
+publishes no port of its own. Caddy gets the HTTPS certificate (or serves
+plain HTTP behind a tunnel or on a closed local network), and it is the only
+thing allowed to tell the app a visitor's address. `docs/self-hosting.md`
+describes the layout and the three HTTPS modes. The steps below move an
+existing single container that published port 3014. Do the 4.0.0 steps above
+first (`PUBLIC_ORIGIN`, `SECRETS_KEY`, email, the backup key pair), and take a
+backup from the app before you start.
+
+**Docker Compose.** Your data stays where it is, as long as you run Compose
+from the same folder (it names the volume after the folder) and the data
+mount carries over, as below.
+
+1. Find where the data is. In the install folder, run `docker compose config`
+   and look at the app service's `volumes:`. The shipped file names the
+   service `drone-unit-manager` and mounts the `dum-data` volume at
+   `/app/data`. An install made from the old README example names it `app`
+   and mounts a folder, such as `./data` (shown as a full path). Note which.
+2. Stop the old app: `docker compose stop`. Nothing is removed.
+3. Copy the release's `docker-compose.yml`, `.env.example`, `docker/caddy/`
+   and `scripts/` into the folder, over the old files. Keep `.env`.
+4. Write `docker-compose.override.yml` in the folder now, before anything
+   starts, when either applies (one file can hold both):
+   - The data is in a folder (step 1). Carry that mount over, or the app
+     starts on an empty `dum-data` volume:
+
+         services:
+           drone-unit-manager:
+             volumes: !override
+               - ./data:/app/data
+
+   - Ports 80 and 443 on this machine are taken, for example by a reverse
+     proxy on the host. Give Caddy other ports; with a proxy on the same
+     machine, publish them on 127.0.0.1 only:
+
+         services:
+           caddy:
+             ports: !override
+               - "127.0.0.1:8380:80"
+
+   Run `docker compose config` again: the app's volume and Caddy's ports must
+   be the ones you meant.
+5. In `.env`:
+   - Remove `PORT`; nothing reads it now.
+   - Set `SITE_DOMAIN` for your own domain, or leave it empty behind a tunnel,
+     a host reverse proxy or on a closed local network, and set
+     `PUBLIC_ORIGIN` to match (see "HTTPS modes" in `docs/self-hosting.md`).
+   - Remove `TRUSTED_PROXIES`, so it follows Caddy's fixed address. If it
+     named your tunnel, put that address in `CADDY_TRUSTED_PROXIES` instead.
+     A reverse proxy on the host that reaches Caddy through
+     `127.0.0.1:8380` arrives from the edge network's gateway: set
+     `CADDY_TRUSTED_PROXIES=172.30.28.1/32` (Caddy's access log shows the
+     address it really connects from). That proxy must keep the browser's
+     `Host` header and add the visitor's address to `X-Forwarded-For`.
+   - If `SECRET_KEY` is `change-me-in-production`, make it empty. The app keeps
+     using the key it saved in the data folder.
+6. `docker compose up -d --remove-orphans`. The app is recreated without its
+   port (an old `app` container is removed), and Caddy starts once the app is
+   healthy.
+7. Point the tunnel or the host reverse proxy at Caddy (port 80, or the port
+   in your override file) instead of 3014.
+8. Check: `docker compose ps` shows ports only on `caddy`; the site opens at
+   `PUBLIC_ORIGIN` with your existing data; signing in with a wrong password
+   records your own address in the Audit Log, not the tunnel's, the proxy's
+   or `172.17.0.1`.
+
+**Unraid or plain `docker run`.** Keep the container and its appdata. Create
+the custom network, move the app onto it without its port, and add the Caddy
+container at its fixed address, as in "Unraid" in `docs/self-hosting.md`. Set
+Trusted Proxies to Caddy's address alone (`172.30.28.2/32`). An install whose
+Trusted Proxies is `172.17.0.1` (a tunnel reaching the app through Docker's
+default bridge) logs a startup warning until it moves: that address is also where every other container on
+the default bridge comes from, so any of them could set the client address.
+
+**Going back to one container.** See "Go back to the single-container layout"
+in `ROLLBACK.md`. It does not change the version or the data.
 
 ## 3.7.2: what changes on upgrade
 
@@ -290,7 +482,7 @@ to 3.7.1 and gets everything under "3.7.0" below as well.
   install back. The file is not encrypted: store and share it like a password.
 - **Restoring over a running install needs a typed confirmation.** Send the
   form field `confirm_restore` with the exact text `REPLACE ALL DATA` to
-  `POST /api/backup/import` (admin token). Without it the restore is refused
+  `POST /api/backup/import`. Without it the restore is refused
   with 409. Everyone is signed out afterwards; passwords still work.
 - **`CORS_ORIGINS` defaults to empty.** The app serves its own pages, so a
   production install needs none. Set it only for a page on another origin.
@@ -300,23 +492,87 @@ to 3.7.1 and gets everything under "3.7.0" below as well.
 - **User manual rewritten.** Topics and One page views, with pictures. Every
   user can now change their own password under Settings, General.
 
-## Restoring a backup: held items and audit entries
+## Restoring a backup
 
-A restore replaces the database with the backup. If that would remove or change
-a photo or document under legal hold, the restore is refused with a list of the
-held items and nothing changes. To go ahead, send the form field
-`confirm_holds` with the exact text `RESTORE HELD ITEMS` to
-`POST /api/backup/import`. On a live install this is an API step with an admin
-token: the setup screen restores only into a fresh install, which has no held
-items. Each held item the restore removed or changed gets its own audit entry.
-A held item the backup carries unchanged needs no confirmation.
+There are two supported ways to restore, by kind of backup. API tokens cannot
+restore, and Settings has no restore screen.
+
+**A `scripts/backup.sh` backup (`.tar.age`) on a Docker Compose install.**
+Use `scripts/restore.sh` (`docs/self-hosting.md`, section 7):
+
+1. Put `.env` back in the install folder if it is not there. Its
+   `SECRETS_KEY` must be the one in use when the backup was made.
+2. Run `sudo scripts/restore.sh <backup file>` and paste the backup's age
+   secret key when asked.
+3. It writes a snapshot of the current data first. If the backup would
+   remove or change items under legal hold (see "Legal holds" below), it
+   lists them and stops with nothing changed; run it again with
+   `--allow-held-changes` to restore anyway, and each item is recorded in the
+   audit log. `--yes` does not skip this check. Then it replaces both
+   databases and the upload folder, and starts the app. Sign in again.
+
+**A backup the app made (`.zip.age`, from Export Backup or the nightly
+backup), on any install.** Restore it on the Setup page of a fresh install:
+start the app on an empty data folder, then restore there.
+
+1. Keep the current data: on Unraid, stop the container and rename its data
+   folder (for example `/mnt/user/appdata/drone-unit-manager` to
+   `drone-unit-manager-old`), then create an empty folder with the old name.
+   With Compose, run `sudo scripts/backup.sh` first, then
+   `docker compose stop drone-unit-manager` and
+   `docker compose rm -f drone-unit-manager`. Then, for the shipped
+   `dum-data` volume, `docker volume rm <name>`, where `docker volume ls`
+   shows the name (it ends in `_dum-data`). For a folder mounted at
+   `/app/data` instead (a `docker-compose.override.yml` such as
+   `./data:/app/data`), removing the container leaves the folder full:
+   rename it (`sudo mv data data-old`) and create an empty one with the old
+   name, owned like the old one
+   (`sudo mkdir data && sudo chown --reference=data-old data`).
+2. Keep `SECRETS_KEY` the one in use when the backup was made.
+3. Start the app (`docker compose up -d`, or start the container). With no
+   users it prints an install token in the log and writes it to
+   `install_token.txt` in the data folder.
+4. Open the app at its `PUBLIC_ORIGIN` address. On the setup screen choose
+   **Restore from a backup instead?**, choose the `.zip.age` file, paste the
+   backup's age secret key and the install token, and choose
+   **Restore Backup**.
+5. Sign in. Keep the old data folder (or the backup from step 1) until you
+   have checked the restored data: it is the only copy of anything entered
+   since the backup, including audit entries and items placed under legal
+   hold since then.
+
+Either way everyone signs in again afterwards (see "A restore signs everyone
+out" under 4.0.0).
+
+**Legal holds.** The restore API on a running install
+(`POST /api/backup/import`) accepts only a signed-in admin's browser session,
+not an API token, and needs the typed confirmation `REPLACE ALL DATA`. If the
+restore would remove or change a photo or document under legal hold, it is
+refused with a list of the held items and nothing changes. A held photo's
+flight and incident links, and the telemetry of its flights, count as part of
+it: a link that differs from the backup's, a linked flight or incident the
+backup does not carry, or (when the backup carries telemetry) a linked
+flight's telemetry that differs, lists the photo too. To go ahead, the form
+field `confirm_holds` must be the exact text `RESTORE HELD ITEMS`. Each held
+item the restore removed or changed gets its own audit entry. A held item the
+backup carries unchanged needs no confirmation.
+
+`scripts/restore.sh` (and `scripts/revert.sh` through it) makes the same
+comparison between the live database files and the restored ones before it
+replaces anything. It lists the held items and stops with nothing changed,
+unless `--allow-held-changes` is given; then each held item gets a
+`restore_held_item` entry in the restored audit log. The Setup page restore
+starts from an empty install, so it has nothing to compare: when the old
+data folder holds items under legal hold, keep it for as long as the holds
+apply.
 
 The audit entries in a backup are added to this install's own, marked as
 imported. One summary entry records the backup date, how many were added,
 what was restored and the snapshot written first; a second entry
 (`import_finish`) records the telemetry and file steps, including one that
 failed. Backups from before the audit log recorded usernames restore the same
-way.
+way. `scripts/restore.sh` is different: see "`scripts/restore.sh` and
+`scripts/revert.sh` drop audit entries written since the backup" under 4.0.0.
 
 ## 3.1.10: the container fixes its data folder's ownership
 

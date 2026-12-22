@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.deps import DBSession, TelemetryDBSession
 from app.models.flight import Flight
+from app.services.flight_scope import live_flight_clause
 from app.models.telemetry import TelemetryPoint
 from app.models.user import User
 from app.routers.auth import require_permission
@@ -94,7 +95,7 @@ def get_flight_telemetry(
     Returns:
         List of telemetry data points with elapsed_s timestamps.
     """
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(status_code=404, detail="Flight not found")
 

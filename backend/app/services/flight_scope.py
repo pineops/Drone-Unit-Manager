@@ -22,6 +22,22 @@ from app.models.flight import Flight
 from app.models.pilot import Pilot
 
 
+def live_flight_clause():
+    """SQL condition selecting flights that are not deleted.
+
+    The one rule for "live flights". Every flight list, total, report, export
+    and analytics query applies it, directly or through counted_flight_clause.
+    Only sync and import dedupe (so a deleted flight is not imported again),
+    the Deleted view, restore and purge read deleted flights.
+    """
+    return Flight.deleted_at.is_(None)
+
+
+def live_flights(db):
+    """A query over the live flights."""
+    return db.query(Flight).filter(live_flight_clause())
+
+
 def counted_flight_clause():
     """SQL condition selecting flights that count towards the unit's numbers.
 
@@ -34,7 +50,7 @@ def counted_flight_clause():
     of which are outer joins whose whole purpose is to keep zero rows visible.
     """
     excluded_pilots = select(Pilot.id).where(Pilot.counts_toward_totals.is_(False))
-    return Flight.counts_toward_totals.is_(True) & or_(
+    return live_flight_clause() & Flight.counts_toward_totals.is_(True) & or_(
         Flight.pilot_id.is_(None),
         Flight.pilot_id.notin_(excluded_pilots),
     )
@@ -50,14 +66,14 @@ def counted_only(query, include_all: bool = False):
     """Apply the rule to a query, unless the caller asked for everything.
 
     ``include_all`` is the escape hatch behind the "Include non-unit flights"
-    report option.
+    report option. Deleted flights are left out either way.
     """
-    return query if include_all else query.filter(counted_flight_clause())
+    return query.filter(live_flight_clause()) if include_all else query.filter(counted_flight_clause())
 
 
 def flight_counts(flight, pilot=None) -> bool:
     """The same rule in Python, for code holding objects rather than a query."""
-    if not flight.counts_toward_totals:
+    if flight.deleted_at is not None or not flight.counts_toward_totals:
         return False
     pilot = pilot if pilot is not None else getattr(flight, "pilot", None)
     return pilot is None or pilot.counts_toward_totals

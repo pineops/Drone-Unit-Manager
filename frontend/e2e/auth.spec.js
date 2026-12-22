@@ -46,7 +46,7 @@ test.describe('auth + role gating', () => {
       await expect(page.getByRole('alert')).toContainText(/not right|Too many/, { timeout: 15_000 })
       await expect(page.getByLabel('Sign-in code')).toBeVisible()
       const cookies = await page.context().cookies()
-      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
+      expect(cookies.find(c => c.name === 'dum_session_5173')).toBeUndefined()
     })
 
     test('bad credentials show an inline error and stay on /login', async ({ page }) => {
@@ -62,7 +62,7 @@ test.describe('auth + role gating', () => {
       await expect(page).toHaveURL(/\/login/, { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible()
       const cookies = await page.context().cookies()
-      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
+      expect(cookies.find(c => c.name === 'dum_session_5173')).toBeUndefined()
     })
   })
 
@@ -84,7 +84,7 @@ test.describe('auth + role gating', () => {
       // The session cookie is gone, the page keeps no credential, and the
       // app does not let the browser back in.
       const cookies = await page.context().cookies()
-      expect(cookies.find(c => c.name === 'dum_session')).toBeUndefined()
+      expect(cookies.find(c => c.name === 'dum_session_5173')).toBeUndefined()
       expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
       await page.goto('/')
       await expect(page).toHaveURL(/\/login/, { timeout: 15_000 })
@@ -94,7 +94,7 @@ test.describe('auth + role gating', () => {
   test('the session is an HttpOnly cookie, not a stored token', async ({ page }) => {
     await page.goto('/')
     await expectAuthenticated(page)
-    const session = (await page.context().cookies()).find(c => c.name === 'dum_session')
+    const session = (await page.context().cookies()).find(c => c.name === 'dum_session_5173')
     expect(session).toBeTruthy()
     expect(session.httpOnly).toBe(true)
     expect(session.sameSite).toBe('Lax')

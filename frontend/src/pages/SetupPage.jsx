@@ -127,7 +127,7 @@ export default function SetupPage({ recovery = false }) {
 
     setLoading(true)
     try {
-      const result = await api.post('/auth/setup', form, { headers: { 'X-Install-Token': installToken } })
+      await api.post('/auth/setup', form, { headers: { 'X-Install-Token': installToken } })
       // Setup signs the new admin in by cookie; mark this browser signed in.
       localStorage.setItem(SIGNED_IN_KEY, String(Date.now()))
       // A reclaimed install already has its logo, settings and data, so go

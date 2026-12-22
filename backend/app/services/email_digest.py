@@ -69,7 +69,8 @@ def _build_pending_approvals(db: Session) -> list[dict] | None:
 
 def _build_needs_review(db: Session) -> list[dict] | None:
     from app.models.flight import Flight
-    needs_review = db.query(Flight).filter(Flight.review_status == "needs_review").count()
+    from app.services.flight_scope import live_flight_clause
+    needs_review = db.query(Flight).filter(live_flight_clause(), Flight.review_status == "needs_review").count()
     return [{"count": needs_review}] if needs_review > 0 else None
 
 

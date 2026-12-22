@@ -42,11 +42,17 @@ export default function SignedInDevicesCard() {
   }
 
   const signOut = async (session) => {
+    setBusy(session.id); setError(''); setStatus('')
     if (session.current) {
-      logout()
+      // Signed out here only once the server has ended the session.
+      try {
+        await logout()
+      } catch (err) {
+        setError(`Could not sign out of this device: ${err.message}. You are still signed in; try again.`)
+        setBusy(null)
+      }
       return
     }
-    setBusy(session.id); setError(''); setStatus('')
     try {
       await api.delete(`/auth/sessions/${session.id}`)
       await afterChange(`Signed out of ${session.label}.`)

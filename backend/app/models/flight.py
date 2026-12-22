@@ -24,6 +24,7 @@ class Flight(Base):
         Index('ix_flights_vehicle_date', 'vehicle_id', 'date'),
         Index('ix_flights_review_status', 'review_status'),
         Index('ix_flights_date', 'date'),
+        Index('ix_flights_deleted_at', 'deleted_at'),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -70,6 +71,11 @@ class Flight(Base):
     modified_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), onupdate=func.now())
+    # A delete only sets deleted_at: the flight, its telemetry and its links stay
+    # until an admin purges it, and a restore brings it back. Every list, total
+    # and report reads live flights through services/flight_scope.live_flight_clause.
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    deleted_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     pilot = relationship("Pilot", back_populates="flights")
     vehicle = relationship("Vehicle", back_populates="flights")

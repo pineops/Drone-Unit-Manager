@@ -795,6 +795,23 @@ describe('SettingsPage settings fixes', () => {
     expect(await screen.findByText('Drone Unit Manager 9.8.7')).toBeInTheDocument()
   })
 
+  it('lists the server warnings for an admin', async () => {
+    mockMount()
+    const warning = 'Requests arrive with forwarding headers from 192.0.2.40, which TRUSTED_PROXIES does not name'
+    server.use(http.get('/api/health/details', () => HttpResponse.json({ status: 'ok', version: '9.8.7', warnings: [warning] })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const card = await screen.findByRole('region', { name: 'Server Warnings' })
+    expect(within(card).getByText(warning)).toBeInTheDocument()
+  })
+
+  it('shows no server warnings card when there are none', async () => {
+    mockMount()
+    server.use(http.get('/api/health/details', () => HttpResponse.json({ status: 'ok', version: '9.8.7', warnings: [] })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    await screen.findByText('Drone Unit Manager 9.8.7')
+    expect(screen.queryByRole('region', { name: 'Server Warnings' })).toBeNull()
+  })
+
   it('does not ask for the admin-only health details for a supervisor', async () => {
     let asked = false
     mockMount()
@@ -890,6 +907,35 @@ describe('SettingsPage settings fixes', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Send a confirmation link' }))
       await waitFor(() => expect(asked).toBe('2'))
       expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
+    })
+
+    it('does not reopen a user dialog closed while its confirmation link was sending', async () => {
+      let release
+      const answered = new Promise(resolve => { release = resolve })
+      const jamie = { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true,
+        email: 'jamie@example.test', email_confirmed_at: null }
+      mockMount({
+        users: () => HttpResponse.json([
+          { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true },
+          jamie,
+        ]),
+      })
+      server.use(
+        http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+        http.post('/api/auth/users/:id/confirm-link', async () => {
+          await answered
+          return HttpResponse.json({ ...jamie, pending_email: jamie.email })
+        }),
+      )
+      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+      const dialog = await openEdit(user, 'Jamie Pilot')
+      await user.click(within(dialog).getByRole('button', { name: 'Send a confirmation link' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      release()
+
+      expect(await screen.findByText('A confirmation link was sent to jamie@example.test')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
     it('does not offer an admin to sign themselves out from the user list', async () => {
@@ -1013,6 +1059,27 @@ describe('Email Readiness', () => {
     ]) })
     renderWithProviders(<SettingsPage />, { role: 'admin' })
     expect(await screen.findByText('Every active user has an email address.')).toBeInTheDocument()
+  })
+
+  it('checks again after the admin saves their own profile email', async () => {
+    const ME = { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true, email: '' }
+    let saved = false
+    mockMount({ users: () => HttpResponse.json([{ ...ME, email: saved ? 'admin@example.test' : null }]) })
+    server.use(http.patch('/api/auth/me', async ({ request }) => {
+      const body = await request.json()
+      saved = true
+      return HttpResponse.json(withPermissions({ ...ME, email: body.email }))
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { user: ME, role: 'admin' })
+    const card = (await screen.findByRole('heading', { name: 'Email Readiness' })).closest('section')
+    expect(await within(card).findByText('Admin User (admin)')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Email'), 'admin@example.test')
+    await user.type(screen.getByLabelText('Current password'), 'MyPassw0rd!!')
+    await user.click(screen.getByRole('button', { name: 'Save Profile' }))
+
+    expect(await within(card).findByText('Every active user has an email address.')).toBeInTheDocument()
+    expect(within(card).queryByText('Admin User (admin)')).toBeNull()
   })
 
   it('names the server command when no mail server is set up', async () => {

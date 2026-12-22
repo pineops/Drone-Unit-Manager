@@ -11,6 +11,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import DocumentUploadForm from '@/components/DocumentUploadForm'
 import { RecentlyDeletedModal } from '@/components/RecentlyDeletedModal'
+import { ReleaseHoldDialog } from '@/components/ReleaseHoldDialog'
 
 export default function DocumentStoragePage() {
   const [folders, setFolders] = useState([])
@@ -33,7 +34,9 @@ export default function DocumentStoragePage() {
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState(null)
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState(null)
   const [showDeleted, setShowDeleted] = useState(false)
-  const { user, can, canRecord } = useAuth()
+  const { user, can, canRecord, isAdmin } = useAuth()
+  // The held document an admin is releasing, while the reason dialog is open.
+  const [releasing, setReleasing] = useState(null)
   const canUpload = can('files.upload')
   const canManageFolders = can('folders.manage')
   const canCustody = can('files.custody')
@@ -233,13 +236,25 @@ export default function DocumentStoragePage() {
     }
   }
 
+  const setHeld = (id, held) => setDocuments(prev => prev.map(d => (d.id === id ? { ...d, legal_hold: held } : d)))
+
+  // Placing a hold is one click. Releasing one asks an admin for a reason.
   const toggleHold = async (doc) => {
+    if (doc.legal_hold) {
+      setReleasing(doc)
+      return
+    }
     try {
-      await api.put(`/documents/${doc.id}/hold`, { legal_hold: !doc.legal_hold })
-      setDocuments(prev => prev.map(d => (d.id === doc.id ? { ...d, legal_hold: !doc.legal_hold } : d)))
+      await api.put(`/documents/${doc.id}/hold`, { legal_hold: true })
+      setHeld(doc.id, true)
     } catch (err) {
       toast.error(err.message || 'Could not change the legal hold')
     }
+  }
+
+  const releaseHold = async (reason) => {
+    await api.put(`/documents/${releasing.id}/hold`, { legal_hold: false, reason })
+    setHeld(releasing.id, false)
   }
 
   const refreshAfterRestore = () => {
@@ -617,7 +632,8 @@ export default function DocumentStoragePage() {
                         >
                           View
                         </button>
-                        {canCustody && (
+                        {/* Only an admin releases a hold. */}
+                        {canCustody && (!doc.legal_hold || isAdmin) && (
                           <button
                             onClick={() => toggleHold(doc)}
                             className={`p-1 rounded hover:bg-amber-500/10 ${doc.legal_hold ? 'text-amber-500' : 'text-muted-foreground hover:text-amber-500'}`}
@@ -692,6 +708,10 @@ export default function DocumentStoragePage() {
       </div>
 
       <RecentlyDeletedModal kind="documents" open={showDeleted} onClose={() => setShowDeleted(false)} onChanged={refreshAfterRestore} />
+      {releasing && (
+        <ReleaseHoldDialog itemName={releasing.title || releasing.filename} onSubmit={releaseHold}
+          onClose={() => setReleasing(null)} />
+      )}
       <ConfirmDialog
         open={!!confirmDeleteFolder}
         onClose={() => setConfirmDeleteFolder(null)}

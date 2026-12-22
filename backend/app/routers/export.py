@@ -43,7 +43,7 @@ from app.deps import AdminForm, DBSession
 from app.routers.auth import require_permission
 from app.services.audit import log_action
 from app.services.audit_capture import machine_run
-from app.services.flight_scope import vehicle_flight_totals
+from app.services.flight_scope import live_flight_clause, vehicle_flight_totals
 from app.services.permissions import can
 from app.services.import_service import ImportTooLarge
 from app.responses import responses
@@ -1123,7 +1123,7 @@ def export_flight_gpx(
     from app.database import get_telemetry_db
     from app.models.telemetry import TelemetryPoint
 
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(404, "Flight not found")
 
@@ -1185,7 +1185,7 @@ def export_flight_kml(
     from app.database import get_telemetry_db
     from app.models.telemetry import TelemetryPoint
 
-    flight = db.query(Flight).filter(Flight.id == flight_id).first()
+    flight = db.query(Flight).filter(Flight.id == flight_id, live_flight_clause()).first()
     if not flight:
         raise HTTPException(404, "Flight not found")
 

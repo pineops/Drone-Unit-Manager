@@ -19,6 +19,7 @@ from app.models.maintenance_schedule import MaintenanceSchedule
 from app.models.certification import PilotCertification, CertificationType
 from app.models.pilot import Pilot
 from app.models.flight import Flight
+from app.services.flight_scope import live_flight_clause
 from app.models.flight_requirement import FlightRequirement
 from app.services.requirement_eval import unit_eval_settings
 from app.services.requirement_periods import periods_between
@@ -124,7 +125,7 @@ def get_calendar(db: DBSession, user: ViewUser, start: date, end: date):
     flight_counts = {}
     if permissions_service.can(db, user, "flights.view"):
         rows = db.query(Flight.date, func.count(Flight.id)).filter(
-            Flight.date.isnot(None), Flight.date >= start, Flight.date <= end).group_by(Flight.date).all()
+            live_flight_clause(), Flight.date.isnot(None), Flight.date >= start, Flight.date <= end).group_by(Flight.date).all()
         flight_counts = {_iso(d): n for d, n in rows}
 
     return {"events": events, "flight_counts": flight_counts}

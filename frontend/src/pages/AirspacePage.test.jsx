@@ -69,4 +69,18 @@ describe('AirspacePage', () => {
   it('a numeric track rotates the icon', () => {
     expect(aircraftIconHtml(90, '#fff')).toContain('rotate(90deg)')
   })
+
+  it('sends no location and says why while ADS-B is off', async () => {
+    let asked = false
+    mockSettings()
+    server.use(
+      http.get('/api/settings/outside_adsb', () => HttpResponse.json({ key: 'outside_adsb', value: 'false' })),
+      http.get('/api/adsb/nearby', () => { asked = true; return HttpResponse.json({ aircraft: [] }) }),
+    )
+    renderWithProviders(<AirspacePage />, { role: 'admin' })
+    expect(await screen.findByText(/ADS-B traffic is turned off in Settings/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeDisabled()
+    expect(screen.queryByText('Click anywhere on the map')).not.toBeInTheDocument()
+    expect(asked).toBe(false)
+  })
 })

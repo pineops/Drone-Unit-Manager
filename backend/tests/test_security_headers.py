@@ -1,9 +1,9 @@
 """Security headers must be on every response.
 
-The container runs uvicorn directly -- there is no nginx in it, and the
-nginx.conf in the repo is not copied into the image. So headers added at a
-proxy never reach a request; they have to be set by the app. A first attempt
-put them in nginx.conf and they applied to nothing, which is why this test
+The container runs uvicorn directly -- there is no nginx in it. Caddy in
+front adds only HSTS, and only when the app sent none, so the headers have to
+be set by the app. A first attempt put them in an nginx.conf that was never
+copied into the image and they applied to nothing, which is why this test
 exists: to prove they are actually served, on the API and on the SPA the app
 also hosts.
 """

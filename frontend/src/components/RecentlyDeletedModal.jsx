@@ -6,18 +6,24 @@ import { useToast } from '@/contexts/ToastContext'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useConfirm } from '@/hooks/useConfirm'
-import { formatDateTime } from '@/lib/utils'
+import { formatDate, formatDateTime } from '@/lib/utils'
 
 /**
- * Deleted photos or documents, which stay on disk until an admin purges them.
+ * Deleted photos, documents or flights, which stay until an admin purges them.
  * Supervisors restore; admins purge, except items on legal hold.
  * @param {Object} props
- * @param {'photos'|'documents'} props.kind - Which API collection to list.
+ * @param {'photos'|'documents'|'flights'} props.kind - Which API collection to list.
  * @param {boolean} props.open - Whether the modal is visible.
  * @param {Function} props.onClose - Called when dismissed.
  * @param {Function} [props.onChanged] - Called after a restore, so the page reloads.
+ * @param {string} [props.purgeNote] - What a purge removes, after "Permanently delete <name>?".
+ * @param {string} [props.heldLabel] - The badge on an item that cannot be purged.
  */
-export function RecentlyDeletedModal({ kind, open, onClose, onChanged }) {
+export function RecentlyDeletedModal({
+  kind, open, onClose, onChanged,
+  purgeNote = 'The file is removed from the server and cannot be recovered.',
+  heldLabel = 'Legal hold',
+}) {
   const { isAdmin } = useAuth()
   const toast = useToast()
   // null until the first answer arrives.
@@ -46,7 +52,7 @@ export function RecentlyDeletedModal({ kind, open, onClose, onChanged }) {
   const purge = (item) => {
     requestConfirm({
       title: 'Delete permanently',
-      message: `Permanently delete ${item.name}? The file is removed from the server and cannot be recovered.`,
+      message: `Permanently delete ${item.name}? ${purgeNote}`,
       confirmLabel: 'Delete permanently',
       onConfirm: async () => {
         try {
@@ -71,13 +77,18 @@ export function RecentlyDeletedModal({ kind, open, onClose, onChanged }) {
             <li key={item.id} className="flex items-center gap-3 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+                {(item.date || item.pilot_name) && (
+                  <p className="text-xs text-muted-foreground">
+                    {[item.date && formatDate(item.date), item.pilot_name].filter(Boolean).join(' · ')}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   Deleted {formatDateTime(item.deleted_at)}{item.deleted_by ? ` by ${item.deleted_by}` : ''}
                 </p>
               </div>
               {item.legal_hold && (
-                <span className="flex items-center gap-1 text-xs text-amber-500">
-                  <Lock className="h-3 w-3" /> Legal hold
+                <span className="flex items-center gap-1 text-xs text-warning">
+                  <Lock className="h-3 w-3" aria-hidden="true" /> {heldLabel}
                 </span>
               )}
               <button

@@ -44,13 +44,16 @@ def send_code(db: Session, to: str, code: str) -> bool:
     return email_digest.send_email(to, f"{APP_TITLE} sign-in code", html, db, text_body=text)
 
 
-def send_reset_link(db: Session, to: str, token: str) -> bool:
+def send_reset_link(db: Session, to: str, token: str, username: str) -> bool:
+    """The account is named: one address can belong to more than one account,
+    and each gets its own link."""
     url = link("/reset-password", token)
-    text = (f"Someone asked to reset the password of your {APP_TITLE} account.\n\n"
+    text = (f"Someone asked to reset the password of your {APP_TITLE} account {username}.\n\n"
             f"To choose a new password, open this link within 1 hour:\n{url}\n\n"
             "The link works once. If you did not ask for it, ignore this email; your password stays as it is.")
     html = _page("Reset your password", [
-        f"Someone asked to reset the password of your {escape(APP_TITLE)} account.",
+        f"Someone asked to reset the password of your {escape(APP_TITLE)} account "
+        f"<strong>{escape(username)}</strong>.",
         f'<a href="{escape(url)}">Choose a new password</a>. The link works once, within 1 hour.',
         "If you did not ask for it, ignore this email; your password stays as it is.",
     ])

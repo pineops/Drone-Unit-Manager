@@ -177,6 +177,16 @@ def test_session_cookie_serves_the_photo(client, db, upload_dir, admin_headers):
     assert resp.content == _PNG_1x1
 
 
+def test_photo_files_are_never_kept_by_the_browser(client, db, upload_dir, admin_headers):
+    """One URL serves every user and session, so no copy may outlive the
+    permission check: the full image, a built and a kept thumbnail."""
+    photo, _ = _decodable_photo_on_disk(db, upload_dir)
+    for url in (f"/api/photos/{photo.id}/view", _thumbnail_url(photo.id), _thumbnail_url(photo.id)):
+        resp = client.get(url, headers=admin_headers)
+        assert resp.status_code == 200, resp.text
+        assert resp.headers["cache-control"] == "no-store", url
+
+
 @pytest.mark.parametrize("action", ["view", "thumbnail"])
 def test_photo_without_a_session_is_refused(client, db, upload_dir, admin_user, action):
     photo, abs_path = _photo_on_disk(db, upload_dir)
@@ -269,6 +279,7 @@ def test_thumbnail_that_cannot_be_built_is_a_placeholder(client, db, admin_heade
     assert resp.status_code == 200, resp.text
     assert resp.content == photos_router.placeholder_thumbnail()
     assert resp.content != unreadable
+    assert resp.headers["cache-control"] == "no-store"
     assert _photo_entries(photo.id) == 0
     db.expire_all()
     assert photo.thumbnail_path is None

@@ -96,8 +96,8 @@ describe('logout', () => {
     })
     expect(result.current.user).not.toBeNull()
 
-    act(() => {
-      result.current.logout()
+    await act(async () => {
+      await result.current.logout()
     })
     expect(localStorage.getItem('signedIn')).toBeNull()
     expect(localStorage.getItem('user')).toBeNull()
@@ -118,8 +118,34 @@ describe('logout', () => {
     )
     const { result } = renderAuth()
     await act(async () => { await result.current.login('a', 'b') })
-    act(() => { result.current.logout() })
+    await act(async () => { await result.current.logout() })
     await waitFor(() => expect(loggedOut).toBe(true))
+  })
+
+  // The cookie would still work on the server, so the page must not show the
+  // user signed out; the caller gets the error and can try again.
+  it('keeps the user signed in and rejects when the server cannot end the session', async () => {
+    let fail = true
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json({ user: { id: 1, username: 'a', role: 'admin' } })),
+      http.post('/api/auth/logout', () => (fail
+        ? HttpResponse.json({ detail: 'Server error' }, { status: 500 })
+        : HttpResponse.json({ ok: true }))),
+    )
+    const { result } = renderAuth()
+    await act(async () => { await result.current.login('a', 'b') })
+
+    let error = null
+    await act(async () => { await result.current.logout().catch(err => { error = err }) })
+    expect(error?.message).toBe('Server error')
+    expect(result.current.user).not.toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeTruthy()
+
+    fail = false
+    await act(async () => { await result.current.logout() })
+    expect(result.current.user).toBeNull()
+    expect(localStorage.getItem('signedIn')).toBeNull()
   })
 })
 
@@ -353,7 +379,7 @@ describe('all tabs lock together', () => {
     const { result } = await signIn()
     localStorage.setItem(IDLE_LOCKED_KEY, '1')
     server.use(http.post('/api/auth/logout', () => HttpResponse.json({ ok: true })))
-    act(() => { result.current.logout() })
+    await act(async () => { await result.current.logout() })
     expect(localStorage.getItem(IDLE_LOCKED_KEY)).toBeNull()
   })
 
@@ -722,7 +748,7 @@ describe('refresh on window focus', () => {
   it('does not ask after signing out', async () => {
     const { result, calls } = await signIn(() => HttpResponse.json(ME))
     server.use(http.post('/api/auth/logout', () => HttpResponse.json({ ok: true })))
-    act(() => { result.current.logout() })
+    await act(async () => { await result.current.logout() })
     await focusLater()
     await act(async () => {})
     expect(calls.me).toBe(0)
