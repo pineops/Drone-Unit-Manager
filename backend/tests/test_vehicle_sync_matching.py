@@ -12,7 +12,7 @@ from app.models.vehicle import Vehicle
 from app.services.sync_manager import SyncResult, _sync_vehicles
 
 SHORT = "SkydioX2-1234"
-FULL = "1668BE10JA007646"
+FULL = "X2E-0000-001234"
 
 
 class _StubProvider:
