@@ -598,3 +598,14 @@ Setup: an admin and a supervisor login.
 - [ ] Signed out, `/api/health/details` returns 401; as the supervisor (API token or session), 403
 - [ ] As the admin, it returns the version, both databases, warnings and `api_docs`
 - [ ] Settings, General shows the admin "Drone Unit Manager 3.7.2" at the bottom; the supervisor sees no version line
+
+## 43. Security Redesign Phase 1: Housekeeping and Privacy (4.0.0)
+
+Setup: an admin login and a copy of the unit's Excel workbook (Pilot Info sheet).
+
+### 43.1 Partner Training certification
+- [ ] Before importing, Settings, Certifications: rename the existing training-partner certification type to "Partner Training"
+- [ ] Import the workbook; pilots with a date in the training-partner column get "Partner Training", and no second training type appears
+
+### 43.2 Privacy scan
+- [ ] The pull request shows a passing "Privacy scan" check
