@@ -141,6 +141,13 @@ async def lifespan(app: FastAPI):
     # migrations, including the fresh-install backup token.
     cfg.attributes["configure_logging"] = False
     command.upgrade(cfg, "head")
+    # Entries a crash left open are sealed before anything else writes.
+    from app.database import engine
+    from app.services.audit_capture import seal_all
+    with engine.begin() as conn:
+        sealed = seal_all(conn)
+    if sealed:
+        logging.getLogger(__name__).info("Sealed %d audit entries left open by an earlier run", sealed)
     # Telemetry DB (unchanged): single table, separate metadata, not under Alembic
     TelemetryBase.metadata.create_all(bind=telemetry_engine)
     seed_defaults()

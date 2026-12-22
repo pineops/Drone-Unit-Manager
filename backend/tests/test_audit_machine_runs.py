@@ -27,6 +27,7 @@ from app.services.audit_capture import (
     delete_links, delete_recorded, machine_run, record_bulk, set_actor, update_recorded,
 )
 from app.services.sync_manager import SyncManager
+from tests.audit_helpers import clear_audit_log
 from tests.test_brinc_import import _csv as brinc_csv
 from tests.test_brinc_import import _row as brinc_row
 from tests.test_data_integrity_batch5 import FakeProvider
@@ -287,8 +288,7 @@ def _entries(db, **filters):
 
 
 def _clear_audit(db):
-    db.query(AuditLog).delete()
-    db.commit()
+    clear_audit_log(db)
 
 
 def _seed(db, *rows):
@@ -1296,7 +1296,8 @@ def test_a_run_counts_each_commit_with_one_audit_write(session, db, statements):
             session.commit()
     session.commit()
 
-    assert len(_audit_statements(statements)) == 3
+    # One write per commit, and one that seals the row as the run ends.
+    assert len(_audit_statements(statements)) == 4
     assert _only_summary(db, IMPORT).changes[FLIGHT_MODEL][TOTAL_IDS] == 3
 
 

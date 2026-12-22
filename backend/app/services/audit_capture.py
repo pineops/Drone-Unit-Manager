@@ -22,11 +22,13 @@ This module is imported by ``app.database``, so it imports models and
 """
 
 import re
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache
 
 from sqlalchemy import event, func, inspect, select
+from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import PASSIVE_NO_INITIALIZE, set_committed_value
 
 from app.constants import SECRET_KEYS
@@ -324,6 +326,8 @@ def _row_values(session, action, entity_type, record_id, entity_name, changes, d
         "entity_name": entity_name,
         "changes": changes,
         "details": details,
+        # Open until this transaction commits: a later flush may fold into it.
+        "sealed": False,
     }
 
 
@@ -333,7 +337,9 @@ def _audit_table():
     return AuditLog.__table__
 
 
-def _insert_row(session, values: dict) -> int:
+def _insert_row(session, values: dict, mark_unsealed: bool = True) -> int:
+    if mark_unsealed:
+        _mark_unsealed(session)
     # Values as parameters, not on the statement, so all rows share one compiled form.
     result = session.connection().execute(_audit_table().insert(), values)
     return result.inserted_primary_key[0]
@@ -343,6 +349,7 @@ def _insert_rows(session, rows: list[dict]) -> range:
     """Insert one row at a time in a single executemany, and return their IDs in
     order. Each new row takes one more than the largest ID in use, and this
     transaction now holds SQLite's write lock, so the last ID gives all of them."""
+    _mark_unsealed(session)
     table = _audit_table()
     connection = session.connection()
     connection.execute(table.insert(), rows)
@@ -470,6 +477,8 @@ def add_explicit_entry(session, entry) -> None:
             and (earlier.action in _DELETE_ACTIONS) == (entry.action in _DELETE_ACTIONS)):
         _absorb(session, state, record_key, earlier, entry)
         return
+    entry.sealed = False
+    _mark_unsealed(session)
     session.add(entry)
     if record_key is not None:
         state.records[record_key] = _Tracked(
@@ -621,15 +630,20 @@ def _tally_flush(run: _MachineRun, pending: list) -> None:
         run.tally(type(captured.obj).__name__, action, record_key[1])
 
 
-def _refresh_run_entry(session, run: _MachineRun) -> None:
+def _refresh_run_entry(session, run: _MachineRun, final: bool = False) -> None:
+    """Bring the run's row up to date. Its row stays open while the run goes on
+    (the commit-time sealing skips it), and ``final`` seals it as the run ends."""
     if not run.stale:
+        if final and run.entry_id is not None:
+            _update_row(session, run.entry_id, {"sealed": True})
         return
     summary = run.summary()
     if run.entry_id is not None:
-        _update_row(session, run.entry_id, {"changes": summary})
+        _update_row(session, run.entry_id, {"changes": summary, **({"sealed": True} if final else {})})
     elif summary:
-        run.entry_id = _insert_row(session, _row_values(
-            session, run.action, run.entity_type, None, None, summary, run.details))
+        values = _row_values(session, run.action, run.entity_type, None, None, summary, run.details)
+        values["sealed"] = final
+        run.entry_id = _insert_row(session, values, mark_unsealed=False)
     # Last, so a commit after a failed write tries it again.
     run.stale = False
 
@@ -714,6 +728,46 @@ def _after_transaction_end(session, transaction) -> None:
         state.savepoints.clear()
 
 
+# Append-only. Triggers on audit_logs (app.models.audit_log) refuse to change
+# or remove a sealed row. Entries written here start unsealed, because a later
+# flush in the same transaction may fold into them, and are sealed as the
+# transaction commits. An open machine run's row stays unsealed until its run
+# ends, since each commit brings its counts up to date; startup seals any row
+# a crash left open.
+_UNSEALED_KEY = "audit_unsealed"
+_open_runs: dict[int, _MachineRun] = {}
+_open_runs_lock = threading.Lock()
+
+
+def _mark_unsealed(session) -> None:
+    session.info[_UNSEALED_KEY] = True
+
+
+def _seal_on_commit(session) -> None:
+    """Seal this transaction's entries just before it commits."""
+    if not session.info.get(_UNSEALED_KEY) or session.in_nested_transaction():
+        return
+    session.flush()
+    table = _audit_table()
+    with _open_runs_lock:
+        open_ids = [run.entry_id for run in _open_runs.values() if run.entry_id is not None]
+    statement = table.update().where(table.c.sealed.is_(False)).values(sealed=True)
+    if open_ids:
+        statement = statement.where(table.c.id.not_in(open_ids))
+    session.connection().execute(statement)
+    session.info.pop(_UNSEALED_KEY, None)
+
+
+def seal_all(connection) -> int:
+    """Seal every unsealed entry. Run at startup, when no run is open."""
+    table = _audit_table()
+    return connection.execute(table.update().where(table.c.sealed.is_(False)).values(sealed=True)).rowcount
+
+
+# Every session, captured or not: log_action works on any session.
+event.listen(Session, "before_commit", _seal_on_commit)
+
+
 def install(sessionmaker) -> None:
     """Turn on capture for every session this factory makes."""
     event.listen(sessionmaker, "before_flush", _before_flush)
@@ -745,22 +799,26 @@ def machine_run(session, action: str, entity_type: str, details: str | None = No
         return
     run = _MachineRun(action, entity_type, details)
     state.run = run
+    with _open_runs_lock:
+        _open_runs[id(run)] = run
     try:
         yield
         session.flush()
-        _refresh_run_entry(session, run)
+        _refresh_run_entry(session, run, final=True)
     except BaseException:
         # What the block flushed is still in the transaction, for a caller that
         # commits anyway. It goes on record here, or does not stay.
         if session.is_active and any(run.frames[1:]):
             try:
-                _refresh_run_entry(session, run)
+                _refresh_run_entry(session, run, final=True)
             except Exception:
                 session.rollback()
                 raise
         raise
     finally:
         state.run = None
+        with _open_runs_lock:
+            _open_runs.pop(id(run), None)
 
 
 def _model_names() -> dict:

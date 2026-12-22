@@ -35,6 +35,7 @@ from app.services.audit_capture import (
     machine_run,
     set_actor,
 )
+from tests.audit_helpers import clear_audit_log
 
 RAW_SECRET = "raw-secret-value-3f9a"
 MARKER = "[changed]"
@@ -243,8 +244,7 @@ def _pilot(session, **fields):
 
 
 def _clear_audit(db):
-    db.query(AuditLog).delete()
-    db.commit()
+    clear_audit_log(db)
 
 
 def test_update_records_old_and_new(session, db):

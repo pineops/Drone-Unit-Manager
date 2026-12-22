@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.types import Date, DateTime, Time
 
 from app.config import settings as app_settings
-from app.constants import APP_VERSION
+from app.constants import APP_VERSION, SECRET_KEYS
 from app import database
 
 
@@ -41,6 +41,7 @@ def _telemetry_session():
     return database.TelemetrySessionLocal()
 from app.deps import DBSession, AdminUser
 from app.services import permissions
+from app.services import secrets as secrets_service
 from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
 from app.models.user import User
@@ -78,7 +79,7 @@ from app.models.operating_authority import OperatingAuthority
 from app.models.photo import Photo, PhotoPilot, PhotoFlight, PhotoIncident
 from app.models.calendar_event import CalendarEvent
 from app.models.folder import Folder
-from app.models.audit_log import AuditLog
+from app.models.audit_log import APPEND_ONLY_TRIGGERS, AuditLog
 from app.models.incident import Incident
 from app.models.flight_approval import FlightPlan
 from app.models.flight_requirement import (
@@ -789,6 +790,8 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
       entry this install already holds is skipped rather than duplicated.
     - Every account counts as signed in at the restore, so the dormant lock
       starts counting then.
+    - Secret settings from an older backup, stored as plain text there, are
+      encrypted under SECRETS_KEY.
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
@@ -806,6 +809,13 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict]) -> list[dict
             # audit page can tell these entries from ones made here.
             r.setdefault("user_username", None)
             r["imported"] = True
+            r["sealed"] = True
+    elif name == "settings":
+        # A backup from before secret settings were encrypted carries them as
+        # plain text; they are stored encrypted, as a save would.
+        for r in rows:
+            if r.get("key") in SECRET_KEYS and r.get("value") and not secrets_service.is_encrypted(r["value"]):
+                r["value"] = secrets_service.encrypt(r["value"], r["key"])
     elif name == "users":
         # The dormant lock counts from the restore, as it counts from the
         # upgrade: an old backup, or one from before the column existed,
@@ -872,8 +882,19 @@ def _comparable(value):
     return value
 
 
-# How a restore's summary entry reads until the steps after the main tables finish.
-RESTORE_STEPS_PENDING = "telemetry=pending, files=pending"
+def _drop_audit_triggers(db: Session) -> None:
+    """Suspend the append-only triggers inside the restore's open transaction,
+    so a rollback brings them back. Refuses outside a transaction, where SQLite
+    would drop them for good."""
+    if not db.connection().connection.dbapi_connection.in_transaction:
+        raise RuntimeError("The audit triggers are only suspended inside the restore's transaction")
+    for name, _sql in APPEND_ONLY_TRIGGERS:
+        db.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+
+
+def _create_audit_triggers(db: Session) -> None:
+    for _name, sql in APPEND_ONLY_TRIGGERS:
+        db.execute(text(sql))
 
 
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
@@ -899,12 +920,15 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
     audit_imported = 0
     username = (db.info.get(ACTOR_KEY) or {}).get("username")
     try:
+        # Every sign-in ends, the restoring admin's included (see _prepare_restore_rows).
+        # The first write, so the transaction is open before the triggers go.
+        db.execute(UserSession.__table__.delete())
+        # The audit log is append-only to everything but this transaction.
+        _drop_audit_triggers(db)
         # This install's audit trail survives the restore. Its entries are
         # detached from user ids the restore is about to replace; each keeps the
         # user's name, so who did what is still recorded.
         db.execute(AuditLog.__table__.update().values(user_id=None))
-        # Every sign-in ends, the restoring admin's included (see _prepare_restore_rows).
-        db.execute(UserSession.__table__.delete())
         # So is every waiting code, link and trusted device, and every count.
         for model in (AuthThrottle, IpBlock, EmailCode, TrustedDevice, EmailChange, PasswordReset, SignInLink,
                       RateLimit):
@@ -939,8 +963,10 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
         summary = AuditLog(
             user_name=principal, user_username=username, action="import", entity_type="backup",
             details=(f"backup_date={backup_date}, audit_rows={audit_imported}, tables={tables_imported}, "
-                     f"rows={rows_imported}, {RESTORE_STEPS_PENDING}"))
+                     f"rows={rows_imported}"))
         db.add(summary)
+        db.flush()
+        _create_audit_triggers(db)
         db.commit()  # FK consistency is verified here
     except Exception:
         db.rollback()
@@ -1045,8 +1071,10 @@ async def _read_backup_upload(request: Request) -> tuple[bytes, str, str]:
 
 
 def _note_restore_steps(db, summary: AuditLog, outcome: str) -> None:
-    """Say on a restore's summary entry how the steps after the main tables went."""
-    summary.details = summary.details.replace(RESTORE_STEPS_PENDING, outcome)
+    """Record how the steps after the main tables went, as an entry of its own:
+    the summary is sealed with the main tables and cannot be changed."""
+    db.add(AuditLog(user_name=summary.user_name, user_username=summary.user_username,
+                    action="import_finish", entity_type="backup", details=outcome))
     db.commit()
 
 
