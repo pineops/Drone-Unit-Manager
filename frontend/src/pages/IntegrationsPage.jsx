@@ -513,6 +513,9 @@ function SmtpCard({ settings }) {
       if (form.smtp_password) setPasswordConfigured(true)
       else if (serverChanged) setPasswordConfigured(false)
       setSavedServer({ smtp_host: form.smtp_host, smtp_username: form.smtp_username })
+      // Sent once. Left in the box, it would go again with a later change of
+      // server and keep the old password for the new one.
+      setForm(prev => ({ ...prev, smtp_password: '' }))
       toast.success('SMTP settings saved')
     } catch (err) {
       toast.error(err.message)

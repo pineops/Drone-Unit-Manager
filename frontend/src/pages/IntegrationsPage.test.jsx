@@ -401,4 +401,28 @@ describe('IntegrationsPage', () => {
     await waitFor(() => expect(password).toHaveAttribute('placeholder', ''))
     expect(screen.queryByText(/saving clears the saved password/)).toBeNull()
   })
+
+  it('sends a typed password once, not again with a later host change', async () => {
+    mockMount()
+    const sent = []
+    server.use(http.put('/api/settings/bulk', async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({ ok: true })
+    }))
+    const { user } = renderWithProviders(<IntegrationsPage />, { role: 'admin' })
+    await user.click(await screen.findByText('Email (SMTP)'))
+    const password = await screen.findByLabelText('Password')
+    await user.type(password, 'new-pass')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(password).toHaveValue(''))
+    expect(password).toHaveAttribute('placeholder', 'Password saved (enter new to replace)')
+
+    const host = screen.getByLabelText('SMTP Host')
+    await user.clear(host)
+    await user.type(host, 'mail.example.test')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[0].find(i => i.key === 'smtp_password')?.value).toBe('new-pass')
+    expect(sent[1].some(i => i.key === 'smtp_password')).toBe(false)
+  })
 })

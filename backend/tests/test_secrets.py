@@ -358,6 +358,16 @@ def test_a_new_password_saved_with_the_new_host_is_kept(client, db, admin_header
     assert secrets.read_secret(db, "smtp_password") == "new-pass"
 
 
+def test_the_same_password_typed_with_a_new_host_is_kept(client, db, admin_headers):
+    """Typed again with the new server, the unchanged password is not a change
+    but it is still the one the admin chose for that server."""
+    _smtp(db, "true")
+    resp = client.put(BULK, headers=admin_headers, json=[
+        {"key": "smtp_host", "value": "new.example.test"}, {"key": "smtp_password", "value": "mail-pass"}])
+    assert resp.status_code == 200
+    assert secrets.read_secret(db, "smtp_password") == "mail-pass"
+
+
 def test_saving_the_same_smtp_host_keeps_the_password(client, db, admin_headers):
     _smtp(db, "true")
     resp = client.put(BULK, headers=admin_headers, json=[

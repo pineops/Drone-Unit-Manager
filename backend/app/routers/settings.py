@@ -225,10 +225,11 @@ def _plain_value(setting: Setting) -> str | None:
 SMTP_SERVER_KEYS = {"smtp_host", "smtp_username"}
 
 
-def _clear_smtp_password_if_server_changed(db, changed: list[str]) -> None:
+def _clear_smtp_password_if_server_changed(db, changed: list[str], password_given: bool = False) -> None:
     """Clear the SMTP password when the host or user changed and the same save
-    did not also set a new password. Adds smtp_password to ``changed``."""
-    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed:
+    did not also send a password (``password_given``: typed, even if it is the
+    one already saved). Adds smtp_password to ``changed``."""
+    if not SMTP_SERVER_KEYS & set(changed) or "smtp_password" in changed or password_given:
         return
     stored = db.query(Setting).filter(Setting.key == "smtp_password").first()
     if stored and stored.value:
@@ -355,12 +356,14 @@ def _upsert_settings(db, data) -> list[str]:
     stored secret with an empty or redacted placeholder value. Returns the keys
     whose value actually changed."""
     changed = []
+    password_given = False
     for item in data:
         if item.key not in ALLOWED_SETTING_KEYS:
             continue
         item.value = _trimmed(item.key, item.value)
         if item.key in SECRET_KEYS and (item.value or "") in ("", REDACTED_MARKER):
             continue
+        password_given = password_given or item.key == "smtp_password"
         setting = db.query(Setting).filter(Setting.key == item.key).first()
         if setting:
             if _plain_value(setting) != item.value:
@@ -369,7 +372,7 @@ def _upsert_settings(db, data) -> list[str]:
         else:
             changed.append(item.key)
             db.add(Setting(key=item.key, value=stored_value(item.key, item.value)))
-    _clear_smtp_password_if_server_changed(db, changed)
+    _clear_smtp_password_if_server_changed(db, changed, password_given)
     return changed
 
 
