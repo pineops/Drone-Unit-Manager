@@ -142,30 +142,78 @@
       {
         "id": "signing-in",
         "title": "Signing in",
-        "summary": "Sign in with the username and password an admin gave you. Your account is created by an admin, not by you.",
+        "summary": "Sign in with the username and password an admin gave you, then the code the app emails you. Your account is created by an admin, not by you.",
         "steps": [
           "Open the app address in your browser.",
           "Enter your **Username** and **Password**. Both are case-sensitive.",
-          "Choose **Sign In**."
+          "Choose **Sign In**.",
+          "If the app asks for a **Sign-in code**, open the email it sent to the address on your account, enter the 6 digits (you can paste them) and choose **Verify Code**."
         ],
         "notes": [
           "If you do not have an account, ask an admin to add you.",
           "An account that an admin has disabled cannot sign in. The screen says \"Invalid credentials\", the same as for a wrong password.",
-          "A session lasts up to 12 hours, then you sign in again.",
-          "If you try more than five times in one minute from the same device, sign-in pauses for a short while. Wait a minute and try again."
+          "A session lasts up to 12 hours, then you sign in again. A trusted device stays signed in for as long as it is trusted.",
+          "The sign-in screen says how long an account may go unused before it locks. See **Accounts not used for a while**.",
+          "If you forget your password, choose **Forgot your password?** on the sign-in screen. See **Forgot your password**."
+        ]
+      },
+      {
+        "id": "sign-in-codes",
+        "title": "Sign-in codes and trusted devices",
+        "summary": "After your password, the app emails you a 6-digit code, so a stolen password alone is not enough to get in.",
+        "steps": [
+          "After **Sign In**, check the email on your account for the message with your sign-in code.",
+          "Enter the code under **Sign-in code** and choose **Verify Code**.",
+          "On your own computer or phone, you can tick **Trust this device** first. That device then skips the code for the number of days shown.",
+          "If the email does not arrive, choose **Send a new code**. Only the newest code works. **Start over** goes back to the password."
+        ],
+        "notes": [
+          "A code works for 10 minutes, only in the browser where you entered your password, and for up to 5 tries.",
+          "Admins and supervisors always enter a code. Pilots and viewers do too, unless an admin turned that off.",
+          "Do not tick **Trust this device** on a shared or public computer.",
+          "**Sign out other devices**, an admin choosing **Sign out of all devices**, and a password change or reset make every device enter a code again.",
+          "If your account has no email address, the screen says so. Ask an admin to add one.",
+          "Your first code also confirms that your email address is yours."
         ]
       },
       {
         "id": "login-lock",
-        "title": "Locked out after wrong passwords",
-        "summary": "If you enter the wrong password too many times, the app locks sign-in for a while. This protects accounts from people guessing passwords.",
+        "title": "Too many wrong passwords",
+        "summary": "Wrong passwords slow down anyone guessing, without locking the real person out.",
         "notes": [
-          "Ten wrong passwords for one account within 15 minutes, from the same device or network address, lock that address out of that account. Other addresses can still sign in.",
-          "Fifty wrong passwords for one account within 15 minutes, counted across all addresses, lock the account for everyone.",
-          "While locked, the screen says \"Too many failed attempts for this account. Try again later.\" Even the right password is refused until the lock ends.",
-          "The lock ends by itself 15 minutes after the failed tries. There is nothing to reset and no admin step.",
-          "A successful sign-in clears the count for the address you signed in from.",
-          "One other address cannot lock you out from your own address. But many wrong passwords from several addresses can lock the account for everyone, for up to 15 minutes."
+          "Five wrong passwords for one account from the same network address within 15 minutes pause sign-in to that account from that address. The screen says how long to wait. Other addresses are not affected.",
+          "Ten wrong passwords for one account, from anywhere, never lock the owner out. They make the next sign-in to that account ask for the emailed code, even on a trusted device or for a role that normally skips it.",
+          "An address with 15 wrong passwords within 15 minutes, for any accounts, is blocked from signing in for 15 minutes. Blocks in a row last 1 hour, then 24 hours. Private and local network addresses are never blocked.",
+          "A successful sign-in clears the counts for your account and address.",
+          "An admin can lift a block early, and can trust an office address so it is never blocked. See **Sign-in security** under Settings."
+        ]
+      },
+      {
+        "id": "forgot-password",
+        "title": "Forgot your password",
+        "summary": "Get a link by email to choose a new password, without asking an admin.",
+        "steps": [
+          "On the sign-in screen, choose **Forgot your password?**.",
+          "Enter your username or the email address on your account, then choose **Send Reset Link**.",
+          "Open the email and its link. Enter a **New password** twice and choose **Set Password**.",
+          "Sign in with the new password."
+        ],
+        "notes": [
+          "The screen gives the same answer whether or not an account matched, so it cannot be used to find out who has an account.",
+          "A link goes only to a confirmed address, works once and lasts 1 hour. Asking again makes the earlier link stop working.",
+          "Setting the password this way signs you out everywhere, makes every device enter a code again, and unlocks an account locked for not being used.",
+          "No email address on your account? Ask an admin to reset your password."
+        ]
+      },
+      {
+        "id": "dormant-lock",
+        "title": "Accounts not used for a while",
+        "summary": "An account nobody has signed in to for a long time locks, so a forgotten account cannot be used by someone else.",
+        "notes": [
+          "The default is 90 days without a sign-in. The sign-in screen states the current rule.",
+          "A locked account is refused after the right password, with a message to reset the password.",
+          "A password reset unlocks it: **Forgot your password?** on the sign-in screen, or an admin's reset.",
+          "Admins set the number of days, or turn the lock off with 0, under **Sign-in security** in Settings."
         ]
       },
       {
@@ -179,7 +227,7 @@
           "When the idle lock signs you out, the sign-in screen says so. Your other devices stay signed in.",
           "Admins can change the wait to anything from 30 minutes to 12 hours in **Settings**, on the **General** tab, in the **Organization** card (**Idle lock**). It applies to every role, and a browser picks it up the next time it is refreshed.",
           "Choosing **Log out** signs you out of this browser only. Your other devices stay signed in. To sign them out too, see **Signed-in devices**.",
-          "Changing a password, changing a role, changing an email address or disabling an account signs that person out everywhere. When you change your own email or password, this device stays signed in."
+          "Changing a password, changing a role, confirming a new email address or disabling an account signs that person out everywhere. When you change your own email or password, this device stays signed in."
         ]
       },
       {
@@ -204,14 +252,16 @@
         "summary": "Keep your email up to date and change your own password. Everyone can do both.",
         "steps": [
           "Open **Settings**. On the **General** tab, find the **My Profile** card.",
-          "Change your **Email** and choose **Save Profile**.",
+          "Change your **Email** and choose **Save Profile**. The app emails a link to the new address; open it to make the change. Until then, codes go to the current address.",
           "To change your password, find the **Change Password** card just below **My Profile**. Enter **Current Password**, **New Password** and **Confirm New Password**, then choose **Change Password**."
         ],
         "notes": [
           "A password needs at least 12 characters, one capital letter and one number.",
           "You need your current password to set a new one. After the change, the app keeps you signed in on this device and signs you out everywhere else.",
           "Only an admin can change a display name. Everyone can change their own email.",
-          "If you forget your password, ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
+          "The old address is told about the change. Opening the link signs you out on every other device.",
+          "Under the **Email** field the card says whether your address is confirmed. **Send a confirmation link** confirms it without waiting for a sign-in code.",
+          "If you forget your password, choose **Forgot your password?** on the sign-in screen, or ask an admin. In **Settings**, on the **Users** tab, they choose the key icon (**Reset password**) beside your name, type a new password and choose **Set**.",
           "Changing or resetting a password signs that person out on every other device."
         ]
       },
@@ -1399,7 +1449,7 @@
           "**Miss**: when a period is saved as **Missed**, the pilot and every user who can manage requirements are emailed.",
           "**Rolling**: a current pilot is reminded the set number of days before they would lapse. When a lapse begins, the pilot and every user who can manage requirements are emailed. Nothing is sent when the pilot is current again.",
           "**Digest**: the **Flight Requirements** section holds progress, periods pending review, recent misses and the pilots lapsed now. It does not depend on the **Send requirement emails** switch, and only people who ticked it receive it.",
-          "A person without an email address on file is skipped. Nothing is sent when **Send requirement emails** is off or email is not set up."
+          "Pilot emails go to the confirmed address of the user account linked to the pilot. A pilot without a linked, active account, or whose address is not confirmed, is skipped; so is a manager without a confirmed address. Nothing is sent when **Send requirement emails** is off or email is not set up."
         ]
       },
       {
@@ -2628,16 +2678,38 @@
           "Usernames and passwords are case-sensitive.",
           "Link a person to their pilot record so that the \"own records\" rules work for them. A badge on the row warns when no pilot is linked.",
           "You cannot change your own role or status, or delete yourself. The last active admin cannot be demoted, disabled or deleted.",
-          "Resetting a password, or changing a role, email or status, signs that person out on every device.",
-          "The **Email Readiness** card on the **General** tab lists active users with no email address. A coming update sends sign-in codes by email, so give each of them one.",
+          "Resetting a password, or changing a role or status, signs that person out on every device. Resetting a password also unlocks an account locked for not being used.",
+          "Every user needs an email address to receive sign-in codes. The **Email Readiness** card on the **General** tab lists active users with none, and says whether email sending is set up.",
+          "Changing the email of a user whose address is confirmed sends a link to the new address; the change happens when it is opened. A badge shows the address it is waiting for. An address that was never confirmed changes at once.",
+          "Badges on a row show **Email not confirmed** and **Locked: not used**.",
           "What each role can do is set in **Role Permissions**, below the user list. See **Changing what each role can do** under Signing In and Your Account.",
           "Your own password and profile are covered under **Your profile and password**."
         ]
       },
       {
+        "id": "sign-in-security",
+        "title": "Sign-in security",
+        "summary": "Choose who enters an emailed code, how long a device stays trusted and when unused accounts lock, and manage blocked and trusted network addresses. Admins only.",
+        "steps": [
+          "Open **Settings**. On the **General** tab, find **Sign-in Security**.",
+          "Under **Emailed sign-in code**, tick or untick **Pilots enter a code** and **Viewers enter a code**.",
+          "Set **Trust a device for (days)**. 0 removes the **Trust this device** choice.",
+          "Set **Lock accounts not used for (days)**. 0 turns the lock off.",
+          "Choose **Save Sign-in Settings**.",
+          "Under **Blocked addresses**, choose **Lift** to end a block early.",
+          "Under **Trusted addresses**, enter an office address or range and a **Name**, then choose **Trust Address**. **Remove** stops trusting it."
+        ],
+        "notes": [
+          "Admins and supervisors always enter a code; the switches cover pilots and viewers only.",
+          "Trust an address only when many people share one public address, such as an office behind one internet connection. Ranges wider than /16 are refused.",
+          "Lifting a block and adding or removing a trusted address are recorded in the **Audit Log**.",
+          "If email stops working and no admin can sign in, someone with access to the server runs `python -m app.cli admin-signin <username>` inside the container. It prints a link that signs that admin in once, within 15 minutes, without a code. Making and using it are recorded in the **Audit Log**."
+        ]
+      },
+      {
         "id": "smtp-email",
         "title": "Setting up email sending",
-        "summary": "The app sends emails, such as digests, through an email server. SMTP is the name of the standard way programs send email. You need the details from your email provider. Admins only.",
+        "summary": "The app sends emails, such as sign-in codes, password reset links and digests, through an email server. SMTP is the name of the standard way programs send email. You need the details from your email provider. Admins only.",
         "steps": [
           "Open **Settings**, then the **Integrations** tab, and find **Email (SMTP)**.",
           "Tick **Enable Email Notifications**.",
@@ -2648,7 +2720,9 @@
         "notes": [
           "The card says **Not configured** until it is set up.",
           "The saved password is never shown again. To change it, type a new one.",
-          "Until email is set up, **Email Digest** cannot send anything."
+          "Until email is set up, **Email Digest** cannot send anything.",
+          "Sign-in codes and reset links need only **SMTP Host** and **From Address**; **Enable Email Notifications** covers digests and other notices.",
+          "If email stops working, people who need a code cannot sign in. See **Sign-in security** for the way in from the server."
         ]
       },
       {
@@ -2672,7 +2746,7 @@
         "notes": [
           "An admin must set up email sending first. See **Setting up email sending**.",
           "The digest lists only what your role can see.",
-          "By default it goes to the email on your account or your linked pilot. Admins and supervisors can type another address under **Send to another address**.",
+          "It goes to the email on your account once that address is confirmed. Admins and supervisors can type another address under **Send to another address**; the app emails it a link, and the digest goes there once the link is opened.",
           "**Preview** and **Send Test** use your saved choices, so save first. A test can be sent only a few times in ten minutes. A test does not replace the scheduled digest.",
           "The card lists your recent sends, with the date, the status and the number of items."
         ]

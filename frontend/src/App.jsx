@@ -42,6 +42,10 @@ class ErrorBoundary extends React.Component {
 
 const SetupPage = lazy(() => import('@/pages/SetupPage'))
 const LoginPage = lazy(() => import('@/pages/LoginPage'))
+const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'))
+const ConfirmEmailPage = lazy(() => import('@/pages/ConfirmEmailPage'))
+const SignInLinkPage = lazy(() => import('@/pages/SignInLinkPage'))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
 const AnalyticsPage = lazy(() => import('@/pages/AnalyticsPage'))
 const FlightsPage = lazy(() => import('@/pages/FlightsPage'))
@@ -156,6 +160,11 @@ function AppRoutes() {
     <Suspense fallback={<Spinner />}>
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+        {/* Reached from emailed links and the server's command line, signed in or not. */}
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+        <Route path="/sign-in-link" element={<SignInLinkPage />} />
         <Route
           element={
             <ProtectedRoute>

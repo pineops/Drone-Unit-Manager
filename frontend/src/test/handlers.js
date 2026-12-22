@@ -16,6 +16,15 @@ export const handlers = [
     id: 1, label: 'Chrome on Windows', created_at: '2026-12-01T15:00:00Z',
     last_seen_at: '2026-12-01T15:30:00Z', current: true,
   }])),
+  // The sign-in page states the dormant rule and how long a device may be trusted.
+  http.get('/api/auth/sign-in-info', () => HttpResponse.json({
+    dormant_days: 90, trusted_device_days: 30,
+    dormant_notice: 'Accounts not signed in within the past 3 months require a password reset.',
+  })),
+  // Settings > General, for admins: email can go out, nobody is blocked or trusted.
+  http.get('/api/auth/sign-in-status', () => HttpResponse.json({ smtp_configured: true })),
+  http.get('/api/auth/ip-blocks', () => HttpResponse.json([])),
+  http.get('/api/auth/trusted-addresses', () => HttpResponse.json([])),
   http.get('/api/settings/idle_lock_minutes', () =>
     HttpResponse.json({ key: 'idle_lock_minutes', value: '30' })),
   // No unit default layout for the Dashboard and Analytics.

@@ -234,24 +234,52 @@ export function AuthProvider({ children }) {
     }
   }, [signedIn])
 
-  /**
-   * Authenticate with username and password; the server sets the session cookie.
-   * @param {string} username
-   * @param {string} password
-   * @returns {Promise<Object>} The authenticated user object.
-   */
-  const login = useCallback(async (username, password) => {
-    const data = await api.post('/auth/login', { username, password })
+  /** Mark this browser signed in as `signedInUser`, once the server has set
+   *  the session cookie. */
+  const finishSignIn = useCallback((signedInUser) => {
     localStorage.setItem(SIGNED_IN_KEY, newMarker())
     markActivity()
     sessionStorage.removeItem(IDLE_NOTICE_KEY)
     localStorage.removeItem(IDLE_LOCKED_KEY)
     // Re-arm the once-per-session 401 logout guard so a later expiry redirects.
     resetSessionExpired()
-    setUser(data.user)
+    setUser(signedInUser)
     loadIdleLimit()
-    return data.user
+    return signedInUser
   }, [])
+
+  /**
+   * Check a username and password. The server either signs in (and sets the
+   * session cookie) or emails a code and waits for verifyCode.
+   * @param {string} username
+   * @param {string} password
+   * @returns {Promise<Object|null>} The signed-in user, or null when a code was emailed.
+   */
+  const login = useCallback(async (username, password) => {
+    const data = await api.post('/auth/login', { username, password })
+    if (data?.status === 'code_sent') return null
+    return finishSignIn(data.user)
+  }, [finishSignIn])
+
+  /**
+   * Finish a sign-in with the emailed code.
+   * @param {string} code
+   * @param {boolean} trustDevice - Skip the code on this device for the set number of days.
+   * @returns {Promise<Object>} The signed-in user.
+   */
+  const verifyCode = useCallback(async (code, trustDevice) => {
+    const data = await api.post('/auth/login/code', { code, trust_device: !!trustDevice })
+    return finishSignIn(data.user)
+  }, [finishSignIn])
+
+  /** Email a new code for the sign-in waiting in this browser. */
+  const resendCode = useCallback(() => api.post('/auth/login/resend'), [])
+
+  /** Sign in with a one-time link made on the server's command line. */
+  const signInWithLink = useCallback(async (token) => {
+    const data = await api.post('/auth/sign-in-link', { token })
+    return finishSignIn(data.user)
+  }, [finishSignIn])
 
   /** Sign out of this browser: end its session on the server and drop the
    *  cookie. Other devices stay signed in. The request is best effort; the local
@@ -291,13 +319,16 @@ export function AuthProvider({ children }) {
     user,
     loading,
     login,
+    verifyCode,
+    resendCode,
+    signInWithLink,
     logout,
     updateUser,
     isAdmin: user?.role === 'admin',
     can,
     level,
     canRecord,
-  }), [user, loading, login, logout, updateUser, can, level, canRecord])
+  }), [user, loading, login, verifyCode, resendCode, signInWithLink, logout, updateUser, can, level, canRecord])
 
   return (
     <AuthContext.Provider value={value}>

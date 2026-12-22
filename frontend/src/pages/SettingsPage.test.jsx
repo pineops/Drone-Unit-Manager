@@ -921,7 +921,7 @@ describe('Email Readiness', () => {
     })
     renderWithProviders(<SettingsPage />, { role: 'admin' })
     const card = (await screen.findByRole('heading', { name: 'Email Readiness' })).closest('section')
-    expect(await within(card).findByText('1 active user has no email address.', { exact: false })).toBeInTheDocument()
+    expect(await within(card).findByText('1 active user has no email address and cannot sign in.', { exact: false })).toBeInTheDocument()
     expect(within(card).getByText('Jamie Pilot (jpilot)')).toBeInTheDocument()
     expect(within(card).queryByText(/Former Pilot/)).toBeNull()
     expect(within(card).queryByText(/Admin User/)).toBeNull()
@@ -935,11 +935,67 @@ describe('Email Readiness', () => {
     expect(await screen.findByText('Every active user has an email address.')).toBeInTheDocument()
   })
 
+  it('names the server command when no mail server is set up', async () => {
+    mockMount()
+    server.use(http.get('/api/auth/sign-in-status', () => HttpResponse.json({ smtp_configured: false })))
+    renderWithProviders(<SettingsPage />, { role: 'admin' })
+    expect(await screen.findByText('No mail server is set up, so no sign-in code can be sent.')).toBeInTheDocument()
+    expect(screen.getByText(/python -m app\.cli admin-signin/)).toBeInTheDocument()
+  })
+
   it('is not shown to a supervisor', async () => {
     mockMount()
     renderWithProviders(<SettingsPage />, { role: 'supervisor' })
     await screen.findByRole('heading', { name: 'Email Digest' })
     expect(screen.queryByRole('heading', { name: 'Email Readiness' })).toBeNull()
+  })
+})
+
+describe('Sign-in Security', () => {
+  it('saves the code switches and the day limits together', async () => {
+    mockMount()
+    let saved = null
+    server.use(http.put('/api/settings/bulk', async ({ request }) => {
+      saved = await request.json()
+      return HttpResponse.json({ ok: true })
+    }))
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    const pilots = await screen.findByLabelText('Pilots enter a code')
+    expect(pilots).toBeChecked()
+    await user.click(pilots)
+    const days = screen.getByLabelText('Lock accounts not used for (days)')
+    await user.clear(days)
+    await user.type(days, '180')
+    await user.click(screen.getByRole('button', { name: 'Save Sign-in Settings' }))
+    await waitFor(() => expect(saved).toEqual([
+      { key: 'sign_in_code_pilot', value: 'false' },
+      { key: 'sign_in_code_viewer', value: 'true' },
+      { key: 'trusted_device_days', value: '30' },
+      { key: 'dormant_lock_days', value: '180' },
+    ]))
+    expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument()
+  })
+
+  it('lifts a blocked address', async () => {
+    mockMount()
+    let lifted = false
+    server.use(
+      http.get('/api/auth/ip-blocks', () => HttpResponse.json(lifted ? [] : [{
+        id: 4, address: '203.0.113.5', level: 1, started_at: '2026-12-01T15:00:00Z', blocked_until: '2026-12-01T15:15:00Z',
+      }])),
+      http.post('/api/auth/ip-blocks/4/lift', () => { lifted = true; return HttpResponse.json({ ok: true }) }),
+    )
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    await user.click(await screen.findByRole('button', { name: 'Lift the block on 203.0.113.5' }))
+    expect(await screen.findByText('Lifted the block on 203.0.113.5.')).toBeInTheDocument()
+    expect(await screen.findByText('No address is blocked.')).toBeInTheDocument()
+  })
+
+  it('is not shown to a supervisor', async () => {
+    mockMount()
+    renderWithProviders(<SettingsPage />, { role: 'supervisor' })
+    await screen.findByRole('heading', { name: 'Email Digest' })
+    expect(screen.queryByRole('heading', { name: 'Sign-in Security' })).toBeNull()
   })
 })
 

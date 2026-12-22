@@ -79,4 +79,82 @@ describe('LoginPage', () => {
     expect(localStorage.getItem('signedIn')).toBeNull()
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
   })
+
+  it('states the dormant rule and links to the password reset', async () => {
+    renderWithProviders(<LoginPage />, { route: '/login' })
+    expect(await screen.findByText('Accounts not signed in within the past 3 months require a password reset.'))
+      .toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot-password')
+  })
+
+  describe('emailed code', () => {
+    let codeBody = null
+
+    async function reachCodeStep() {
+      server.use(
+        http.post('/api/auth/login', () => HttpResponse.json({ status: 'code_sent', user: null })),
+        http.post('/api/auth/login/code', async ({ request }) => {
+          codeBody = await request.json()
+          if (codeBody.code === '000000') {
+            return HttpResponse.json({ detail: 'That code is not right. Check the newest email and try again.' },
+              { status: 400 })
+          }
+          return HttpResponse.json({ status: 'signed_in', user: { id: 1, username: 'admin', role: 'admin' } })
+        }),
+      )
+      const view = renderWithProviders(<LoginPage />, { route: '/login' })
+      await view.user.type(screen.getByLabelText('Username'), 'admin')
+      await view.user.type(screen.getByLabelText('Password'), 'hunter2pass')
+      await view.user.click(screen.getByRole('button', { name: 'Sign In' }))
+      await screen.findByLabelText('Sign-in code')
+      return view
+    }
+
+    it('moves focus to the code field, announces where the code went, and is not signed in yet', async () => {
+      await reachCodeStep()
+      const field = screen.getByLabelText('Sign-in code')
+      await waitFor(() => expect(field).toHaveFocus())
+      expect(field).toHaveAttribute('autocomplete', 'one-time-code')
+      expect(field).toHaveAttribute('inputmode', 'numeric')
+      expect(screen.getByRole('status')).toHaveTextContent('We emailed a 6-digit code')
+      expect(localStorage.getItem('signedIn')).toBeNull()
+    })
+
+    it('accepts a pasted code and signs in, trusting the device when ticked', async () => {
+      const { user } = await reachCodeStep()
+      await user.click(screen.getByLabelText('Sign-in code'))
+      await user.paste('123 456')
+      await user.click(screen.getByLabelText(/Trust this device for 30 days/))
+      await user.click(screen.getByRole('button', { name: 'Verify Code' }))
+      await waitFor(() => expect(localStorage.getItem('signedIn')).toBeTruthy())
+      expect(codeBody).toEqual({ code: '123 456', trust_device: true })
+    })
+
+    it('says in words when the code is wrong and keeps the step', async () => {
+      const { user } = await reachCodeStep()
+      await user.type(screen.getByLabelText('Sign-in code'), '000000')
+      await user.click(screen.getByRole('button', { name: 'Verify Code' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right.')
+      expect(screen.getByLabelText('Sign-in code')).toHaveAttribute('aria-invalid', 'true')
+      expect(localStorage.getItem('signedIn')).toBeNull()
+    })
+
+    it('sends a new code on request', async () => {
+      let resent = false
+      server.use(http.post('/api/auth/login/resend', () => {
+        resent = true
+        return HttpResponse.json({ status: 'code_sent', user: null })
+      }))
+      const { user } = await reachCodeStep()
+      await user.click(screen.getByRole('button', { name: 'Send a new code' }))
+      await waitFor(() => expect(resent).toBe(true))
+      expect(await screen.findByRole('status')).toHaveTextContent('Only the newest code works.')
+    })
+
+    it('goes back to the password step and focuses the username', async () => {
+      const { user } = await reachCodeStep()
+      await user.click(screen.getByRole('button', { name: 'Start over' }))
+      await waitFor(() => expect(screen.getByLabelText('Username')).toHaveFocus())
+    })
+  })
 })

@@ -281,7 +281,7 @@ export default function SetupPage({ recovery = false }) {
                   placeholder="e.g., jdoe@agency.example.gov"
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground"
                 />
-                <p className="text-xs text-muted-foreground mt-1">Used for email digests and pilot profile matching</p>
+                <p className="text-xs text-muted-foreground mt-1">Sign-in codes are sent here, so you need it to sign in again. Also used for email digests and pilot profile matching.</p>
               </div>
               <button
                 onClick={() => setStep(2)}

@@ -9,6 +9,7 @@ import RolePermissionsGrid from '@/components/settings/RolePermissionsGrid'
 import DigestPreferencesCard from '@/components/settings/DigestPreferencesCard'
 import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
 import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
+import SignInSecurityCard from '@/components/settings/SignInSecurityCard'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
 import { DEFAULT_ORG_LOCATION } from '@/lib/location'
@@ -74,6 +75,65 @@ function NoLinkedPilotBadge({ user }) {
       className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
       No linked pilot
     </span>
+  )
+}
+
+/** Under the profile email: where sign-in codes go, and what is waiting. */
+function EmailStatus({ user }) {
+  const toast = useToast()
+  const { updateUser } = useAuth()
+  const [sending, setSending] = useState(false)
+  const sendLink = async () => {
+    setSending(true)
+    try {
+      updateUser(await api.post('/auth/email-change', { email: user.email }))
+      toast.success(`A confirmation link was sent to ${user.email}`)
+    } catch (err) { toast.error(err.message) }
+    finally { setSending(false) }
+  }
+  let text = 'No email address yet. Sign-in codes and password reset links need one.'
+  if (user?.pending_email) {
+    text = `Waiting for ${user.pending_email} to open its confirmation link. Until then codes go to the current address.`
+  } else if (user?.email && user.email_confirmed_at) {
+    text = 'Confirmed. Sign-in codes and password reset links go here.'
+  } else if (user?.email) {
+    text = 'Not confirmed yet. Your next sign-in code confirms it, or send a confirmation link now.'
+  }
+  return (
+    <div className="mt-1.5">
+      <p id="profile-email-hint" className="text-xs text-muted-foreground">{text}</p>
+      {user?.email && !user.email_confirmed_at && !user.pending_email && (
+        <button type="button" onClick={sendLink} disabled={sending}
+          className="mt-1 text-xs text-primary underline-offset-2 hover:underline disabled:opacity-50">
+          {sending ? 'Sending...' : 'Send a confirmation link'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** On a user row: a dormant lock, or an address not yet confirmed. */
+function SignInBadges({ user }) {
+  return (
+    <>
+      {user.locked_at && (
+        <span title="Not signed in for the set number of days. A password reset unlocks it."
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-400">
+          Locked: not used
+        </span>
+      )}
+      {user.email && !user.email_confirmed_at && (
+        <span title="Confirmed by the first sign-in code sent to it"
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
+          Email not confirmed
+        </span>
+      )}
+      {user.pending_email && (
+        <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-secondary text-muted-foreground">
+          Waiting for {user.pending_email}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -259,7 +319,10 @@ function SettingsTabs() {
       const updated = await api.patch(`/auth/users/${editUser.id}`, payload)
       setUsers(users.map(x => x.id === editUser.id ? updated : x))
       setEditUser(null)
-      toast.success('User updated')
+      // A confirmed address changes only when the new one opens its link.
+      toast.success(updated.pending_email && updated.pending_email !== editUser.pending_email
+        ? `User updated. The new address takes effect when ${updated.pending_email} opens its confirmation link.`
+        : 'User updated')
     } catch (err) { toast.error(err.message) }
     finally { setSavingEditUser(false) }
   }
@@ -287,11 +350,15 @@ function SettingsTabs() {
     setSavingProfile(true)
     try {
       const payload = isAdmin ? { display_name: displayName, email: profile.email } : { email: profile.email }
-      // A new email address signs the other devices out, so their list reloads.
-      const emailChanged = (profile.email || '') !== (currentUser?.email || '')
-      updateUser(await api.patch('/auth/me', payload))
-      if (emailChanged) setDevicesVersion(v => v + 1)
-      toast.success('Profile saved')
+      // A new address is not used until it opens the link the server sent it.
+      const updated = await api.patch('/auth/me', payload)
+      updateUser(updated)
+      setProfile(p => ({ ...p, email: updated.email || '' }))
+      if (updated.pending_email && updated.pending_email !== currentUser?.pending_email) {
+        toast.success(`Profile saved. Open the link sent to  to start using it.`)
+      } else {
+        toast.success('Profile saved')
+      }
     } catch (err) { toast.error(err.message) }
     finally { setSavingProfile(false) }
   }
@@ -676,6 +743,7 @@ function SettingsTabs() {
                         <div className="font-medium text-foreground">{u.display_name}</div>
                         <div className="text-xs text-muted-foreground">{u.username}</div>
                         <NoLinkedPilotBadge user={u} />
+                        <SignInBadges user={u} />
                       </td>
                       <td className="px-3 py-2">
                         <select value={u.role} onChange={e => handleChangeRole(u, e.target.value)}
@@ -1180,7 +1248,9 @@ function SettingsTabs() {
           <label htmlFor="profile-email" className="block text-sm font-medium text-foreground mb-1">Email</label>
           <input id="profile-email" type="email" value={profile.email}
             onChange={e => setProfile({ ...profile, email: e.target.value })}
+            aria-describedby="profile-email-hint"
             className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+          <EmailStatus user={currentUser} />
         </div>
         <button onClick={handleSaveProfile} disabled={savingProfile}
           className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium disabled:opacity-50">
@@ -1529,6 +1599,7 @@ function SettingsTabs() {
       {renderChangePassword()}
       <SignedInDevicesCard key={devicesVersion} />
       {isAdmin && <EmailReadinessCard />}
+      {isAdmin && <SignInSecurityCard />}
       <DigestPreferencesCard />
       {renderOrganization()}
       {renderCertLabels()}
