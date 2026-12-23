@@ -126,3 +126,61 @@ def test_a_backup_whose_accounts_share_an_address_is_refused_by_id(db):
     assert exc.value.status_code == 409
     assert "users 3, 7" in exc.value.detail
     assert "example.test" not in exc.value.detail
+
+
+# Second review ---------------------------------------------------------------
+
+def test_a_local_time_the_clocks_skip_is_refused(client, db, admin_headers):
+    from app.models.setting import Setting
+    db.add(Setting(key="display_timezone", value="America/Chicago"))
+    db.commit()
+    pilot_id = _pilot(db).id
+
+    skipped = client.post("/api/flight-plans", headers=admin_headers,
+                          json={"title": "Gap", "date_planned": "2026-03-08T02:30", "pilot_id": pilot_id})
+    after = client.post("/api/flight-plans", headers=admin_headers,
+                        json={"title": "After", "date_planned": "2026-03-08T03:30", "pilot_id": pilot_id})
+    repeated = client.post("/api/flight-plans", headers=admin_headers,
+                           json={"title": "Fall", "date_planned": "2026-11-01T01:30", "pilot_id": pilot_id})
+
+    assert skipped.status_code == 422
+    assert "skip" in skipped.json()["detail"]
+    assert after.status_code == 200
+    assert after.json()["date_planned"] == "2026-03-08T08:30:00Z"
+    # The autumn hour that happens twice is accepted, as its first time.
+    assert repeated.status_code == 200
+    assert repeated.json()["date_planned"] == "2026-11-01T06:30:00Z"
+
+
+def test_the_last_day_still_ends_at_local_midnight_east_of_utc():
+    from datetime import date, timezone
+    from sqlalchemy import column
+    from app.services.local_time import stamped_on_or_before
+
+    clause = stamped_on_or_before(column("t"), date.max, ZoneInfo("Europe/Paris"))
+
+    bound = clause.right.value
+    assert bound == datetime(9999, 12, 31, 23, 0, tzinfo=timezone.utc)
+
+
+def test_a_session_ended_by_a_reset_mid_request_makes_no_key(client, db, admin_user, admin_headers, monkeypatch):
+    from app.models.api_token import ApiToken
+    from app.models.user_session import UserSession
+    from app.routers import api_tokens as tokens_router
+
+    checks = tokens_router._problems
+
+    def reset_meanwhile(session, admin, data):
+        # The request signed in; a password reset ends the session before the key is written.
+        session.query(UserSession).filter(UserSession.user_id == admin.id).delete()
+        session.commit()
+        return checks(session, admin, data)
+
+    monkeypatch.setattr(tokens_router, "_problems", reset_meanwhile)
+
+    resp = client.post("/api/api-tokens", headers=admin_headers,
+                       json={"name": "late", "permissions": {"flights.view": "yes"}})
+
+    assert resp.status_code == 401
+    db.expire_all()
+    assert db.query(ApiToken).count() == 0

@@ -131,11 +131,17 @@ def _parse_datetime(value: str, db: Session) -> datetime:
     moment; one without is the unit's local wall-clock time (display zone)."""
     try:
         parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=display_zone(db))
-        return parsed.astimezone(timezone.utc)
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc)
+        zone = display_zone(db)
+        moment = parsed.replace(tzinfo=zone).astimezone(timezone.utc)
     except (ValueError, OverflowError):
         raise HTTPException(status_code=422, detail=f"Invalid datetime format: {value}")
+    # A local time the clocks skip (the spring change) names no moment; it would
+    # be stored as an hour later than typed.
+    if moment.astimezone(zone).replace(tzinfo=None) != parsed:
+        raise HTTPException(status_code=422, detail=f"{value} does not exist in {zone.key}: the clocks skip it")
+    return moment
 
 
 def _resolve(obj_id, cache, db: Session, model):

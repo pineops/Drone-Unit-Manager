@@ -132,6 +132,18 @@ describe('applySavedTheme', () => {
     expect(result.current.theme).toBe('carbon-amber')
   })
 
+  it('does not hold back another account\'s saved theme after a pick and sign-out', async () => {
+    server.use(http.patch('/api/auth/me', () => HttpResponse.json({})))
+    const { result } = renderTheme()
+    act(() => result.current.applySavedTheme('sandstone', 1))
+    await act(async () => { await result.current.setTheme('carbon-amber') })
+
+    act(() => result.current.applySavedTheme(undefined, null))
+    act(() => result.current.applySavedTheme('white-sandstone', 2))
+
+    expect(result.current.theme).toBe('white-sandstone')
+  })
+
   it('shows sandstone for a saved theme that was removed', () => {
     localStorage.setItem('theme', 'carbon-amber')
     const { result } = renderTheme()

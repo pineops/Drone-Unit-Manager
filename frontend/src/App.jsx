@@ -221,7 +221,8 @@ function SavedTheme() {
   const { user } = useAuth()
   const { applySavedTheme } = useTheme()
   const saved = user?.theme
-  useEffect(() => { applySavedTheme(saved) }, [saved, applySavedTheme])
+  const accountId = user?.id ?? null
+  useEffect(() => { applySavedTheme(saved, accountId) }, [saved, accountId, applySavedTheme])
   return null
 }
 

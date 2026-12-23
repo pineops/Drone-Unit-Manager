@@ -9,6 +9,7 @@ function Dialog({ onClose }) {
   useFocusTrap(ref, true)
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label="Test">
+      <button type="button" tabIndex={-1}>Backdrop</button>
       <button type="button">First</button>
       <button type="button" onClick={onClose}>Last</button>
     </div>

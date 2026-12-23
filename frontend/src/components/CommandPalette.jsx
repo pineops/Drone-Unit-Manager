@@ -105,6 +105,9 @@ export function CommandPalette() {
     }
   }, [])
 
+  // Before the input takes focus, so closing gives focus back to the opener.
+  useFocusTrap(dialogRef, open)
+
   // Focus the input as soon as it mounts (layout effect, before the browser
   // handles the next key), so the first keys typed after opening land in it
   // rather than on the page behind.
@@ -172,8 +175,6 @@ export function CommandPalette() {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(a - 1, 0)) }
     else if (e.key === 'Enter') { e.preventDefault(); go(items[active]) }
   }
-
-  useFocusTrap(dialogRef, open)
 
   if (!open) return null
 

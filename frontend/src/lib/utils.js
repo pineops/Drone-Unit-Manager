@@ -311,15 +311,22 @@ export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
     const [y, mo, d] = datePart.split('-').map(Number)
     const [h, mi] = timePart.split(':').map(Number)
     const asUTC = Date.UTC(y, mo - 1, d, h, mi)
-    const parts = new Intl.DateTimeFormat('en-US', {
+    const format = new Intl.DateTimeFormat('en-US', {
       timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    }).formatToParts(new Date(asUTC))
-    const gp = t => Number(parts.find(p => p.type === t).value)
-    let hh = gp('hour'); if (hh === 24) hh = 0
-    const shown = Date.UTC(gp('year'), gp('month') - 1, gp('day'), hh, gp('minute'), gp('second'))
-    const offset = shown - asUTC
-    return new Date(asUTC - offset).toISOString().replace('.000Z', 'Z')
+    })
+    // The zone's offset from UTC at the moment `at`.
+    const offsetAt = (at) => {
+      const parts = format.formatToParts(new Date(at))
+      const gp = t => Number(parts.find(p => p.type === t).value)
+      let hh = gp('hour'); if (hh === 24) hh = 0
+      return Date.UTC(gp('year'), gp('month') - 1, gp('day'), hh, gp('minute'), gp('second')) - at
+    }
+    // The offset at the wall time read as UTC can be the other side of a
+    // daylight-saving change from the moment meant; take the offset again at
+    // the first guess, so the moment is the one the zone shows as `wall`.
+    const first = asUTC - offsetAt(asUTC)
+    return new Date(asUTC - offsetAt(first)).toISOString().replace('.000Z', 'Z')
   } catch {
     // Invalid IANA zone name (e.g. from a raw API write bypassing the UI dropdowns).
     return toLocal()

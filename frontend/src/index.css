@@ -162,8 +162,12 @@
   background: var(--popover);
   color: var(--popover-fg);
 }
-.themed-popup a.leaflet-popup-close-button {
+.leaflet-container .themed-popup a.leaflet-popup-close-button {
   color: var(--muted-fg);
+}
+.leaflet-container .themed-popup a.leaflet-popup-close-button:hover,
+.leaflet-container .themed-popup a.leaflet-popup-close-button:focus {
+  color: var(--popover-fg);
 }
 
 /* Interactive feel */

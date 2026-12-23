@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
@@ -6,15 +6,23 @@ const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:n
  * Keep keyboard focus inside a dialog while it is open: Tab and Shift+Tab
  * wrap around inside `ref`, focus outside it moves in (to the first control,
  * unless something inside already has it), and on close focus goes back to
- * where it was before.
+ * where it was before. A layout effect, so a caller that focuses a control
+ * in its own layout effect calls this hook first and the opener is recorded
+ * before that focus moves.
  * @param {React.RefObject<HTMLElement>} ref - The dialog element.
  * @param {boolean} active - Whether the dialog is open.
  */
 export function useFocusTrap(ref, active) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined
     const before = document.activeElement
-    const focusable = () => (ref.current ? Array.from(ref.current.querySelectorAll(FOCUSABLE)).filter(el => !el.hidden) : [])
+    // Sorted into document order: not every DOM returns a selector list's
+    // matches in that order.
+    const focusable = () => (ref.current
+      ? Array.from(ref.current.querySelectorAll(FOCUSABLE))
+        .filter(el => !el.hidden && el.tabIndex >= 0)
+        .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+      : [])
 
     const onKey = (e) => {
       if (e.key !== 'Tab' || !ref.current) return

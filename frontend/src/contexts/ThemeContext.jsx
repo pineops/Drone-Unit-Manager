@@ -39,6 +39,9 @@ export function ThemeProvider({ children }) {
   // theme is older than the pick and is not shown.
   const lastSaved = useRef(null)
   const picked = useRef(null)
+  // Whose profile those belong to: a pick made under one account never holds
+  // back another account's saved theme.
+  const account = useRef(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = currentTheme
@@ -60,8 +63,15 @@ export function ThemeProvider({ children }) {
     }
   }, [])
 
-  /** Show the signed-in user's saved theme, without saving it again. */
-  const applySavedTheme = useCallback((saved) => {
+  /** Show the signed-in user's saved theme, without saving it again.
+   *  @param {string} saved - The profile's theme.
+   *  @param {*} [accountId] - Whose profile it is; null when signed out. */
+  const applySavedTheme = useCallback((saved, accountId = null) => {
+    if (accountId !== account.current) {
+      account.current = accountId
+      lastSaved.current = null
+      picked.current = null
+    }
     if (!saved) return
     const theme = knownTheme(saved)
     lastSaved.current = theme

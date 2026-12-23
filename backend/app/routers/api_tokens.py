@@ -4,11 +4,12 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.deps import AdminUser, DBSession
 from app.models.api_token import ApiToken
+from app.models.user_session import UserSession
 from app.responses import responses
 from app.services import permissions as perms
 from app.services.api_tokens import (
@@ -103,8 +104,9 @@ def list_permission_options(db: DBSession, admin: AdminUser):
 
 
 @router.post("", responses=responses(400, 401))
-def create_api_token(data: ApiTokenCreate, db: DBSession, admin: AdminUser):
+def create_api_token(data: ApiTokenCreate, request: Request, db: DBSession, admin: AdminUser):
     """Create a token. The raw token appears in this response only."""
+    from app.routers.auth import SESSION_ENDED, current_session_id
     from app.services.audit import log_action
 
     errors = _problems(db, admin, data)
@@ -128,6 +130,14 @@ def create_api_token(data: ApiTokenCreate, db: DBSession, admin: AdminUser):
     )
     db.add(t)
     db.flush()
+    # A password reset ends the account's sessions and revokes its keys in one
+    # write. The flush above holds the write lock, so a reset that finished
+    # after this request signed in is seen here, and its session makes no key.
+    session_id = current_session_id(request)
+    if session_id is not None and \
+            db.query(UserSession.id).filter(UserSession.id == session_id).first() is None:
+        db.rollback()
+        raise HTTPException(401, SESSION_ENDED)
     log_action(db, admin.id, admin.display_name, "create", "api_token", t.id, t.name,
                details=f"permissions={', '.join(f'{k}={v}' for k, v in sorted(held.items())) or 'none'}; "
                        f"sensitive={', '.join(f'{a}={v}' for a, v in sorted(sensitive.items())) or 'none'}; "

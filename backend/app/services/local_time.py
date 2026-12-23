@@ -59,9 +59,15 @@ def stamped_on_or_after(column, day: date, zone: ZoneInfo):
 
 
 def stamped_on_or_before(column, day: date, zone: ZoneInfo):
-    """Filter: ``column`` falls on ``day`` or earlier, in local days. The
-    last day a date can hold (or one past the last moment) leaves nothing out."""
+    """Filter: ``column`` falls on ``day`` or earlier, in local days. When the
+    next day cannot be written as a date (the last day a date holds), its
+    start is that day's midnight plus 24 hours, worked out in UTC; only an end
+    past the last moment a datetime holds leaves nothing out."""
     try:
         return column < local_day_start(day + timedelta(days=1), zone)
+    except OverflowError:
+        pass
+    try:
+        return column < local_day_start(day, zone) + timedelta(days=1)
     except OverflowError:
         return true()
