@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { fleetOptions, pilotOption, vehicleOption } from '@/test/options'
 import { renderWithProviders } from '@/test/render'
+import { setDisplayTimezone } from '@/lib/utils'
 import FlightPlansPage from './FlightPlansPage'
 
 // Mount endpoints (Promise.all in load()):
@@ -129,7 +130,33 @@ describe('FlightPlansPage', () => {
     await user.type(field, '2026-06-03T09:30')
     await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
 
-    await waitFor(() => expect(body).toEqual({ date_planned: new Date('2026-06-03T09:30').toISOString() }))
+    await waitFor(() => expect(body).toEqual({ date_planned: new Date('2026-06-03T09:30').toISOString().replace('.000Z', 'Z') }))
+  })
+
+  it('reads and sends planned times in the unit time zone, not the browser zone', async () => {
+    setDisplayTimezone('America/New_York')
+    try {
+      let body = null
+      mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: '2026-12-01T14:00:00Z' }]) })
+      server.use(http.patch('/api/flight-plans/:id', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(PLANS[0])
+      }))
+      const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+      await screen.findByText('River Patrol')
+      await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+      const dialog = await screen.findByRole('dialog')
+      const field = within(dialog).getByLabelText('Planned Date/Time *')
+      expect(field).toHaveValue('2026-12-01T09:00')
+
+      await user.clear(field)
+      await user.type(field, '2026-12-01T10:00')
+      await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+      await waitFor(() => expect(body).toEqual({ date_planned: '2026-12-01T15:00:00Z' }))
+    } finally {
+      setDisplayTimezone(null)
+    }
   })
 
   it('edit clears an emptied field with null', async () => {

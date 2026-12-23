@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Download, Loader2 } from 'lucide-react'
 import { api } from '@/api/client'
 import { useToast } from '@/contexts/ToastContext'
@@ -25,9 +25,14 @@ export default function BackupExport({ hasKey }) {
   const [starting, setStarting] = useState(false)
   const [downloadedBytes, setDownloadedBytes] = useState(null)
   const [pollFailures, setPollFailures] = useState(0)
+  // Set once this page starts an export, so a slow first lookup of the newest
+  // export cannot replace it.
+  const startedHere = useRef(false)
 
   useEffect(() => {
-    api.get('/backup/export-jobs/current').then(res => setJob(res.job)).catch(() => {})
+    api.get('/backup/export-jobs/current')
+      .then(res => { if (!startedHere.current) setJob(res.job) })
+      .catch(() => {})
   }, [])
 
   const running = job?.status === 'running'
@@ -56,8 +61,10 @@ export default function BackupExport({ hasKey }) {
     setStarting(true)
     try {
       const { job_id: jobId } = await api.post('/backup/export-jobs', { include_telemetry: includeTelemetry })
+      startedHere.current = true
       setPollFailures(0)
-      setJob(await api.get(`/backup/export-jobs/${jobId}`))
+      // Tracked at once; polling fetches its progress and rides out a failed check.
+      setJob({ id: jobId, status: 'running', progress: null })
     } catch (err) {
       toast.error(err.message)
     } finally {

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models.notification_preference import NotificationPreference
 from app.models.sign_in import EmailChange, PasswordReset
-from app.models.user import User
+from app.models.user import User, email_key
 from app.services import email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
 from app.services.one_time import new_token, token_hash, usable, use_up
@@ -62,7 +62,7 @@ def address_taken(db: Session, email: str, user_id: int | None) -> bool:
     """Whether another account already has this address, confirmed or not
     (compared without case): one account per address (users.ux_users_email).
     A blank address is never taken."""
-    address = email.strip().lower()
+    address = email_key(email)
     if not address:
         return False
     return db.query(User.id).filter(

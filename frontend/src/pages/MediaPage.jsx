@@ -7,6 +7,7 @@ import { ownsRecord } from '@/lib/ownership'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Modal } from '@/components/ui/Modal'
 import { useConfirm } from '@/hooks/useConfirm'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 import {
   Search, Upload, X, ChevronLeft, ChevronRight, Edit2, Trash2,
   Camera, User, Info, ZoomIn, Image as ImageIcon, Lock, History
@@ -308,11 +309,13 @@ function LightboxModal({ photos, index, onClose, onPrev, onNext, formatDate, for
   const photo = photos[index]
   const [showInfo, setShowInfo] = useState(false)
   const API = import.meta.env.VITE_API_URL || '/api'
+  const dialogRef = useRef(null)
+  useFocusTrap(dialogRef, true)
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={photo?.title || photo?.filename || 'Photo'}
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={photo?.title || photo?.filename || 'Photo'}
       className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center">
-      <button className="absolute inset-0 bg-transparent cursor-default" onClick={onClose} aria-label="Close dialog" />
+      <button tabIndex={-1} className="absolute inset-0 bg-transparent cursor-default" onClick={onClose} aria-label="Close dialog" />
       <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
         <button aria-label="Show photo details" aria-pressed={showInfo}
           onClick={() => setShowInfo(s => !s)}

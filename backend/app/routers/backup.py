@@ -22,6 +22,7 @@ import threading
 import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -48,11 +49,11 @@ def _telemetry_session():
 from app.deps import DBSession, AdminUser
 from app.services import api_tokens, permissions
 from app.services import age_crypto
-from app.services import restore_snapshot
+from app.services import local_time, restore_snapshot
 from app.services import secrets as secrets_service
 from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
-from app.models.user import User
+from app.models.user import User, email_key
 from app.models.user_session import UserSession
 from app.models.sign_in import (
     AuthThrottle, EmailChange, EmailCode, IpBlock, PasswordReset, RateLimit, SignInLink, TrustedAddress,
@@ -893,7 +894,47 @@ def _plain_secrets(app_version) -> bool:
         return True
 
 
-def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False) -> list[dict]:
+def _version(app_version) -> tuple[int, int] | None:
+    """A manifest's app_version as (major, minor); None when it does not say."""
+    try:
+        major, minor = str(app_version).split(".")[:2]
+        return int(major), int(minor)
+    except ValueError:
+        return None
+
+
+def _legacy_plan_zone(app_version, db_tables: dict) -> ZoneInfo | None:
+    """The zone a backup from before 4.1.0 wrote its flight plan times in, or
+    None for a backup whose plan times are already UTC.
+
+    Before 4.1.0 a plan time was the unit's local wall-clock time with no
+    zone. It is converted as migration 0026 converts a live one: in the
+    backup's display time zone, else TZ, else Central."""
+    version = _version(app_version)
+    if version is not None and version >= (4, 1):
+        return None
+    name = next((r.get("value") for r in db_tables.get("settings", [])
+                 if r.get("key") == "display_timezone"), None)
+    try:
+        return ZoneInfo(name or os.environ.get("TZ", local_time.DEFAULT_TIMEZONE))
+    except Exception:
+        return ZoneInfo(local_time.DEFAULT_TIMEZONE)
+
+
+def _shared_emails(db_tables: dict) -> list[list]:
+    """Groups of user ids in a backup that share an email address, compared
+    as the unique index compares them. A backup from before 4.1.0 can hold
+    them; this release keeps one account per address."""
+    by_address: dict[str, list] = {}
+    for row in db_tables.get("users", []):
+        key = email_key(row.get("email"))
+        if key:
+            by_address.setdefault(key, []).append(row.get("id"))
+    return sorted((ids for ids in by_address.values() if len(ids) > 1), key=lambda ids: str(ids[0]))
+
+
+def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False,
+                          plan_zone: ZoneInfo | None = None) -> list[dict]:
     """Adjust one table's backup rows before they are inserted.
 
     A restore brings back everything the backup holds, including password
@@ -916,6 +957,9 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secret
       ``plain_secrets`` says the backup is from before 4.0.0 (_plain_secrets).
     - API keys from a backup made before 4.1.0 get permissions in place of
       their read-only switch and areas, as migration 0028 converts a live key.
+    - Flight plan times from a backup made before 4.1.0 are local wall-clock
+      times; ``plan_zone`` is their zone, and they are stored as UTC
+      (_legacy_plan_zone).
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
@@ -943,6 +987,11 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secret
             if r.get("key") in SECRET_KEYS and r.get("value") and \
                     (plain_secrets or not secrets_service.is_encrypted(r["value"])):
                 r["value"] = secrets_service.encrypt(r["value"], r["key"])
+    elif name == "flight_plans" and plan_zone is not None:
+        for r in rows:
+            value = r.get("date_planned")
+            if isinstance(value, datetime) and value.tzinfo is None:
+                r["date_planned"] = value.replace(tzinfo=plan_zone).astimezone(timezone.utc).replace(tzinfo=None)
     elif name == "users":
         # The dormant lock counts from the restore, as it counts from the
         # upgrade: an old backup, or one from before the column existed,
@@ -1147,7 +1196,8 @@ def _create_audit_triggers(db: Session) -> None:
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
                          principal: str = "system",
                          backup_date: str = "unknown", snapshot: str = "",
-                         plain_secrets: bool = False) -> tuple[int, int, int, AuditLog]:
+                         plain_secrets: bool = False,
+                         plan_zone: ZoneInfo | None = None) -> tuple[int, int, int, AuditLog]:
     """Replace the main-DB tables from the backup, in one atomic transaction.
 
     A restore makes the database match the backup, so each table is wiped and
@@ -1187,7 +1237,8 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
             if name != "audit_logs":
                 db.execute(model.__table__.delete())
         for name, model in EXPORT_ORDER:
-            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets)
+            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets,
+                                         plan_zone)
             if not rows:
                 continue
             db.execute(model.__table__.insert(), rows)
@@ -1414,6 +1465,14 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
         })
 
     db_tables = json.loads(zf.read(DATABASE_FILE))
+    shared = _shared_emails(db_tables)
+    if shared:
+        groups = "; ".join("users " + ", ".join(str(i) for i in ids) for ids in shared)
+        raise HTTPException(409, (
+            "Some accounts in this backup share an email address, and this release keeps one account "
+            f"per address, so nothing was restored. Accounts sharing one: {groups}. To restore it, "
+            "restore the backup on the release that made it, give each of these accounts its own "
+            "address on the Users page, take a new backup and restore that one here."))
     # Decided before the first delete: a restore that would remove or change a
     # legal hold needs the typed confirmation, and changes nothing without it.
     held_items = _held_items_affected(db, db_tables, zf)
@@ -1432,7 +1491,8 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
     backup_date = str(manifest.get("export_date") or "unknown")[:10]
     tables_imported, rows_imported, _, summary = _restore_main_tables(
         db, db_tables, held_items, principal, backup_date, snapshot,
-        plain_secrets=_plain_secrets(manifest.get("app_version")))
+        plain_secrets=_plain_secrets(manifest.get("app_version")),
+        plan_zone=_legacy_plan_zone(manifest.get("app_version"), db_tables))
 
     # The restored password hashes normally leave a usable login, and then the
     # install token has done its job and is retired. A backup made before hashes

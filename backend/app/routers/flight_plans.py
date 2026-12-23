@@ -131,11 +131,11 @@ def _parse_datetime(value: str, db: Session) -> datetime:
     moment; one without is the unit's local wall-clock time (display zone)."""
     try:
         parsed = datetime.fromisoformat(value)
-    except ValueError:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=display_zone(db))
+        return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         raise HTTPException(status_code=422, detail=f"Invalid datetime format: {value}")
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=display_zone(db))
-    return parsed.astimezone(timezone.utc)
 
 
 def _resolve(obj_id, cache, db: Session, model):

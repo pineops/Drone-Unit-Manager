@@ -2,7 +2,7 @@
  * Theme context for managing application color themes.
  * Persists the selected theme in localStorage and syncs with the user's backend profile.
  */
-import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { api } from '@/api/client'
 
 const ThemeContext = createContext(null)
@@ -34,6 +34,11 @@ export function ThemeProvider({ children }) {
   const [currentTheme, setCurrentTheme] = useState(() => {
     return knownTheme(localStorage.getItem('theme'))
   })
+  // The profile's theme as last seen, and a theme picked here that the
+  // profile does not show yet. Until it does, a profile answer with another
+  // theme is older than the pick and is not shown.
+  const lastSaved = useRef(null)
+  const picked = useRef(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = currentTheme
@@ -45,9 +50,11 @@ export function ThemeProvider({ children }) {
    * @param {string} newTheme - Theme ID to activate.
    */
   const setTheme = useCallback(async (newTheme) => {
-    setCurrentTheme(knownTheme(newTheme))
+    const theme = knownTheme(newTheme)
+    picked.current = theme === lastSaved.current ? null : theme
+    setCurrentTheme(theme)
     try {
-      await api.patch('/auth/me', { theme: knownTheme(newTheme) })
+      await api.patch('/auth/me', { theme })
     } catch {
       // User might not be logged in yet
     }
@@ -55,7 +62,12 @@ export function ThemeProvider({ children }) {
 
   /** Show the signed-in user's saved theme, without saving it again. */
   const applySavedTheme = useCallback((saved) => {
-    if (saved) setCurrentTheme(knownTheme(saved))
+    if (!saved) return
+    const theme = knownTheme(saved)
+    lastSaved.current = theme
+    if (picked.current && picked.current !== theme) return
+    picked.current = null
+    setCurrentTheme(theme)
   }, [])
 
   const contextValue = useMemo(() => ({ theme: currentTheme, setTheme, applySavedTheme }),

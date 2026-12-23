@@ -23,19 +23,35 @@ without it every visitor shares the proxy's address.
   restore `old-backup.zip.age` with the matching secret key as usual. Delete
   the unencrypted copy afterwards.
 - **One account per email address.** Before upgrading, give every account
-  its own address on the Users page (addresses are compared without case).
-  If two accounts still share one, the upgrade stops before changing
-  anything, and the container log names the user ids; fix them and start
-  the new version again. Afterwards, an address another account has is
-  refused when an admin creates or edits a user.
+  its own address on the Users page (addresses are compared without case,
+  for the letters A to Z). If two accounts still share one, the upgrade
+  stops at migration 0025 and the container does not start; the container
+  log names the user ids. Migration 0024 (the id counter repair) is already
+  applied by then and stays applied. To recover:
+  1. With the container stopped, run the 4.1.0 image once on the same data
+     folder and environment, in place of its normal start:
+     `docker run --rm --user <PUID>:<PGID> --env-file <env file> -v <data folder>:/app/data -w /app --entrypoint alembic <4.1.0 image> downgrade 0023_flight_soft_delete`
+     (use the volume and environment your container normally runs with).
+     Undoing 0024 changes no data.
+  2. Start 4.0.0 again, give each listed account its own address on the
+     Users page, then upgrade to 4.1.0 again.
+
+  Afterwards, an address another account has is refused when an admin
+  creates or edits a user. A backup whose accounts share an address does not
+  restore on 4.1.0; the restore names the user ids and changes nothing.
+  Restore it on 4.0.0, fix the addresses, and take a new backup.
 - **Flight plan times are stored in UTC.** Existing plan times are read as
   the unit's local time (the display time zone in Settings) and converted.
   They show the same on screen. An API client that sends a time with no
-  offset is taken as local time, as before.
+  offset is taken as local time, as before. Plan times in a backup from
+  before 4.1.0 are converted the same way when it is restored, using the
+  backup's display time zone.
 - **A password reset revokes the account's API keys.** This covers the
   emailed link and an admin's reset. Changing your own password keeps them.
 - **A maintenance record or schedule with documents filed under it cannot
-  be deleted.** Move or delete its documents first.
+  be deleted.** Delete each of its documents, then have an administrator
+  purge them from Recently deleted. A document on legal hold cannot be
+  purged.
 - **API keys get their own permissions.** Each key now holds permissions
   from the role list in place of its read-only switch and areas. The upgrade
   gives every existing key what it reached before: each area it named (all
@@ -43,8 +59,9 @@ without it every visitor shares the proxy's address.
   permissions, view permissions only for a read-only key. Some requests now
   need a second permission they did not check before, because a key's value
   counts on the route too: an export needs the view permission for what it
-  exports, and the audit log CSV needs **Export CSV** as well as the audit
-  log's view. A read-only key loses pages that check a change permission,
+  exports, generating a report needs the view permission for everything the
+  report draws on (a key that had only the Reports area gets neither), and
+  the audit log CSV needs **Export CSV** as well as the audit log's view. A read-only key loses pages that check a change permission,
   such as recently deleted flights and documents. Search moved from the old
   Operations area to Reports and exports, and weather, ADS-B and place search
   now need the Flights or Flight plans view permission. Changing flight

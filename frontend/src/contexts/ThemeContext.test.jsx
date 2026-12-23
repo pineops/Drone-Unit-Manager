@@ -105,6 +105,33 @@ describe('applySavedTheme', () => {
     expect(patched).toBe(false)
   })
 
+  it('ignores an older profile answer that arrives after a new pick', async () => {
+    server.use(http.patch('/api/auth/me', () => HttpResponse.json({})))
+    const { result } = renderTheme()
+    act(() => result.current.applySavedTheme('white-sandstone'))
+
+    await act(async () => { await result.current.setTheme('carbon-amber') })
+    // A profile reload sent before the pick answers after it.
+    act(() => result.current.applySavedTheme('sandstone'))
+    expect(result.current.theme).toBe('carbon-amber')
+
+    // Once the profile shows the pick, later changes from elsewhere show again.
+    act(() => result.current.applySavedTheme('carbon-amber'))
+    act(() => result.current.applySavedTheme('white-sandstone'))
+    expect(result.current.theme).toBe('white-sandstone')
+  })
+
+  it('shows the profile again after picking back the theme it already has', async () => {
+    server.use(http.patch('/api/auth/me', () => HttpResponse.json({})))
+    const { result } = renderTheme()
+    act(() => result.current.applySavedTheme('sandstone'))
+
+    await act(async () => { await result.current.setTheme('sandstone') })
+    act(() => result.current.applySavedTheme('carbon-amber'))
+
+    expect(result.current.theme).toBe('carbon-amber')
+  })
+
   it('shows sandstone for a saved theme that was removed', () => {
     localStorage.setItem('theme', 'carbon-amber')
     const { result } = renderTheme()

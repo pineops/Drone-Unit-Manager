@@ -9,6 +9,7 @@ import { api } from '@/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { canViewEntry, REPORT_KEYS } from '@/lib/sidebarNav'
 import { Search, CornerDownLeft } from 'lucide-react'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 
 /** Static navigation targets (mirror the sidebar). */
 const NAV = [
@@ -79,6 +80,7 @@ export function CommandPalette() {
   const [active, setActive] = useState(0)
   const [recents, setRecents] = useState(loadRecents)
   const inputRef = useRef(null)
+  const dialogRef = useRef(null)
   const navigate = useNavigate()
   const { can } = useAuth()
 
@@ -171,6 +173,8 @@ export function CommandPalette() {
     else if (e.key === 'Enter') { e.preventDefault(); go(items[active]) }
   }
 
+  useFocusTrap(dialogRef, open)
+
   if (!open) return null
 
   const renderItem = (item, i) => {
@@ -197,8 +201,8 @@ export function CommandPalette() {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[12vh] px-4">
-      <button className="absolute inset-0 bg-black/50 backdrop-blur-sm cursor-default" onClick={close} aria-label="Close search" />
-      <div role="dialog" aria-modal="true" aria-label="Search" className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
+      <button tabIndex={-1} className="absolute inset-0 bg-black/50 backdrop-blur-sm cursor-default" onClick={close} aria-label="Close search" />
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Search" className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
         <div className="flex items-center gap-3 px-4 border-b border-border">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
           <input aria-label="Search"

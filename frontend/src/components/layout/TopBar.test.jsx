@@ -12,6 +12,19 @@ beforeEach(() => {
 })
 
 describe('TopBar', () => {
+  it('Escape from inside the theme menu gives focus back to its button', async () => {
+    const { user } = renderWithProviders(<TopBar title="Dashboard" />)
+    const trigger = screen.getByRole('button', { name: 'Theme: Sandstone' })
+    await user.click(trigger)
+    await user.tab()
+    expect(screen.getByRole('list', { name: 'Themes' })).toContainElement(document.activeElement)
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('list', { name: 'Themes' })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
   it('renders the page title', () => {
     renderWithProviders(<TopBar title="Fleet Management" />)
     expect(screen.getByRole('heading', { name: 'Fleet Management' })).toBeInTheDocument()

@@ -114,8 +114,12 @@ def start(recipient: str, include_telemetry: bool) -> str:
             return {"filename": filename, "bytes": size}
 
         with _recording:
-            job_id = jobs.start(KIND, work, on_finish=_finish, with_progress=True)
+            # Kept, so other jobs (a sync) never prune the newest export while
+            # its file can still be downloaded; the one it replaces is let go.
+            job_id = jobs.start(KIND, work, on_finish=_finish, with_progress=True, kept=True)
             handed_off = True
+            if _latest["job_id"]:
+                jobs.release(_latest["job_id"])
             _latest["job_id"], _latest["path"] = job_id, path
         return job_id
     finally:

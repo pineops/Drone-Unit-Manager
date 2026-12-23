@@ -19,6 +19,7 @@ export function TopBar({ title }) {
   const { theme, setTheme } = useTheme()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const triggerRef = useRef(null)
 
   const currentName = THEMES.find(t => t.id === theme)?.name
 
@@ -27,7 +28,12 @@ export function TopBar({ title }) {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
     const onKey = (e) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      // Escape from inside the open menu gives focus back to its button, so a
+      // keyboard user is not left on a control that just disappeared.
+      const fromMenu = ref.current?.contains(document.activeElement) && document.activeElement !== triggerRef.current
+      setOpen(false)
+      if (fromMenu) triggerRef.current?.focus()
     }
     document.addEventListener('mousedown', handler)
     document.addEventListener('keydown', onKey)
@@ -53,6 +59,7 @@ export function TopBar({ title }) {
 
       <div className="relative shrink-0" ref={ref}>
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setOpen(!open)}
           aria-haspopup="true"
@@ -71,7 +78,7 @@ export function TopBar({ title }) {
               <li key={t.id}>
                 <button
                   type="button"
-                  onClick={() => { setTheme(t.id); setOpen(false) }}
+                  onClick={() => { setTheme(t.id); setOpen(false); triggerRef.current?.focus() }}
                   aria-pressed={theme === t.id}
                   className={`w-full text-left px-3 py-2 text-sm transition-colors ${
                     theme === t.id

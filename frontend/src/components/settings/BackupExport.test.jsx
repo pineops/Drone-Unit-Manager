@@ -33,7 +33,9 @@ describe('BackupExport', () => {
     await user.click(await screen.findByLabelText(/Include telemetry/))
     await user.click(await screen.findByRole('button', { name: /Export Backup/ }))
 
-    expect(await screen.findByText(/Saving telemetry: 1,500 of 6,000 points/)).toBeInTheDocument()
+    // Tracked as soon as it is accepted; the first check on it comes one poll later.
+    expect(await screen.findByText(/Saving the database/)).toBeInTheDocument()
+    expect(await screen.findByText(/Saving telemetry: 1,500 of 6,000 points/, {}, { timeout: 4000 })).toBeInTheDocument()
     expect(sent).toEqual({ include_telemetry: true })
     expect(screen.getByRole('button', { name: /Exporting/ })).toBeDisabled()
   })
@@ -80,6 +82,42 @@ describe('BackupExport', () => {
       return calls === 1 ? HttpResponse.json({ detail: 'Bad gateway' }, { status: 502 }) : HttpResponse.json(DONE)
     }))
     renderWithProviders(<BackupExport hasKey />, { role: 'admin' })
+
+    expect(await screen.findByText(/Backup ready/, {}, { timeout: 7000 })).toBeInTheDocument()
+  }, 10000)
+
+  it('keeps a started export when a slow first lookup answers afterwards', async () => {
+    let answerCurrent
+    server.use(
+      http.get('/api/backup/export-jobs/current', () => new Promise(resolve => {
+        answerCurrent = () => resolve(HttpResponse.json({ job: null }))
+      })),
+      http.post('/api/backup/export-jobs', () => HttpResponse.json({ job_id: 'j1' })),
+      http.get('/api/backup/export-jobs/j1', () => HttpResponse.json(RUNNING)),
+    )
+    const { user } = renderWithProviders(<BackupExport hasKey />, { role: 'admin' })
+
+    await user.click(await screen.findByRole('button', { name: /Export Backup/ }))
+    expect(await screen.findByRole('button', { name: /Exporting/ })).toBeDisabled()
+    await waitFor(() => expect(answerCurrent).toBeDefined())
+    await act(async () => answerCurrent())
+
+    expect(await screen.findByText(/Saving telemetry/, {}, { timeout: 4000 })).toBeInTheDocument()
+  })
+
+  it('follows an accepted export even when its first check fails', async () => {
+    mockCurrent()
+    let calls = 0
+    server.use(
+      http.post('/api/backup/export-jobs', () => HttpResponse.json({ job_id: 'j1' })),
+      http.get('/api/backup/export-jobs/j1', () => {
+        calls += 1
+        return calls === 1 ? HttpResponse.json({ detail: 'Bad gateway' }, { status: 502 }) : HttpResponse.json(DONE)
+      }),
+    )
+    const { user } = renderWithProviders(<BackupExport hasKey />, { role: 'admin' })
+
+    await user.click(await screen.findByRole('button', { name: /Export Backup/ }))
 
     expect(await screen.findByText(/Backup ready/, {}, { timeout: 7000 })).toBeInTheDocument()
   }, 10000)

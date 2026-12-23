@@ -34,24 +34,25 @@ def _now() -> str:
 
 
 def _prune() -> None:
-    finished = [j for j in _jobs.values() if j["status"] != "running"]
+    finished = [j for j in _jobs.values() if j["status"] != "running" and not j["kept"]]
     finished.sort(key=lambda j: j["finished_at"])
     for job in finished[:max(0, len(_jobs) - MAX_KEPT)]:
         del _jobs[job["id"]]
 
 
 def start(kind: str, work: Callable[..., dict], on_finish: Callable[[], None] | None = None,
-          with_progress: bool = False) -> str:
+          with_progress: bool = False, kept: bool = False) -> str:
     """Run ``work`` on a thread and return the job id at once.
 
     ``work`` returns the result to report; an exception marks the job failed.
     ``on_finish`` runs afterwards either way (a caller releases a lock here).
     With ``with_progress``, ``work`` is called with a function that takes a
-    dict and shows it as the job's ``progress`` to pollers.
+    dict and shows it as the job's ``progress`` to pollers. A ``kept`` job is
+    never pruned until ``release`` lets it go.
     """
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "kind": kind, "status": "running", "started_at": _now(),
-           "finished_at": None, "result": None, "error": None, "progress": None}
+           "finished_at": None, "result": None, "error": None, "progress": None, "kept": kept}
 
     def report(progress: dict) -> None:
         job["progress"] = dict(progress)
@@ -84,3 +85,11 @@ def get(job_id: str) -> dict | None:
     with _jobs_lock:
         job = _jobs.get(job_id)
         return dict(job) if job else None
+
+
+def release(job_id: str) -> None:
+    """Let a kept job be pruned like any other."""
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job:
+            job["kept"] = False

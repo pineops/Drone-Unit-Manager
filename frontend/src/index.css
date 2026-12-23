@@ -73,14 +73,14 @@
   --sidebar: #ddd0b8;
   --sidebar-fg: #2e2a23;
   --sidebar-accent: #cdbc9d;
-  --success: #2f6a3d;
-  --success-bg: rgba(47, 106, 61, 0.16);
-  --warning: #7a5212;
-  --warning-bg: rgba(122, 82, 18, 0.16);
-  --info: #255a78;
-  --info-bg: rgba(37, 90, 120, 0.16);
-  --danger: #a23c27;
-  --danger-bg: rgba(162, 60, 39, 0.16);
+  --success: #24512f;
+  --success-bg: rgba(36, 81, 47, 0.16);
+  --warning: #64430f;
+  --warning-bg: rgba(100, 67, 15, 0.16);
+  --info: #204e68;
+  --info-bg: rgba(32, 78, 104, 0.16);
+  --danger: #7f2f1f;
+  --danger-bg: rgba(127, 47, 31, 0.16);
   color-scheme: light;
 }
 
@@ -108,14 +108,14 @@
   --sidebar: #e6e1d6;
   --sidebar-fg: #1f1d1a;
   --sidebar-accent: #dcd4c4;
-  --success: #2f6b3e;
-  --success-bg: rgba(47, 107, 62, 0.16);
-  --warning: #85591a;
-  --warning-bg: rgba(133, 89, 26, 0.16);
-  --info: #2f6d8f;
-  --info-bg: rgba(47, 109, 143, 0.16);
-  --danger: #a23c27;
-  --danger-bg: rgba(162, 60, 39, 0.16);
+  --success: #2a5f37;
+  --success-bg: rgba(42, 95, 55, 0.16);
+  --warning: #724c16;
+  --warning-bg: rgba(114, 76, 22, 0.16);
+  --info: #265974;
+  --info-bg: rgba(38, 89, 116, 0.16);
+  --danger: #903523;
+  --danger-bg: rgba(144, 53, 35, 0.16);
   color-scheme: light;
 }
 
@@ -153,6 +153,17 @@
   --danger: #fca5a5;
   --danger-bg: rgba(252, 165, 165, 0.16);
   color-scheme: dark;
+}
+
+/* A map popup whose text uses the theme's colors takes the theme's surface
+   too; Leaflet's own popup is always white. */
+.themed-popup .leaflet-popup-content-wrapper,
+.themed-popup .leaflet-popup-tip {
+  background: var(--popover);
+  color: var(--popover-fg);
+}
+.themed-popup a.leaflet-popup-close-button {
+  color: var(--muted-fg);
 }
 
 /* Interactive feel */

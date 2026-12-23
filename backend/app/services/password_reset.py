@@ -18,7 +18,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.sign_in import EmailChange, PasswordReset, SignInLink
-from app.models.user import User
+from app.models.user import User, email_key
 from app.services import api_tokens as api_tokens_service, email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
 from app.services.one_time import new_token, token_hash, usable, use_up
@@ -36,7 +36,7 @@ def reset_candidates(db: Session, identifier: str) -> list[User]:
         return []
     return (db.query(User)
             .filter(User.is_active.is_(True), User.email_confirmed_at.isnot(None), User.email.isnot(None),
-                    or_(User.username == text, func.lower(User.email) == text.lower()))
+                    or_(User.username == text, func.lower(User.email) == email_key(text)))
             .order_by(User.id).all())
 
 

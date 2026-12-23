@@ -2831,7 +2831,7 @@
           "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens. Once the account goes unused for the inactivity period, its tokens stop working too: the next token request locks the account, as a sign-in would. The tokens are not revoked: they work again once the account is unlocked.",
           "A password reset, by email link or by an admin, revokes all of that account's tokens.",
           "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
-          "Importing flights from a CSV or Excel file needs the **Flights** permission **Create**. Exports need **Export CSV** under Reports and exports, and the view permission for what they export."
+          "Importing flights from a CSV or Excel file needs the **Flights** permission **Create**. Exports need **Export CSV** under Reports and exports, and the view permission for what they export. The pilot list export also needs the **Pilots** permission **Create, delete, merge**, and shows email and phone only with **View email and phone**."
         ]
       }
     ]

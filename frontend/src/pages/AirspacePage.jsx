@@ -303,7 +303,7 @@ export default function AirspacePage() {
                 position={[ac.lat, ac.lon]}
                 icon={aircraftIcon(ac.track, getAltColor(ac.alt_baro))}
               >
-                <Popup>
+                <Popup className="themed-popup">
                   <div className="text-xs space-y-1 min-w-[180px]">
                     <div className="font-bold text-sm">
                       {ac.callsign || ac.icao || 'Unknown'}

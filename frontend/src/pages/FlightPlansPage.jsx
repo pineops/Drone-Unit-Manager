@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useConfirm } from '@/hooks/useConfirm'
 import { ownsRecord } from '@/lib/ownership'
 import { sortVehicles, sortPilotsActiveFirst, vehicleDisplayName } from '@/lib/formatters'
-import { changedFields } from '@/lib/utils'
+import { changedFields, formatDateTime, utcIsoToZonedInput, zonedInputToUtcIso } from '@/lib/utils'
 import {
   ClipboardCheck, Plus, Filter, X, Loader2, Check, Ban, Clock,
   ChevronDown, ChevronUp, Cloud, Download, Pencil, RotateCcw,
@@ -23,20 +23,12 @@ const STATUS_COLORS = {
 
 const STATUSES = ['pending', 'approved', 'denied', 'cancelled', 'completed']
 
-/** A stored time (a UTC moment) as the datetime-local field's local wall-clock value. */
-function localInputValue(value) {
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 /** The plan form's fields, seeded from a plan when editing. */
 function planForm(plan, autoFillPilotId) {
   const text = (v) => (v == null ? '' : String(v))
   return {
     title: text(plan?.title),
-    date_planned: plan?.date_planned ? localInputValue(plan.date_planned) : '',
+    date_planned: plan?.date_planned ? utcIsoToZonedInput(plan.date_planned) : '',
     pilot_id: plan ? text(plan.pilot_id) : (autoFillPilotId ? String(autoFillPilotId) : ''),
     vehicle_id: text(plan?.vehicle_id),
     location: text(plan?.location),
@@ -64,7 +56,7 @@ function planPayload(fields, editing) {
     if (value === '') {
       if (editing) data[key] = null
       else delete data[key]
-    } else if (key === 'date_planned') data[key] = new Date(value).toISOString() // local wall clock to UTC
+    } else if (key === 'date_planned') data[key] = zonedInputToUtcIso(value) // the unit's wall clock to UTC
     else if (PLAN_INT_FIELDS.includes(key)) data[key] = Number.parseInt(value, 10)
     else if (PLAN_FLOAT_FIELDS.includes(key)) data[key] = Number.parseFloat(value)
   }
@@ -394,15 +386,7 @@ export default function FlightPlansPage() {
     })
   }
 
-  const formatDT = (dt) => {
-    if (!dt) return '—'
-    try {
-      return new Date(dt).toLocaleString(undefined, {
-        month: 'short', day: 'numeric', year: 'numeric',
-        hour: '2-digit', minute: '2-digit',
-      })
-    } catch { return dt }
-  }
+  const formatDT = formatDateTime
 
   if (loading && plans.length === 0) {
     return <div className="flex items-center justify-center h-64"><div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>

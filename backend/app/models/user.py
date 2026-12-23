@@ -48,5 +48,14 @@ class User(Base):
 
 # One account per address, compared without case; a blank address is none
 # (migration 0025).
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def email_key(email: str | None) -> str:
+    """An address as the unique index compares it: SQLite's lower() folds only
+    A to Z, so every check in Python folds the same letters and no others."""
+    return (email or "").strip().translate(_ASCII_LOWER)
+
+
 Index("ux_users_email", func.lower(User.email), unique=True,
       sqlite_where=text("email IS NOT NULL AND email <> ''"))
