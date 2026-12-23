@@ -748,7 +748,7 @@ def test_login_token_actor_is_recorded(client, db, admin_user, admin_headers):
 def test_api_token_actor_is_recorded(client, db, admin_user):
     raw = api_tokens.generate_token()
     db.add(ApiToken(name="ha", token_hash=api_tokens.hash_token(raw), token_prefix=raw[:8],
-                    user_id=admin_user.id, read_only=False))
+                    user_id=admin_user.id, permissions='{"pilots.view": "yes", "pilots.manage": "yes"}'))
     db.commit()
 
     resp = client.post("/api/pilots", headers={"Authorization": f"Bearer {raw}"},

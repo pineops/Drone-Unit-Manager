@@ -513,7 +513,8 @@ def test_change_applies_on_next_request(client, pilot_headers, admin_headers):
 def test_api_token_refused_on_permissions_routes(client, admin_headers):
     created = client.post(
         "/api/api-tokens", headers=admin_headers,
-        json={"name": "Automation", "read_only": False},
+        json={"name": "Automation",
+              "permissions": {key: permissions.OPTIONS[d.kind][-1] for key, d in permissions.REGISTRY.items()}},
     ).json()
     headers = _bearer(created["token"])
     assert client.get(PERMISSIONS_URL, headers=headers).status_code == 403

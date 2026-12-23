@@ -45,7 +45,7 @@ def _telemetry_session():
     """
     return database.TelemetrySessionLocal()
 from app.deps import DBSession, AdminUser
-from app.services import permissions
+from app.services import api_tokens, permissions
 from app.services import age_crypto
 from app.services import restore_snapshot
 from app.services import secrets as secrets_service
@@ -831,11 +831,15 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secret
     - Secret settings from an older backup, stored as plain text there, are
       encrypted under SECRETS_KEY.
       ``plain_secrets`` says the backup is from before 4.0.0 (_plain_secrets).
+    - API keys from a backup made before 4.1.0 get permissions in place of
+      their read-only switch and areas, as migration 0028 converts a live key.
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
         if dropped:
             logger.warning("Dropped %d invalid role permission rows from the backup", dropped)
+    elif name == "api_tokens":
+        rows = [api_tokens.restorable_row(row) for row in rows]
     elif name == "audit_logs":
         cols = (AuditLog.created_at, AuditLog.action, AuditLog.entity_type,
                 AuditLog.entity_id, AuditLog.user_name)

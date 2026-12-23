@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 
 import anyio
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
@@ -273,11 +273,25 @@ def get_setting(key: str, db: DBSession, user: CurrentUser):
     return SettingOut(key=key, value=_redact_value(key, setting.value))
 
 
-@router.put("", responses=responses(400, 401, 422))
-def set_setting(data: SettingValue, db: DBSession, admin: AdminUser):
+# Where backups are encrypted to, and the server that carries password reset
+# and sign-in mail. An API key never changes them, whatever its Settings area
+# allows: with them it could read the next backup or the next reset link.
+KEY_LOCKED_SETTINGS = {"backup_public_key", "smtp_host", "smtp_port", "smtp_username", "smtp_password",
+                       "smtp_from_address", "smtp_tls"}
+KEY_LOCKED = "An API key cannot change the backup public key or the mail server. Sign in to do it."
+
+
+def _refuse_locked_for_keys(request: Request, keys) -> None:
+    if getattr(request.state, "api_token", False) and KEY_LOCKED_SETTINGS & set(keys):
+        raise HTTPException(403, KEY_LOCKED)
+
+
+@router.put("", responses=responses(400, 401, 403, 422))
+def set_setting(data: SettingValue, request: Request, db: DBSession, admin: AdminUser):
     """Create or update a single setting. Admin only. Key must be in ALLOWED_SETTING_KEYS."""
     if data.key not in ALLOWED_SETTING_KEYS:
         raise HTTPException(400, f"Setting key '{data.key}' is not allowed")
+    _refuse_locked_for_keys(request, [data.key])
     _check_value(data.key, data.value)
     data.value = _trimmed(data.key, data.value)
     from app.services.audit import log_action
@@ -389,13 +403,14 @@ def _interval_from(data, key) -> int | None:
     return interval
 
 
-@router.put("/bulk", responses=responses(401, 422))
-def set_settings_bulk(data: list[SettingValue], db: DBSession, admin: AdminUser):
+@router.put("/bulk", responses=responses(401, 403, 422))
+def set_settings_bulk(data: list[SettingValue], request: Request, db: DBSession, admin: AdminUser):
     """Update multiple settings in a single request. Admin only.
 
     Skips keys not in ALLOWED_SETTING_KEYS and ignores masked placeholder
     values to avoid overwriting real secrets with redacted strings.
     """
+    _refuse_locked_for_keys(request, [item.key for item in data])
     for item in data:
         _check_value(item.key, item.value)
     changed = _upsert_settings(db, data)

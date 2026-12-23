@@ -137,9 +137,9 @@ def test_geofence_table_is_not_in_the_schema():
 
 
 def test_operations_token_scope_and_permissions_drop_geofences():
-    from app.services.api_tokens import SCOPE_PREFIXES
+    from app.services.api_tokens import RULES
     from app.services.permissions import _DEFAULT_GRID
-    assert "/api/geofences" not in SCOPE_PREFIXES["operations"]
+    assert not any("geofence" in prefix for prefix in RULES)
     assert not any("geofence" in title.lower() for title, _ in _DEFAULT_GRID)
 
 

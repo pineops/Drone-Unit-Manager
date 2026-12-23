@@ -10,15 +10,18 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useConfirm } from '@/hooks/useConfirm'
 import { Plus, Copy, KeyRound, Loader2 } from 'lucide-react'
 
-const SCOPE_LABELS = {
-  fleet: 'Fleet',
-  flights: 'Flights',
-  pilots: 'Pilots, Certifications & Requirements',
-  maintenance: 'Maintenance',
-  operations: 'Operations',
-  documents: 'Documents & Media',
-  reports: 'Reports & Dashboard',
-  audit: 'Audit Log',
+const VALUE_LABELS = { yes: 'Yes', no: 'No', none: 'None', own: 'Own records', all: 'All records', view: 'View', manage: 'Manage' }
+
+const AREA_LABELS = { users: 'Users', sign_in: 'Sign-in security', settings: 'Settings', backup: 'Backups' }
+
+const lowest = (k) => k.options[0]
+const isHeld = (value) => ['yes', 'own', 'all'].includes(value)
+
+/** The features a key holds anything in, for the list. */
+function heldFeatures(token, features) {
+  const held = new Set(Object.keys(token.permissions || {}))
+  if (!features) return [...held].join(', ')
+  return features.filter(f => f.keys.some(k => held.has(k.key))).map(f => f.feature).join(', ')
 }
 
 const fmt = (s) => (s ? new Date(s).toLocaleString() : 'Never')
@@ -36,31 +39,55 @@ function tokenState(t) {
 
 // Own component so typing re-renders only the modal, not the whole section
 // (a section re-render would recreate Modal props and steal focus).
-function CreateTokenModal({ onCreated, onClose }) {
+function CreateTokenModal({ options, onCreated, onClose }) {
   const toast = useToast()
-  const [form, setForm] = useState({ name: '', read_only: true, allAreas: true, scopes: [], expiresInDays: '' })
+  const [form, setForm] = useState({ name: '', expiresInDays: '' })
+  const [values, setValues] = useState({})
+  const [sensitive, setSensitive] = useState({})
   const [saving, setSaving] = useState(false)
   const [newToken, setNewToken] = useState(null)
 
-  const toggleScope = (key) => {
-    setForm(f => ({
-      ...f,
-      scopes: f.scopes.includes(key) ? f.scopes.filter(s => s !== key) : [...f.scopes, key],
-    }))
+  const keyByName = Object.fromEntries(options.features.flatMap(f => f.keys).map(k => [k.key, k]))
+  const valueOf = (k) => values[k.key] ?? lowest(k)
+  // Choices up to the admin's own value: a key never holds more than its owner.
+  const choicesFor = (k) => k.options.slice(0, k.options.indexOf(k.max) + 1)
+
+  const setValue = (k, value) => {
+    setValues(prev => {
+      const next = { ...prev, [k.key]: value }
+      // A change permission needs its view key; turning a view key off turns off what needs it.
+      if (isHeld(value) && k.requires && !isHeld(next[k.requires])) next[k.requires] = 'yes'
+      if (!isHeld(value)) {
+        for (const other of Object.values(keyByName)) {
+          if (other.requires === k.key) next[other.key] = lowest(other)
+        }
+      }
+      return next
+    })
   }
+
+  const readEverything = () => {
+    // Every view key, but not the audit log, which is asked for on its own.
+    setValues(Object.fromEntries(Object.values(keyByName)
+      .filter(k => k.read && k.key !== 'audit.view')
+      .map(k => [k.key, k.max])))
+  }
+
+  const heldCount = Object.values(values).filter(isHeld).length
+    + Object.values(sensitive).filter(v => v !== 'none').length
 
   const handleCreate = async (e) => {
     e.preventDefault()
-    if (!form.allAreas && form.scopes.length === 0) {
-      toast.error('Select at least one area, or choose all areas')
+    if (heldCount === 0) {
+      toast.error('Give the key at least one permission')
       return
     }
     setSaving(true)
     try {
       const res = await api.post('/api-tokens', {
         name: form.name,
-        read_only: form.read_only,
-        scopes: form.allAreas ? null : form.scopes,
+        permissions: Object.fromEntries(Object.entries(values).filter(([, v]) => isHeld(v))),
+        sensitive: Object.fromEntries(Object.entries(sensitive).filter(([, v]) => v !== 'none')),
         expires_in_days: form.expiresInDays ? Number(form.expiresInDays) : null,
       })
       setNewToken(res.token)
@@ -82,7 +109,7 @@ function CreateTokenModal({ onCreated, onClose }) {
   }
 
   return (
-    <Modal open onClose={onClose} title={newToken ? 'Token Created' : 'Create API Token'} className="max-w-md">
+    <Modal open onClose={onClose} title={newToken ? 'Token Created' : 'Create API Token'} className="max-w-2xl">
       {newToken ? (
         <div className="space-y-3">
           <div className="bg-warning-bg text-warning rounded-lg p-3 text-sm">
@@ -99,52 +126,80 @@ function CreateTokenModal({ onCreated, onClose }) {
         </div>
       ) : (
         <form onSubmit={handleCreate} className="space-y-3">
-          <div>
-            <label htmlFor="token-name" className="block text-sm font-medium text-foreground mb-1">Name</label>
-            <input id="token-name" type="text" required value={form.name}
-              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, name: v })) }}
-              placeholder="e.g. Home Assistant"
-              className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="token-name" className="block text-sm font-medium text-foreground mb-1">Name</label>
+              <input id="token-name" type="text" required value={form.name}
+                onChange={e => { const v = e.target.value; setForm(f => ({ ...f, name: v })) }}
+                placeholder="e.g. Home Assistant"
+                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+            </div>
+            <div>
+              <label htmlFor="token-expiry" className="block text-sm font-medium text-foreground mb-1">Expires</label>
+              <select id="token-expiry" value={form.expiresInDays}
+                onChange={e => { const v = e.target.value; setForm(f => ({ ...f, expiresInDays: v })) }}
+                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
+                <option value="">Never</option>
+                <option value="30">In 30 days</option>
+                <option value="90">In 90 days</option>
+                <option value="365">In 1 year</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label htmlFor="token-access" className="block text-sm font-medium text-foreground mb-1">Access</label>
-            <select id="token-access" value={form.read_only ? 'read' : 'write'}
-              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, read_only: v === 'read' })) }}
-              className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
-              <option value="read">Read only</option>
-              <option value="write">Read & write</option>
-            </select>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-foreground">Permissions</h3>
+            <div className="flex gap-2">
+              <button type="button" onClick={readEverything}
+                className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Read everything</button>
+              <button type="button" onClick={() => { setValues({}); setSensitive({}) }}
+                className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Clear</button>
+            </div>
           </div>
-          <div>
-            <label htmlFor="token-expiry" className="block text-sm font-medium text-foreground mb-1">Expires</label>
-            <select id="token-expiry" value={form.expiresInDays}
-              onChange={e => { const v = e.target.value; setForm(f => ({ ...f, expiresInDays: v })) }}
-              className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
-              <option value="">Never</option>
-              <option value="30">In 30 days</option>
-              <option value="90">In 90 days</option>
-              <option value="365">In 1 year</option>
-            </select>
-          </div>
-          <div>
-            <span className="block text-sm font-medium text-foreground mb-1">Areas</span>
-            <label className="flex items-center gap-2 text-sm text-foreground mb-1">
-              <input type="checkbox" checked={form.allAreas}
-                onChange={e => { const v = e.target.checked; setForm(f => ({ ...f, allAreas: v })) }} className="rounded border-border" />{' '}
-              All areas
-            </label>
-            {!form.allAreas && (
-              <div className="grid grid-cols-2 gap-1 pl-1">
-                {Object.entries(SCOPE_LABELS).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2 text-sm text-foreground">
-                    <input type="checkbox" checked={form.scopes.includes(key)}
-                      onChange={() => toggleScope(key)} className="rounded border-border" />
-                    {label}
-                  </label>
+
+          <div className="max-h-[50vh] overflow-y-auto space-y-3 pr-1">
+            {options.features.map(f => (
+              <fieldset key={f.feature} className="border border-border rounded-lg px-3 py-2">
+                <legend className="px-1 text-sm font-medium text-foreground">{f.feature}</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {f.keys.map(k => (
+                    <div key={k.key} className="flex items-center justify-between gap-2">
+                      <label htmlFor={`perm-${k.key}`} className="text-sm text-muted-foreground">{k.action}</label>
+                      <select id={`perm-${k.key}`} value={valueOf(k)} onChange={e => setValue(k, e.target.value)}
+                        className="px-2 py-1 bg-secondary border border-border rounded text-sm text-foreground">
+                        {choicesFor(k).map(o => <option key={o} value={o}>{VALUE_LABELS[o] || o}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+
+            <fieldset className="border border-danger/40 rounded-lg px-3 py-2">
+              <legend className="px-1 text-sm font-medium text-danger">Sensitive areas</legend>
+              <p className="text-xs text-muted-foreground mb-2">
+                Off unless you choose them. Anyone holding this key could do these things as you, so give a key
+                only what its integration needs.
+              </p>
+              <div className="space-y-2">
+                {options.sensitive.map(a => (
+                  <div key={a.area} className="flex items-start justify-between gap-3">
+                    <div>
+                      <label htmlFor={`area-${a.area}`} className="text-sm text-foreground">{AREA_LABELS[a.area] || a.area}</label>
+                      <p id={`area-${a.area}-hint`} className="text-xs text-muted-foreground">{a.description}</p>
+                    </div>
+                    <select id={`area-${a.area}`} aria-describedby={`area-${a.area}-hint`}
+                      value={sensitive[a.area] ?? 'none'}
+                      onChange={e => { const v = e.target.value; setSensitive(prev => ({ ...prev, [a.area]: v })) }}
+                      className="px-2 py-1 bg-secondary border border-border rounded text-sm text-foreground">
+                      {a.levels.map(l => <option key={l} value={l}>{l === 'none' ? 'Off' : VALUE_LABELS[l]}</option>)}
+                    </select>
+                  </div>
                 ))}
               </div>
-            )}
+            </fieldset>
           </div>
+
           <div className="flex gap-2 pt-2">
             <button type="submit" disabled={saving}
               className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
@@ -164,6 +219,7 @@ export default function ApiTokensSection() {
   const [tokens, setTokens] = useState([])
   const [loading, setLoading] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
+  const [options, setOptions] = useState(null)
 
   const load = useCallback(() => {
     api.get('/api-tokens')
@@ -173,6 +229,10 @@ export default function ApiTokensSection() {
   }, [toast])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    api.get('/api-tokens/options').then(setOptions).catch(err => toast.error(err.message))
+  }, [toast])
 
   const handleRevoke = (t) => {
     requestConfirm({
@@ -193,14 +253,14 @@ export default function ApiTokensSection() {
           <KeyRound className="w-5 h-5 text-primary" />
           <h2 className="font-semibold text-foreground">API Tokens</h2>
         </div>
-        <button onClick={() => setCreateOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90">
+        <button onClick={() => setCreateOpen(true)} disabled={!options} className="flex items-center gap-2 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50">
           <Plus className="w-4 h-4" /> Create Token
         </button>
       </div>
       <p className="text-sm text-muted-foreground">
-        Long-lived tokens for external integrations such as Home Assistant. Tokens last until revoked unless you set an expiry (30 days, 90 days or 1 year),
-        act with your role at most, and can be limited to read-only access and specific areas.
-        Settings, users, backups, and sync control are never accessible with a token.
+        Long-lived tokens for external integrations such as Home Assistant. Tokens last until revoked unless you set an expiry (30 days, 90 days or 1 year).
+        Each token has its own permissions, chosen from the same list as the roles, and never more than yours.
+        Users, sign-in security, settings and backups are off unless you choose them, and no token can manage tokens.
       </p>
 
       <div className="overflow-x-auto">
@@ -209,8 +269,8 @@ export default function ApiTokensSection() {
             <tr className="border-b border-border bg-muted/30">
               <th className="text-left px-3 py-2 font-medium text-muted-foreground">Name</th>
               <th className="text-left px-3 py-2 font-medium text-muted-foreground">Token</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground">Access</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground hidden md:table-cell">Areas</th>
+              <th className="text-left px-3 py-2 font-medium text-muted-foreground">Permissions</th>
+              <th className="text-left px-3 py-2 font-medium text-muted-foreground hidden md:table-cell">Sensitive areas</th>
               <th className="text-left px-3 py-2 font-medium text-muted-foreground hidden md:table-cell">Last Used</th>
               <th className="text-left px-3 py-2 font-medium text-muted-foreground">Status</th>
               <th className="px-3 py-2"></th>
@@ -221,9 +281,9 @@ export default function ApiTokensSection() {
               <tr key={t.id} className="border-b border-border/50">
                 <td className="px-3 py-2 text-foreground font-medium">{t.name}</td>
                 <td className="px-3 py-2 text-muted-foreground font-mono text-xs">{t.token_prefix}...</td>
-                <td className="px-3 py-2 text-foreground">{t.read_only ? 'Read only' : 'Read & write'}</td>
+                <td className="px-3 py-2 text-foreground">{heldFeatures(t, options?.features) || 'None'}</td>
                 <td className="px-3 py-2 text-muted-foreground hidden md:table-cell">
-                  {t.scopes ? t.scopes.map(s => SCOPE_LABELS[s] || s).join(', ') : 'All areas'}
+                  {Object.entries(t.sensitive || {}).map(([a, v]) => `${AREA_LABELS[a] || a} (${VALUE_LABELS[v] || v})`).join(', ') || 'None'}
                 </td>
                 <td className="px-3 py-2 text-muted-foreground hidden md:table-cell">{fmt(t.last_used_at)}</td>
                 <td className="px-3 py-2">
@@ -248,8 +308,8 @@ export default function ApiTokensSection() {
         </table>
       </div>
 
-      {createOpen && (
-        <CreateTokenModal onCreated={load} onClose={() => setCreateOpen(false)} />
+      {createOpen && options && (
+        <CreateTokenModal options={options} onCreated={load} onClose={() => setCreateOpen(false)} />
       )}
       <ConfirmDialog {...confirmProps} />
     </div>

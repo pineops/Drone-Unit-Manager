@@ -14,7 +14,7 @@ NEW_PASSWORD = "BrandNewPassw0rd!"
 
 def _key_for(db, user, name="Key"):
     token = ApiToken(name=name, token_hash=api_tokens.hash_token(api_tokens.generate_token()),
-                     token_prefix="dum_test", user_id=user.id, read_only=True)
+                     token_prefix="dum_test", user_id=user.id)
     db.add(token)
     db.commit()
     return token

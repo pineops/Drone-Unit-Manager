@@ -9,6 +9,7 @@ import pytest
 from app.config import settings
 from app.models import AuditLog, Document, NotificationPreference, OperatingAuthority, Setting, User
 from app.routers import auth as auth_router
+from app.services import permissions as perms
 from app.services import scheduler
 
 AUTHORITY_URL = "/api/operating-authorities"
@@ -52,8 +53,13 @@ def supervisor_headers(supervisor_user):
     return session_headers(supervisor_user)
 
 
-def _make_token(client, admin_headers, **overrides):
-    payload = {"name": "t", "read_only": True, **overrides}
+REPORTS = {"reports.generate": "yes", "reports.export": "yes"}
+# Every key but the audit log's, at its highest value.
+ALL_BUT_AUDIT = {key: perms.OPTIONS[d.kind][-1] for key, d in perms.REGISTRY.items() if key != "audit.view"}
+
+
+def _make_token(client, admin_headers, permissions):
+    payload = {"name": "t", "permissions": permissions}
     resp = client.post("/api/api-tokens", headers=admin_headers, json=payload)
     assert resp.status_code == 200, resp.text
     return resp.json()["token"]
@@ -110,39 +116,40 @@ def test_legal_hold_blocks_supervisor_with_conflict(client, db, supervisor_heade
     assert client.delete(f"{AUTHORITY_URL}/{a.id}", headers=supervisor_headers).status_code == 409
 
 
-# Token scope paths -----------------------------------------------------------
+# Token permission paths ------------------------------------------------------
 
 def test_scope_check_uses_routed_path(client, admin_headers):
-    token = _make_token(client, admin_headers, scopes=["fleet"])
+    token = _make_token(client, admin_headers, {"fleet.view": "yes"})
 
     resp = client.get("/api/settings", headers={**_bearer(token), "Host": "x/api/vehicles"})
 
     assert resp.status_code == 403
 
 
-@pytest.mark.parametrize("scopes", [["reports"], None])
+@pytest.mark.parametrize("permissions", [REPORTS, ALL_BUT_AUDIT])
 @pytest.mark.parametrize("url", [AUDIT_CSV, "/api/audit"])
-def test_audit_scope_required_for_audit_routes(client, admin_headers, scopes, url):
-    token = _make_token(client, admin_headers, scopes=scopes)
+def test_audit_scope_required_for_audit_routes(client, admin_headers, permissions, url):
+    token = _make_token(client, admin_headers, permissions)
 
     assert client.get(url, headers=_bearer(token)).status_code == 403
 
 
 @pytest.mark.parametrize("url", [AUDIT_CSV, "/api/audit"])
 def test_audit_scoped_admin_token_reads_audit(client, admin_headers, url):
-    token = _make_token(client, admin_headers, scopes=["audit"])
+    # The CSV is an export too, so it needs reports.export as well.
+    token = _make_token(client, admin_headers, {"audit.view": "yes", "reports.export": "yes"})
 
     assert client.get(url, headers=_bearer(token)).status_code == 200
 
 
 def test_audit_scope_does_not_reach_other_areas(client, admin_headers):
-    token = _make_token(client, admin_headers, scopes=["audit"])
+    token = _make_token(client, admin_headers, {"audit.view": "yes"})
 
     assert client.get("/api/vehicles", headers=_bearer(token)).status_code == 403
 
 
 def test_reports_scope_keeps_other_exports(client, admin_headers):
-    token = _make_token(client, admin_headers, scopes=["reports"])
+    token = _make_token(client, admin_headers, {**REPORTS, "fleet.view": "yes"})
 
     resp = client.get("/api/export/vehicles/csv", headers=_bearer(token))
 

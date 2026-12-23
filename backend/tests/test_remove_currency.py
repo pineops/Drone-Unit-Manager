@@ -72,4 +72,4 @@ def test_certifications_manage_label_drops_reminders():
 
 
 def test_pilots_token_area_has_no_currency_prefix():
-    assert "/api/currency" not in api_tokens.SCOPE_PREFIXES["pilots"]
+    assert not any(prefix.startswith("/api/currency") for prefix in api_tokens.RULES)

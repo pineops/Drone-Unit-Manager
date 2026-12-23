@@ -246,8 +246,19 @@ def _user_values(db: Session, user: User) -> dict[str, str]:
 
 
 def level(db: Session, user: User, key: str) -> str:
-    """The user's value for a key. An unknown key resolves to none."""
-    return _user_values(db, user).get(key, NONE)
+    """The user's value for a key. An unknown key resolves to none.
+
+    On an API token request the token's own value caps it: the lower of the two
+    counts, and a key the token does not name counts as its lowest value.
+    """
+    held = _user_values(db, user).get(key, NONE)
+    caps = getattr(user, "_token_caps", None)
+    definition = REGISTRY.get(key)
+    if caps is None or definition is None:
+        return held
+    options = OPTIONS[definition.kind]
+    cap = caps.get(key, options[0])
+    return options[min(options.index(held), options.index(cap))]
 
 
 def can(db: Session, user: User, key: str) -> bool:

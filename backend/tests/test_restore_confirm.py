@@ -78,7 +78,7 @@ def test_an_admin_api_token_cannot_restore(client, db, admin_user, admin_headers
     archive = build_backup_archive(db, include_telemetry=False)[0].read()
     db.add(Pilot(first_name="Added", last_name="Later", status="active"))
     db.commit()
-    token = client.post("/api/api-tokens", headers=admin_headers, json={"name": "script"}).json()["token"]
+    token = client.post("/api/api-tokens", headers=admin_headers, json={"name": "script", "sensitive": {"backup": "manage"}}).json()["token"]
 
     resp = client.post(IMPORT_URL, headers={"Authorization": f"Bearer {token}"},
                        **restore_upload(archive, confirm_restore=CONFIRM_RESTORE_TEXT))

@@ -2810,25 +2810,28 @@
           "Open **Settings**, then the **API Tokens** tab.",
           "Choose **Create Token**.",
           "Type a **Name** that says what the token is for.",
-          "Pick the **Access**: **Read only** or **Read & write**.",
           "Pick **Expires**: Never, In 30 days, In 90 days or In 1 year.",
-          "Under **Areas**, keep **All areas** ticked, or untick it and tick only the areas the program needs.",
+          "Under **Permissions**, choose what the token may do in each area. The list is the same one the roles use, and it never offers more than you hold. **Read everything** fills in every view permission except the audit log's.",
+          "Leave **Sensitive areas** off unless the program needs one of them.",
           "Choose **Create Token**. The token shows once. Copy it now with the copy button, then choose **Done**."
         ],
         "image": {
           "src": "/manual-pictures/settings-api-tokens.png",
-          "alt": "The Create API Token window with Name, Access, Expires and Areas fields.",
+          "alt": "The Create API Token window with Name, Expires, Permissions and Sensitive areas.",
           "caption": "The Create API Token window. The token itself is shown once, after you create it."
         },
         "notes": [
           "You cannot see the token again after you close the window. If you lose it, create a new one.",
-          "Treat a token like a password. Anyone who has it can act as you, within its access and areas.",
-          "The areas are Fleet, Flights, Pilots, Certifications & Requirements, Maintenance, Operations, Documents & Media, Reports & Dashboard and Audit Log. **Audit Log** is not part of **All areas**. Tick it yourself if the program needs it.",
-          "The list shows each token's start, access, areas, when it was last used and its status. Choose **Revoke** to switch one off.",
-          "Settings, users, backups and syncing can never be reached with a token.",
+          "Treat a token like a password. Anyone who has it can act as you, within its permissions.",
+          "Choosing a change permission turns on the view permission it needs. Turning a view permission off turns off what needs it.",
+          "A token's permission counts only up to yours: a route that checks a permission sees the lower of the two.",
+          "The sensitive areas are **Users** (accounts and the permission screen; no token can make, change or remove an admin, or reset a password), **Sign-in security** (sessions, trusted and blocked addresses), **Settings** (settings, integrations, Skydio sync, notifications, flight purposes and refreshing a flight from Skydio; no token can change the backup public key or the mail server) and **Backups** (download a backup and see its status; no token can restore one). Each is **Off**, **View** (read only) or **Manage**.",
+          "No token can create, list or revoke tokens, or use your own account's sign-in, password or email.",
+          "The list shows each token's start, the areas it has permissions in, its sensitive areas, when it was last used and its status. Choose **Revoke** to switch one off.",
           "A token works only while the admin who made it is an active admin. Disabling that account, or changing it to another role, revokes all its tokens for good, and the audit log records each one. Making the account an admin again does not bring them back; create new tokens. Once the account goes unused for the inactivity period, its tokens stop working too: the next token request locks the account, as a sign-in would. The tokens are not revoked: they work again once the account is unlocked.",
+          "A password reset, by email link or by an admin, revokes all of that account's tokens.",
           "Releasing a legal hold and purging deleted flights, documents or photos need an admin signed in to the app. A token cannot do them.",
-          "Importing flights from a CSV or Excel file needs the **Flights** area (or **All areas**). **Reports & Dashboard** covers exports only."
+          "Importing flights from a CSV or Excel file needs the **Flights** permission **Create**. Exports need **Export CSV** under Reports and exports, and the view permission for what they export."
         ]
       }
     ]

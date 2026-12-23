@@ -36,6 +36,21 @@ without it every visitor shares the proxy's address.
   emailed link and an admin's reset. Changing your own password keeps them.
 - **A maintenance record or schedule with documents filed under it cannot
   be deleted.** Move or delete its documents first.
+- **API keys get their own permissions.** Each key now holds permissions
+  from the role list in place of its read-only switch and areas. The upgrade
+  gives every existing key what it reached before: each area it named (all
+  areas but the audit log, when it named none) becomes that area's
+  permissions, view permissions only for a read-only key. Some requests now
+  need a second permission they did not check before, because a key's value
+  counts on the route too: an export needs the view permission for what it
+  exports, and the audit log CSV needs **Export CSV** as well as the audit
+  log's view. A read-only key loses pages that check a change permission,
+  such as recently deleted flights and documents. Search moved from the old
+  Operations area to Reports and exports, and weather, ADS-B and place search
+  now need the Flights or Flight plans view permission. Changing flight
+  purposes and refreshing a flight from Skydio now need the Settings area. Check each key on Settings, API Tokens after the upgrade. Users,
+  sign-in security, settings and backups are new opt-ins, off for every
+  existing key. A backup from before 4.1.0 restores its keys the same way.
 
 ## 4.0.0: what changes on upgrade
 
