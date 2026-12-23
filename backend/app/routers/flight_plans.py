@@ -291,7 +291,7 @@ def _apply_status_change(plan: FlightPlan, update_data: dict, user) -> None:
         return
     if requested not in PLAN_STATUSES:
         raise HTTPException(status_code=422, detail=f"status must be one of: {', '.join(PLAN_STATUSES)}")
-    if user.role != "admin" or requested != "pending":
+    if not permissions_service.acting_admin(user) or requested != "pending":
         raise HTTPException(status_code=403, detail="Only an admin can reopen a plan, and only as pending")
     _clear_review(plan)
 
@@ -333,7 +333,7 @@ def update_flight_plan(plan_id: int, data: FlightPlanUpdate, db: DBSession, user
     if not plan:
         raise HTTPException(status_code=404, detail=FLIGHT_PLAN_NOT_FOUND)
     _require_edit(db, user, plan)
-    if plan.status not in ("pending", "denied") and user.role != "admin":
+    if plan.status not in ("pending", "denied") and not permissions_service.acting_admin(user):
         raise HTTPException(status_code=400, detail="Can only edit pending or denied plans")
     update_data = data.model_dump(exclude_unset=True)
     if "pilot_id" in update_data:

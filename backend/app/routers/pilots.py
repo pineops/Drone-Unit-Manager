@@ -323,7 +323,7 @@ def merge_pilots(target_id: int, data: PilotMergeRequest, db: DBSession, admin: 
     # Merging moves the source's sign-in account onto the keeper, which changes
     # whose records that account can edit, so only an admin may do it.
     from app.models.user import User
-    if admin.role != "admin" and db.query(User).filter(User.pilot_id == source.id).first() is not None:
+    if not permissions_service.acting_admin(admin) and db.query(User).filter(User.pilot_id == source.id).first() is not None:
         raise HTTPException(403, "Only an admin can merge a pilot who has a sign-in account")
 
     from app.models.mission_log_pilot import MissionLogPilot

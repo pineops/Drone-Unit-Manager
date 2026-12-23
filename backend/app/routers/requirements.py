@@ -45,6 +45,7 @@ from app.services.requirement_results import (
 )
 from app.services.requirement_rolling import RollingProgress, evaluate_rolling, rolling_window
 from app.services.requirement_standing import close_safely, refresh_requirements, sync_safely
+from app.services import permissions as permissions_service
 
 logger = logging.getLogger(__name__)
 
@@ -548,7 +549,7 @@ def excuse_pilot(requirement_id: int, data: ExcuseIn, db: DBSession, user: Excus
 def delete_lapse(requirement_id: int, lapse_id: int, db: DBSession, user: ManageUser):
     """Delete a closed lapse record caused by data later corrected. Admins
     only; the delete is audited. An open lapse would only open again."""
-    if user.role != "admin":
+    if not permissions_service.acting_admin(user):
         raise HTTPException(403, "Only an admin can delete a lapse")
     lapse = db.get(FlightRequirementLapse, lapse_id)
     if lapse is None or lapse.requirement_id != requirement_id:
@@ -563,7 +564,7 @@ def delete_lapse(requirement_id: int, lapse_id: int, db: DBSession, user: Manage
 @router.post("/{requirement_id}/recalculate", response_model=RecalculateOut, responses=responses(401, 403, 404))
 def recalculate(requirement_id: int, data: RecalculateIn, db: DBSession, user: ManageUser):
     """Re-evaluate one saved period against today's flights. Admins only."""
-    if user.role != "admin":
+    if not permissions_service.acting_admin(user):
         raise HTTPException(403, "Only an admin can recalculate a saved period")
     req = _get_requirement(db, requirement_id)
     has_rows = db.query(FlightRequirementResult.id).filter(

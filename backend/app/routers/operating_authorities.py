@@ -28,6 +28,7 @@ from app.config import settings
 from app.responses import responses
 from app.services import evidence
 from app.services.audit import log_action
+from app.services import permissions as permissions_service
 
 router = APIRouter(prefix="/api/operating-authorities", tags=["operating-authorities"])
 
@@ -195,7 +196,7 @@ def delete_authority(authority_id: int, db: DBSession, user: ManageUser):
     ).all()
     if any(doc.legal_hold for doc in docs):
         raise HTTPException(409, "A document attached to this authority is on legal hold.")
-    if docs and user.role != "admin":
+    if docs and not permissions_service.acting_admin(user):
         raise HTTPException(403, "Only an admin can delete an authority that has documents attached.")
     files = [doc.file_path for doc in docs]
     for doc in docs:

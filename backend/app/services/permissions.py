@@ -245,6 +245,17 @@ def _user_values(db: Session, user: User) -> dict[str, str]:
     return cached[1]
 
 
+def acting_admin(user: User) -> bool:
+    """True for an admin signed in to the app, not for an API key.
+
+    A key runs as its admin owner, so a bare ``role == "admin"`` check would let
+    it past rules meant for a person, on a data permission alone. Where a route
+    keeps something for admins beyond the role permissions, a key is treated
+    like any other holder of those permissions.
+    """
+    return user.role == "admin" and getattr(user, "_token_caps", None) is None
+
+
 def level(db: Session, user: User, key: str) -> str:
     """The user's value for a key. An unknown key resolves to none.
 
