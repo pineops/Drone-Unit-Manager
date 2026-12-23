@@ -39,6 +39,7 @@ from app.constants import SECRET_KEYS
 from app.services.secrets import is_encrypted, read_secret
 from tests.audit_helpers import clear_audit_log
 from tests.session_auth import cookie_headers, response_cookie, sign_in
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 
@@ -143,7 +144,7 @@ def test_backup_import_round_trip(client, db, telemetry_db, tmp_path, monkeypatc
     resp = client.post(
         IMPORT_URL,
         headers={"X-Install-Token": token},
-        files={"file": ("backup.zip", archive, "application/zip")},
+        **restore_upload(archive),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -209,7 +210,7 @@ def test_restore_round_trips_logins_api_tokens_and_secrets(
     with open(_install_token_path(), "w") as f:
         f.write(token)
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("backup.zip", archive, "application/zip")})
+                       **restore_upload(archive))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -286,7 +287,7 @@ def test_restore_round_trips_the_flight_requirement_tables(client, db, telemetry
     with open(_install_token_path(), "w") as f:
         f.write(token)
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("backup.zip", archive, "application/zip")})
+                       **restore_upload(archive))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -360,8 +361,7 @@ def test_backup_import_replaces_existing_rows(client, db, admin_user, admin_head
     db.add(Setting(key="added_later", value="x"))
     db.commit()
 
-    resp = client.post(IMPORT_URL, headers=admin_headers, data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    resp = client.post(IMPORT_URL, headers=admin_headers, **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -404,7 +404,7 @@ def test_backup_import_surfaces_telemetry_failure(client, db, telemetry_db, tmp_
         zf.writestr("telemetry.json", '[{"flight_id": 1, "timestamp_ms":')  # truncated
 
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("b.zip", buf.getvalue(), "application/zip")})
+                       **restore_upload(buf.getvalue()))
     assert resp.status_code == 500
     assert "telemetry" in resp.text.lower()
 

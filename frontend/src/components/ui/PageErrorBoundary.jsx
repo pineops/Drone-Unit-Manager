@@ -29,7 +29,7 @@ export class PageErrorBoundary extends React.Component {
     if (this.state.hasError) {
       return (
         <div className="flex flex-col items-center justify-center p-8 text-center">
-          <div className="w-12 h-12 rounded-xl bg-red-500/15 flex items-center justify-center text-red-400 mb-4">
+          <div className="w-12 h-12 rounded-xl bg-danger-bg flex items-center justify-center text-danger mb-4">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <h3 className="text-lg font-semibold text-foreground mb-2">Something went wrong</h3>

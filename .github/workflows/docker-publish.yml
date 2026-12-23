@@ -176,3 +176,6 @@ jobs:
           image: ${{ env.IMAGE_LC }}@${{ steps.push.outputs.digest }}
           format: cyclonedx-json
           upload-artifact: true
+          # The job has no contents: write, so attaching the SBOM to the
+          # GitHub release fails the run; the workflow artifact keeps it.
+          upload-release-assets: false

@@ -28,7 +28,7 @@ export function CertTypesGrid({ certTypes, canManage, onToggleHidden, onEdit, on
               <ShieldCheck className="w-5 h-5 text-primary" />
               <h3 className="font-semibold text-foreground">{ct.name}</h3>
               {!ct.is_active && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-500/15 text-zinc-400">Hidden</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-500/15 text-muted-foreground">Hidden</span>
               )}
             </div>
             {canManage && <TypeActions ct={ct} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} />}

@@ -742,7 +742,7 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
     if user.email_confirmed_at is None and code_email and code_email == user.email \
             and not email_change.address_taken(db, code_email, user.id):
         # The code reached the address, which proves it, unless another
-        # account already holds it confirmed: then it stays unconfirmed.
+        # account holds it (users.ux_users_email rules that out).
         user.email_confirmed_at = policy.now_utc()
     trusted_until = None
     days = policy.trusted_device_days(db)
@@ -936,6 +936,8 @@ def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)]
     _validate_password(data.password)
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
+    if email_change.address_taken(db, data.email, None):
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN)
     user = User(
         username=data.username,
         password_hash=hash_password(data.password),
@@ -1109,6 +1111,9 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     _apply_user_change(target, changes, "is_active", data.is_active)
     _apply_pilot_link(target, changes, data, db)
     confirmed_change = _admin_email_change(target, changes, data.email)
+    for address in (target.email if "email" in changes else None, confirmed_change):
+        if address and email_change.address_taken(db, address, target.id):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN)
     _end_access_after_change(db, target, changes, current_session_id(request) if target.id == admin.id else None)
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
@@ -1134,6 +1139,8 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
     target.password_hash = hash_password(req.new_password)
     # Every session ends, no device stays trusted, and a dormant lock clears.
     password_reset_service.after_password_set(db, target)
+    # The old password may be known to someone else; its API keys go too.
+    api_tokens_service.revoke_owner_tokens(db, target, admin, "password reset")
     log_action(db, admin.id, admin.display_name, "password_reset", "user", target.id,
                target.username, details=f"Password reset by {admin.username} for {target.username}")
     db.commit()

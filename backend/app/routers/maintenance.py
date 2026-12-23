@@ -17,6 +17,7 @@ from app.models.sensor import SensorPackage
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.responses import responses
+from app.services.documents_filed import refuse_if_documents_filed
 
 
 # entity_type -> model. None means the type is allowed but has no table to
@@ -220,13 +221,14 @@ def update_maintenance(record_id: int, data: MaintenanceUpdate, db: DBSession, a
     return MaintenanceOut.model_validate(record)
 
 
-@router.delete("/{record_id}", responses=responses(401, 404))
+@router.delete("/{record_id}", responses=responses(401, 404, 409))
 def delete_maintenance(record_id: int, db: DBSession, admin: EditUser):
     from app.services.audit import log_action
     record = db.query(MaintenanceRecord).filter(MaintenanceRecord.id == record_id).first()
     if not record:
         raise HTTPException(status_code=404, detail=RECORD_NOT_FOUND)
     _require_edit(db, admin, record)
+    refuse_if_documents_filed(db, "maintenance", record.id)
     log_action(db, admin.id, admin.display_name, "delete", "maintenance", record.id, record.description[:100] if record.description else None)
     db.delete(record)
     db.commit()

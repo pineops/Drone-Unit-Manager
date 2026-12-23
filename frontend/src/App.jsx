@@ -4,7 +4,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
-import { ThemeProvider } from '@/contexts/ThemeContext'
+import { ThemeProvider, useTheme } from '@/contexts/ThemeContext'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { Layout } from '@/components/layout/Layout'
 import { api } from '@/api/client'
@@ -216,6 +216,15 @@ function AppRoutes() {
   )
 }
 
+/** Shows the signed-in user's saved theme, so it follows them to any browser. */
+function SavedTheme() {
+  const { user } = useAuth()
+  const { applySavedTheme } = useTheme()
+  const saved = user?.theme
+  useEffect(() => { applySavedTheme(saved) }, [saved, applySavedTheme])
+  return null
+}
+
 /**
  * Root App component that composes all providers (Router, Theme, Auth, Toast)
  * and wraps the application in a top-level error boundary.
@@ -225,6 +234,7 @@ export default function App() {
     <BrowserRouter>
       <ThemeProvider>
         <AuthProvider>
+          <SavedTheme />
           <ToastProvider>
             <ErrorBoundary>
               <AppRoutes />

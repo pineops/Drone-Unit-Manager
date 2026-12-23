@@ -11,7 +11,6 @@ takes the install token; onto a live install, an admin and a typed confirmation.
 
 import hashlib
 import hmac
-import io
 import json
 import logging
 import os
@@ -1244,16 +1243,19 @@ def _note_restore_steps(db, summary: AuditLog, outcome: str) -> None:
 
 RESTORE_KEY_NEEDED = ("This backup is encrypted. Give its backup secret key (AGE-SECRET-KEY-1...) with it; "
                       "it is used for this restore only and never stored.")
+RESTORE_PLAIN_REFUSED = ("This backup is not encrypted, so it is refused. A backup from before 4.0.0 "
+                         "must be encrypted with age to the backup public key before it can be "
+                         "restored (see docs/upgrading.md).")
 
 
 @contextmanager
 def _opened_backup(content: bytes, secret_key: str):
     """The backup as a readable ZIP file. An age file is decrypted with
-    secret_key into a temporary file that is gone when this ends; a plain ZIP
-    (a backup from before 4.0.0) is read as it is."""
+    secret_key into a temporary file that is gone when this ends. Anything
+    else is refused: an unencrypted archive could have been made or changed
+    by anyone who could write a file, not only by this install."""
     if not age_crypto.is_age_file(content[:len(age_crypto.AGE_HEADER)]):
-        yield io.BytesIO(content)
-        return
+        raise HTTPException(400, RESTORE_PLAIN_REFUSED)
     if not secret_key:
         raise HTTPException(400, RESTORE_KEY_NEEDED)
     try:

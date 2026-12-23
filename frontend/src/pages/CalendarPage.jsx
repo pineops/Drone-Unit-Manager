@@ -134,7 +134,7 @@ export default function CalendarPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Calendar</h1>
+        <h2 className="text-xl font-semibold text-foreground">Calendar</h2>
         {can('calendar.create') && <Button onClick={openCreate}>Add event / leave</Button>}
       </div>
 

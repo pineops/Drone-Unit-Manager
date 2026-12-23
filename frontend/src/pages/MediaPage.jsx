@@ -148,13 +148,13 @@ export default function MediaPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Camera className="w-6 h-6 text-primary" />
-          <h1 className="text-xl font-semibold text-foreground">Photo Gallery</h1>
+          <h2 className="text-xl font-semibold text-foreground">Photo Gallery</h2>
           <span className="text-sm text-muted-foreground">({photos.length} photos)</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <div className="relative flex-1 sm:flex-none min-w-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
+            <input aria-label="Search photos"
               type="text"
               placeholder="Search photos..."
               value={search}
@@ -235,7 +235,7 @@ export default function MediaPage() {
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           {photo.file_size && <span>{formatSize(photo.file_size)}</span>}
                           {photo.legal_hold && (
-                            <span className="flex items-center gap-1 text-amber-500"><Lock className="w-3 h-3" /> Legal hold</span>
+                            <span className="flex items-center gap-1 text-warning"><Lock className="w-3 h-3" /> Legal hold</span>
                           )}
                         </div>
                         {photo.pilot_names && photo.pilot_names.length > 0 && (
@@ -310,10 +310,11 @@ function LightboxModal({ photos, index, onClose, onPrev, onNext, formatDate, for
   const API = import.meta.env.VITE_API_URL || '/api'
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center">
+    <div role="dialog" aria-modal="true" aria-label={photo?.title || photo?.filename || 'Photo'}
+      className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center">
       <button className="absolute inset-0 bg-transparent cursor-default" onClick={onClose} aria-label="Close dialog" />
       <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
-        <button
+        <button aria-label="Show photo details" aria-pressed={showInfo}
           onClick={() => setShowInfo(s => !s)}
           className="p-2 text-white/70 hover:text-white bg-black/40 rounded-lg transition-colors"
         >
@@ -331,13 +332,13 @@ function LightboxModal({ photos, index, onClose, onPrev, onNext, formatDate, for
       {/* Nav arrows */}
       {photos.length > 1 && (
         <>
-          <button
+          <button aria-label="Previous photo"
             onClick={onPrev}
             className="absolute left-4 top-1/2 -translate-y-1/2 p-3 text-white/70 hover:text-white bg-black/40 rounded-full transition-colors z-10"
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
-          <button
+          <button aria-label="Next photo"
             onClick={onNext}
             className="absolute right-4 top-1/2 -translate-y-1/2 p-3 text-white/70 hover:text-white bg-black/40 rounded-full transition-colors z-10"
           >
@@ -398,7 +399,7 @@ function PhotoActions({ canEdit, canCustody, canRelease, legalHold, onEdit, onTo
       {canCustody && (!legalHold || canRelease) && (
         <button
           onClick={act(onToggleHold)}
-          className={`p-1.5 rounded-md transition-colors hover:bg-amber-500/10 ${legalHold ? 'text-amber-500' : 'text-muted-foreground hover:text-amber-500'}`}
+          className={`p-1.5 rounded-md transition-colors hover:bg-amber-500/10 ${legalHold ? 'text-warning' : 'text-muted-foreground hover:text-warning'}`}
           title={legalHold ? 'Release legal hold' : 'Place on legal hold'}
           aria-label={legalHold ? 'Release legal hold' : 'Place on legal hold'}
         >

@@ -23,19 +23,19 @@ function FeatureGatedTiles({ performance }) {
     <>
       {performance.training_hours != null && (
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-violet-500/15 flex items-center justify-center text-violet-400"><GraduationCap className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-violet-500/15 flex items-center justify-center text-foreground"><GraduationCap className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{performance.training_hours}h</p><p className="text-xs text-muted-foreground">Training Hours</p></div>
         </div>
       )}
       {performance.mission_hours != null && (
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400"><Target className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning"><Target className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{performance.mission_hours}h</p><p className="text-xs text-muted-foreground">Mission Hours</p></div>
         </div>
       )}
       {performance.incidents != null && (
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center text-red-400"><AlertTriangle className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-danger-bg flex items-center justify-center text-danger"><AlertTriangle className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{performance.incidents}</p><p className="text-xs text-muted-foreground">Incidents</p></div>
         </div>
       )}
@@ -293,7 +293,7 @@ export default function PilotDetailPage() {
                   {pilot.badge_number && <span>Badge: {pilot.badge_number}</span>}
                 </div>
                 <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${
-                  pilot.status === 'active' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
+                  pilot.status === 'active' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger'
                 }`}>
                   {pilot.status}
                 </span>
@@ -313,11 +313,11 @@ export default function PilotDetailPage() {
           <div><p className="text-2xl font-bold text-foreground">{stats?.total_flights || 0}</p><p className="text-xs text-muted-foreground">Total Flights</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400"><Clock className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info"><Clock className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{formatHours(stats?.total_flight_hours * 3600 || 0)}</p><p className="text-xs text-muted-foreground">Flight Hours</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400"><Calendar className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success"><Calendar className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{formatDuration(stats?.avg_flight_duration_seconds || 0)}</p><p className="text-xs text-muted-foreground">Avg Duration</p></div>
         </div>
       </div>
@@ -387,19 +387,19 @@ export default function PilotDetailPage() {
         return (
           <div className="bg-card border border-border rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-border flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
+              <AlertTriangle className="w-4 h-4 text-warning" />
               <h3 className="font-semibold text-foreground">Needs Attention</h3>
               {items.length > 0 && (
-                <span className="ml-auto inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">{items.length}</span>
+                <span className="ml-auto inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-medium bg-warning-bg text-warning">{items.length}</span>
               )}
             </div>
             <div className="p-4">
               {items.length === 0 ? (
-                <p className="flex items-center gap-2 text-sm text-emerald-400"><CheckCircle className="w-4 h-4" /> All clear. No expiring certifications or missed requirements.</p>
+                <p className="flex items-center gap-2 text-sm text-success"><CheckCircle className="w-4 h-4" /> All clear. No expiring certifications or missed requirements.</p>
               ) : (
                 <ul className="space-y-1.5">
                   {items.map(a => (
-                    <li key={a.text} className={`flex items-center gap-2 text-sm ${a.level === 'red' ? 'text-red-400' : 'text-amber-400'}`}>
+                    <li key={a.text} className={`flex items-center gap-2 text-sm ${a.level === 'red' ? 'text-danger' : 'text-warning'}`}>
                       {a.level === 'red' ? <XCircle className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
                       {a.text}
                     </li>

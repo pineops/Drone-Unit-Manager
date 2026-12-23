@@ -324,11 +324,11 @@ export default function ReportsPage() {
                     {activeFilters.dates && (<>
                     <label htmlFor="date-range" className="block text-sm font-medium text-foreground mb-1">Date Range</label>
                     <div className="flex flex-wrap gap-1 mb-2">
-                      <button type="button" onClick={() => applyDatePreset('last30')} className="px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last 30d</button>
-                      <button type="button" onClick={() => applyDatePreset('last90')} className="px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last 90d</button>
-                      <button type="button" onClick={() => applyDatePreset('ytd')} className="px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">YTD</button>
-                      <button type="button" onClick={() => applyDatePreset('lastyear')} className="px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last year</button>
-                      <button type="button" onClick={() => applyDatePreset('clear')} className="px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-muted-foreground">All time</button>
+                      <button type="button" onClick={() => applyDatePreset('last30')} className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last 30d</button>
+                      <button type="button" onClick={() => applyDatePreset('last90')} className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last 90d</button>
+                      <button type="button" onClick={() => applyDatePreset('ytd')} className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">YTD</button>
+                      <button type="button" onClick={() => applyDatePreset('lastyear')} className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-foreground">Last year</button>
+                      <button type="button" onClick={() => applyDatePreset('clear')} className="min-h-6 px-2 py-0.5 text-xs bg-secondary hover:bg-accent border border-border rounded-full text-muted-foreground">All time</button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <input id="date-range"
@@ -338,7 +338,7 @@ export default function ReportsPage() {
                         onBlur={e => { const n = normalizeDateValue(e.target.value); if (n !== e.target.value) { e.target.value = n; setDateFrom(n) } }}
                         className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                       />
-                      <input
+                      <input aria-label="To date"
                         type="date"
                         value={dateTo}
                         onChange={(e) => setDateTo(e.target.value)}
@@ -380,7 +380,7 @@ export default function ReportsPage() {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground mb-1">Leave empty to include all</p>
-                    <input
+                    <input aria-label="Search pilots"
                       type="text"
                       value={pilotSearch}
                       onChange={(e) => setPilotSearch(e.target.value)}
@@ -418,7 +418,7 @@ export default function ReportsPage() {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground mb-1">Leave empty to include all</p>
-                    <input
+                    <input aria-label="Search vehicles"
                       type="text"
                       value={vehicleSearch}
                       onChange={(e) => setVehicleSearch(e.target.value)}
@@ -451,7 +451,7 @@ export default function ReportsPage() {
                       <p className="block text-sm font-medium text-foreground mb-1">Logo</p>
                       <div className="flex items-center gap-2 mb-2">
                         <img src={orgLogoUrl} alt="Org logo" className="w-8 h-8 object-contain rounded border border-border" />
-                        <span className="text-xs text-emerald-400">Using organization logo from settings</span>
+                        <span className="text-xs text-success">Using organization logo from settings</span>
                       </div>
                     </div>
                   )}
@@ -514,7 +514,7 @@ export default function ReportsPage() {
               <h2 className="text-lg font-semibold text-foreground mb-4">Report Preview</h2>
 
               {error && (
-                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm">
+                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-lg text-danger text-sm">
                   {error}
                 </div>
               )}

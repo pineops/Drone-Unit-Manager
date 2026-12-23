@@ -301,7 +301,7 @@ def _merge_certifications(db, source_id: int, target_id: int) -> int:
     return moved
 
 
-@router.post("/{target_id}/merge", responses=responses(400, 401, 404))
+@router.post("/{target_id}/merge", responses=responses(400, 401, 403, 404))
 def merge_pilots(target_id: int, data: PilotMergeRequest, db: DBSession, admin: ManageUser):
     """Merge a duplicate pilot (source) into a keeper (target).
 
@@ -320,6 +320,11 @@ def merge_pilots(target_id: int, data: PilotMergeRequest, db: DBSession, admin: 
     source = db.query(Pilot).filter(Pilot.id == source_id).first()
     if not target or not source:
         raise HTTPException(404, PILOT_NOT_FOUND)
+    # Merging moves the source's sign-in account onto the keeper, which changes
+    # whose records that account can edit, so only an admin may do it.
+    from app.models.user import User
+    if admin.role != "admin" and db.query(User).filter(User.pilot_id == source.id).first() is not None:
+        raise HTTPException(403, "Only an admin can merge a pilot who has a sign-in account")
 
     from app.models.mission_log_pilot import MissionLogPilot
     from app.models.training_log_pilot import TrainingLogPilot
@@ -337,7 +342,6 @@ def merge_pilots(target_id: int, data: PilotMergeRequest, db: DBSession, admin: 
     from app.models.incident import Incident
     from app.models.maintenance_schedule import MaintenanceSchedule
     from app.models.photo import PhotoPilot
-    from app.models.user import User
     from app.models.vehicle import Vehicle
 
     def reassign(model, col, conflict_cols=None):

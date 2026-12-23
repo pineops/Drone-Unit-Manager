@@ -108,6 +108,30 @@ describe('FlightPlansPage', () => {
     await waitFor(() => expect(sent).toEqual({ id: '1', body: { location: 'North field' } }))
   })
 
+  it('shows a stored UTC time in local time and sends a changed one as UTC', async () => {
+    let body = null
+    const stored = '2026-06-01T15:00:00Z'
+    mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: stored }]) })
+    server.use(http.patch('/api/flight-plans/:id', async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json(PLANS[0])
+    }))
+    const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+    await screen.findByText('River Patrol')
+    await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+    const dialog = await screen.findByRole('dialog')
+    const field = within(dialog).getByLabelText('Planned Date/Time *')
+    const local = new Date(stored)
+    const pad = (n) => String(n).padStart(2, '0')
+    expect(field).toHaveValue(`2026-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${pad(local.getHours())}:00`)
+
+    await user.clear(field)
+    await user.type(field, '2026-06-03T09:30')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => expect(body).toEqual({ date_planned: new Date('2026-06-03T09:30').toISOString() }))
+  })
+
   it('edit clears an emptied field with null', async () => {
     let body = null
     mockMount()

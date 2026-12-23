@@ -13,6 +13,30 @@ Behind a reverse proxy or tunnel, set `TRUSTED_PROXIES` before upgrading (see
 "Reverse Proxy" in the README). The login lock counts failures per address, so
 without it every visitor shares the proxy's address.
 
+## 4.1.0: what changes on upgrade
+
+- **Unencrypted backups no longer restore.** The restore refuses a plain
+  `.zip` backup (one made before 4.0.0) with a message saying so. To restore
+  one, encrypt it first to the backup public key, on a computer with
+  [age](https://age-encryption.org):
+  `age -r <backup public key> -o old-backup.zip.age old-backup.zip`. Then
+  restore `old-backup.zip.age` with the matching secret key as usual. Delete
+  the unencrypted copy afterwards.
+- **One account per email address.** Before upgrading, give every account
+  its own address on the Users page (addresses are compared without case).
+  If two accounts still share one, the upgrade stops before changing
+  anything, and the container log names the user ids; fix them and start
+  the new version again. Afterwards, an address another account has is
+  refused when an admin creates or edits a user.
+- **Flight plan times are stored in UTC.** Existing plan times are read as
+  the unit's local time (the display time zone in Settings) and converted.
+  They show the same on screen. An API client that sends a time with no
+  offset is taken as local time, as before.
+- **A password reset revokes the account's API keys.** This covers the
+  emailed link and an admin's reset. Changing your own password keeps them.
+- **A maintenance record or schedule with documents filed under it cannot
+  be deleted.** Move or delete its documents first.
+
 ## 4.0.0: what changes on upgrade
 
 4.0.0 is a security release. Sign-in, sessions, email, backups, stored secrets
@@ -168,7 +192,8 @@ log. Fix email from Settings once signed in.
   `dum-backup-*.zip.age` (scheduled) and `drone_unit_manager_backup_*.zip.age`
   (downloads).
 - **Existing backups.** Unencrypted `.zip` backups made before the upgrade
-  still restore. Scheduled ones stay in `/app/data/backups/app` and are no
+  still restore on 4.0.0 (from 4.1.0 they must be encrypted first; see
+  4.1.0 above). Scheduled ones stay in `/app/data/backups/app` and are no
   longer counted or rotated: once encrypted backups are running, delete the
   old `.zip` files, since they hold every setting and password hash in the
   clear. Downloaded `.zip` backups elsewhere should be deleted or kept

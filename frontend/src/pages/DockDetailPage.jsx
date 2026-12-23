@@ -152,7 +152,7 @@ export default function DockDetailPage() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
                   {canManage && (
-                    <button onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
+                    <button aria-label="Edit details" onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
                       <Edit className="w-4 h-4" />
                     </button>
                   )}
@@ -162,7 +162,7 @@ export default function DockDetailPage() {
                   {dock.location_name && <span><MapPin className="w-3 h-3 inline mr-1" />{dock.location_name}</span>}
                   {showMap && <span>{Number(dock.lat).toFixed(5)}, {Number(dock.lon).toFixed(5)}</span>}
                 </div>
-                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[dock.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[dock.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                   {dock.status || 'unknown'}
                 </span>
               </>

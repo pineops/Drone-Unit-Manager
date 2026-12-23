@@ -7,9 +7,9 @@ import { useConfirm } from '@/hooks/useConfirm'
 import { Bell, CheckCircle, X, Filter, AlertTriangle, Info, AlertOctagon } from 'lucide-react'
 
 const SEVERITY_CONFIG = {
-  info: { color: 'bg-blue-500/15 text-blue-400', icon: Info },
-  warning: { color: 'bg-amber-500/15 text-amber-400', icon: AlertTriangle },
-  critical: { color: 'bg-red-500/15 text-red-400', icon: AlertOctagon },
+  info: { color: 'bg-info-bg text-info', icon: Info },
+  warning: { color: 'bg-warning-bg text-warning', icon: AlertTriangle },
+  critical: { color: 'bg-danger-bg text-danger', icon: AlertOctagon },
 }
 
 export default function AlertsPage() {
@@ -80,7 +80,7 @@ export default function AlertsPage() {
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-muted-foreground" />
-            <select
+            <select aria-label="Filter by severity"
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
               className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm"
@@ -122,7 +122,7 @@ export default function AlertsPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-semibold text-foreground">{a.title || 'Alert'}</h3>
+                        <h2 className="text-sm font-semibold text-foreground">{a.title || 'Alert'}</h2>
                         <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${config.color}`}>
                           {a.severity}
                         </span>

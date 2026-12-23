@@ -266,6 +266,21 @@ def require_record_access(db: Session, user: User, key: str, owned: bool) -> Non
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to do this")
 
 
+def require_pilot_choice(db: Session, user: User, key: str, pilot_id: int | None,
+                         current: int | None = None) -> None:
+    """Raise 403 when a user below All for the key puts a record on another pilot.
+
+    No pilot, the record's current pilot and the user's own pilot are always
+    allowed; any other pilot needs the key at All.
+    """
+    if pilot_id is None or pilot_id == current or pilot_id == user.pilot_id:
+        return
+    if level(db, user, key) == ALL:
+        return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                        detail="You can only choose your own pilot record")
+
+
 def owns_roster_log(user: User, log) -> bool:
     """True when the user created a mission or training log, or their linked pilot is on it."""
     if log.created_by_id == user.id:

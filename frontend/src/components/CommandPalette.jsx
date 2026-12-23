@@ -44,10 +44,10 @@ function navEntryFor(url) {
 }
 
 const TYPE_STYLES = {
-  pilot: 'bg-blue-500/15 text-blue-400',
-  vehicle: 'bg-amber-500/15 text-amber-400',
-  flight: 'bg-emerald-500/15 text-emerald-400',
-  page: 'bg-indigo-500/15 text-indigo-400',
+  pilot: 'bg-info-bg text-info',
+  vehicle: 'bg-warning-bg text-warning',
+  flight: 'bg-success-bg text-success',
+  page: 'bg-indigo-500/15 text-info',
   recent: 'bg-muted text-muted-foreground',
 }
 
@@ -198,10 +198,10 @@ export function CommandPalette() {
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[12vh] px-4">
       <button className="absolute inset-0 bg-black/50 backdrop-blur-sm cursor-default" onClick={close} aria-label="Close search" />
-      <div className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-label="Search" className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
         <div className="flex items-center gap-3 px-4 border-b border-border">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-          <input
+          <input aria-label="Search"
             ref={inputRef}
             value={query}
             onChange={e => { setQuery(e.target.value); setActive(0) }}
@@ -234,7 +234,7 @@ export function CommandPalette() {
                     key={f.label}
                     type="button"
                     onClick={() => { setTypeFilter(f.value); setActive(0) }}
-                    className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${isActive ? 'bg-accent border-border text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                    className={`min-h-6 text-[11px] px-2 py-0.5 rounded-full border transition-colors ${isActive ? 'bg-accent border-border text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
                   >
                     {f.label}
                   </button>

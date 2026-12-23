@@ -263,7 +263,7 @@ function FlightActionBar({ flight, editing, isAdmin, canExport, canReview, canEd
           </>
         )}
         {flight.review_status === 'needs_review' && canReview && canEdit && (
-          <button onClick={onApprove} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:opacity-90">
+          <button onClick={onApprove} className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-medium hover:opacity-90">
             Approve Flight
           </button>
         )}
@@ -312,15 +312,15 @@ function FlightInfoHeader({ flight, canReview, onToggleTelemetry }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
           {flight.external_id && <span className="font-mono text-xs bg-secondary px-2 py-0.5 rounded" title={flight.external_id}>ID: {flight.external_id.slice(0, 12)}{flight.external_id.length > 12 ? '...' : ''}</span>}
           <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-            flight.review_status === 'needs_review' ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'
+            flight.review_status === 'needs_review' ? 'bg-warning-bg text-warning' : 'bg-success-bg text-success'
           }`}>{flight.review_status === 'needs_review' ? 'Needs Review' : 'Reviewed'}</span>
           {canReview && telemetryLabel(flight) && (
             <button
               onClick={onToggleTelemetry}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                 flight.has_telemetry
-                  ? 'bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25'
-                  : 'bg-zinc-500/15 text-zinc-400 hover:bg-zinc-500/25'
+                  ? 'bg-success-bg text-success hover:bg-emerald-500/25'
+                  : 'bg-zinc-500/15 text-muted-foreground hover:bg-zinc-500/25'
               }`}
               title={flight.telemetry_synced ? 'Click to let sync look for telemetry again' : 'Click to stop sync looking for telemetry'}
             >
@@ -329,7 +329,7 @@ function FlightInfoHeader({ flight, canReview, onToggleTelemetry }) {
             </button>
           )}
           {flight.data_source && (
-            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-400">
+            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-info-bg text-info">
               {flight.data_source.replaceAll('_', ' ').replaceAll(/\b\w/g, c => c.toUpperCase())}
             </span>
           )}
@@ -566,7 +566,7 @@ function FlightExtraFields({ editing, canReview, flight, editForm, setEditForm, 
               <span>Counts</span>
             </span>
           }
-          display={<span className="px-2 py-0.5 text-xs rounded-full bg-amber-500/15 text-amber-400">Not counted</span>}
+          display={<span className="px-2 py-0.5 text-xs rounded-full bg-warning-bg text-warning">Not counted</span>}
         />
       )}
 
@@ -676,7 +676,7 @@ export default function FlightDetailPage() {
       />
 
       {refreshResult && (
-        <div className="bg-blue-500/10 border border-blue-500/30 text-blue-400 rounded-lg p-4">
+        <div className="bg-blue-500/10 border border-blue-500/30 text-info rounded-lg p-4">
           <p className="font-medium mb-1">API Refresh Result</p>
           <p className="text-sm">Updated: {refreshResult.updated_fields.join(', ') || 'none'}</p>
           <p className="text-sm">Telemetry points: {refreshResult.telemetry_points}</p>

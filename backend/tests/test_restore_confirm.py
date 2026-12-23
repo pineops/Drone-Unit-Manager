@@ -12,6 +12,7 @@ from app.config import settings as app_settings
 from app.models.pilot import Pilot
 from app.routers.backup import CONFIRM_RESTORE_TEXT, EXPORT_ORDER, _install_token_path, build_backup_archive
 from tests.audit_helpers import clear_audit_log
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 
@@ -23,8 +24,7 @@ def _env(tmp_path, monkeypatch):
 
 
 def _post(client, headers, archive, **form):
-    return client.post(IMPORT_URL, headers=headers, data=form,
-                       files={"file": ("b.zip", archive, "application/zip")})
+    return client.post(IMPORT_URL, headers=headers, **restore_upload(archive, **form))
 
 
 def test_restore_on_a_live_install_needs_the_typed_confirmation(
@@ -81,8 +81,7 @@ def test_an_admin_api_token_cannot_restore(client, db, admin_user, admin_headers
     token = client.post("/api/api-tokens", headers=admin_headers, json={"name": "script"}).json()["token"]
 
     resp = client.post(IMPORT_URL, headers={"Authorization": f"Bearer {token}"},
-                       data={"confirm_restore": CONFIRM_RESTORE_TEXT},
-                       files={"file": ("b.zip", archive, "application/zip")})
+                       **restore_upload(archive, confirm_restore=CONFIRM_RESTORE_TEXT))
 
     assert resp.status_code == 401
     db.expire_all()

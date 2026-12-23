@@ -125,13 +125,13 @@ export default function DocumentUpload({ entityType, entityId, folderId, canUplo
             <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
             {editingDoc === doc.id ? (
               <div className="flex-1 min-w-0 space-y-1.5">
-                <input
+                <input aria-label="Document title"
                   type="text"
                   value={editForm.title}
                   onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
                   className="w-full px-2 py-1 bg-secondary border border-border rounded text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 />
-                <select
+                <select aria-label="Document type"
                   value={editForm.document_type}
                   onChange={(e) => setEditForm({ ...editForm, document_type: e.target.value })}
                   className="w-full px-2 py-1 bg-secondary border border-border rounded text-foreground text-sm"
@@ -162,7 +162,7 @@ export default function DocumentUpload({ entityType, entityId, folderId, canUplo
                 <p className="text-xs text-muted-foreground">
                   {doc.document_type === 'general' ? '' : doc.document_type.replaceAll('_', ' ') + ' | '}
                   {doc.mime_type}
-                  {doc.legal_hold && <span className="ml-2 inline-flex items-center gap-1 text-amber-500"><Lock className="w-3 h-3" /> Legal hold</span>}
+                  {doc.legal_hold && <span className="ml-2 inline-flex items-center gap-1 text-warning"><Lock className="w-3 h-3" /> Legal hold</span>}
                 </p>
               </div>
             )}

@@ -706,9 +706,16 @@ def _sync_entity_list(provider_method, creds, db: Session, model_class, serial_f
     db.flush()
 
 
+def _real_health(value) -> bool:
+    """A health reading worth storing: a number from 0 to 100. Skydio sends
+    none for some batteries, which must not wipe a reading taken earlier."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100
+
+
 def _update_battery(existing: Battery, b_data: dict):
     existing.cycle_count = b_data.get("cycle_count", existing.cycle_count)
-    existing.health_pct = b_data.get("health_pct", existing.health_pct)
+    if _real_health(b_data.get("health_pct")):
+        existing.health_pct = b_data["health_pct"]
     existing.api_provider = "skydio"
 
 
@@ -719,7 +726,7 @@ def _create_battery(b_data: dict, serial: str) -> Battery:
         model=b_data.get("model"),
         vehicle_model=b_data.get("vehicle_model"),
         cycle_count=b_data.get("cycle_count", 0),
-        health_pct=b_data.get("health_pct"),
+        health_pct=b_data["health_pct"] if _real_health(b_data.get("health_pct")) else None,
         skydio_battery_serial=b_data.get("skydio_battery_serial", serial),
         api_provider="skydio",
     )

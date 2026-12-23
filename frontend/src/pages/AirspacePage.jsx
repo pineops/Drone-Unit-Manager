@@ -309,17 +309,17 @@ export default function AirspacePage() {
                       {ac.callsign || ac.icao || 'Unknown'}
                     </div>
                     <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-                      <span className="text-gray-500">ICAO:</span><span>{ac.icao || '--'}</span>
-                      <span className="text-gray-500">Type:</span><span>{ac.aircraft_type || '--'}</span>
-                      <span className="text-gray-500">Reg:</span><span>{ac.registration || '--'}</span>
-                      <span className="text-gray-500">Altitude:</span><span>{fmtAlt(ac.alt_baro)}</span>
-                      <span className="text-gray-500">Speed:</span><span>{ac.gs == null ? '--' : ac.gs + ' kts'}</span>
-                      <span className="text-gray-500">Heading:</span><span>{numericTrack(ac.track) == null ? '--' : numericTrack(ac.track) + '\u00B0'}</span>
-                      <span className="text-gray-500">Vert Rate:</span><span>{ac.baro_rate == null ? '--' : ac.baro_rate + ' ft/m'}</span>
-                      <span className="text-gray-500">Squawk:</span><span>{ac.squawk || '--'}</span>
+                      <span className="text-muted-foreground">ICAO:</span><span>{ac.icao || '--'}</span>
+                      <span className="text-muted-foreground">Type:</span><span>{ac.aircraft_type || '--'}</span>
+                      <span className="text-muted-foreground">Reg:</span><span>{ac.registration || '--'}</span>
+                      <span className="text-muted-foreground">Altitude:</span><span>{fmtAlt(ac.alt_baro)}</span>
+                      <span className="text-muted-foreground">Speed:</span><span>{ac.gs == null ? '--' : ac.gs + ' kts'}</span>
+                      <span className="text-muted-foreground">Heading:</span><span>{numericTrack(ac.track) == null ? '--' : numericTrack(ac.track) + '\u00B0'}</span>
+                      <span className="text-muted-foreground">Vert Rate:</span><span>{ac.baro_rate == null ? '--' : ac.baro_rate + ' ft/m'}</span>
+                      <span className="text-muted-foreground">Squawk:</span><span>{ac.squawk || '--'}</span>
                     </div>
                     {ac.emergency && ac.emergency !== 'none' && (
-                      <div className="text-red-600 font-bold mt-1">EMERGENCY: {ac.emergency}</div>
+                      <div className="text-danger font-bold mt-1">EMERGENCY: {ac.emergency}</div>
                     )}
                   </div>
                 </Popup>

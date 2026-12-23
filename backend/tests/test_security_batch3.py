@@ -240,7 +240,7 @@ def test_maintenance_schedule_changes_are_audited(client, db, supervisor_user):
 
 
 def test_own_profile_edit_is_audited_but_theme_is_not(client, db, admin_user):
-    client.patch("/api/auth/me", headers=_signed_in(admin_user), json={"theme": "dark"})
+    client.patch("/api/auth/me", headers=_signed_in(admin_user), json={"theme": "carbon-amber"})
     assert not _audit(db, "user", "update")
     client.patch("/api/auth/me", headers=_signed_in(admin_user), json={"display_name": "Pilot One"})
     assert _audit(db, "user", "update")[0].changes["display_name"]["new"] == "Pilot One"

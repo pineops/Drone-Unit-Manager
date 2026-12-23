@@ -77,6 +77,10 @@ def _pilot(db, name="Test", email="pilot@example.test"):
     db.commit()
     if email:
         # Requirement emails go to the confirmed address of the pilot's account.
+        # One account per address: a second pilot made with the same address
+        # gets a plus-addressed copy of it.
+        if db.query(User).filter(User.email == email).first():
+            email = email.replace("@", f"+{pilot.id}@")
         db.add(User(username=f"pilot{pilot.id}", password_hash="x", display_name=pilot.full_name, role="viewer",
                     pilot_id=pilot.id, email=email, email_confirmed_at=LONG_AGO))
         db.commit()

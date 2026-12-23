@@ -196,7 +196,7 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
                 </span>
               )}
               {showLabels && item.badge === 'pendingPlansCount' && pendingPlansCount > 0 && (
-                <span className="bg-amber-500 text-white text-xs px-1.5 py-0.5 rounded-full font-medium">
+                <span className="bg-amber-700 text-white text-xs px-1.5 py-0.5 rounded-full font-medium">
                   {pendingPlansCount}
                 </span>
               )}
@@ -212,7 +212,7 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
               if (groupItems.length === 0) return null
               return (
                 <div key={group} className="mb-1">
-                  <div className="px-4 pt-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground/70 font-semibold">{group}</div>
+                  <div className="px-4 pt-3 pb-1 text-xs uppercase tracking-wider text-muted-foreground font-semibold">{group}</div>
                   {groupItems.map(renderLink)}
                 </div>
               )

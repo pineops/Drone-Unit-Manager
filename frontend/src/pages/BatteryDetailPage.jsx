@@ -185,7 +185,7 @@ export default function BatteryDetailPage() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
                   {canManage && (
-                    <button onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
+                    <button aria-label="Edit details" onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
                       <Edit className="w-4 h-4" />
                     </button>
                   )}
@@ -197,7 +197,7 @@ export default function BatteryDetailPage() {
                   {battery.acquired_date && <span>Acquired: {battery.acquired_date}</span>}
                   {battery.decommissioned_date && <span>Decommissioned: {battery.decommissioned_date}</span>}
                 </div>
-                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[battery.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[battery.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                   {battery.status || 'unknown'}
                 </span>
               </>
@@ -213,15 +213,15 @@ export default function BatteryDetailPage() {
           <div><p className="text-2xl font-bold text-foreground">{battery.cycle_count || 0}</p><p className="text-xs text-muted-foreground">Cycle Count</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400"><Activity className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success"><Activity className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{battery.health_pct == null ? '--' : `${battery.health_pct}%`}</p><p className="text-xs text-muted-foreground">Health</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400"><QuadcopterIcon className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info"><QuadcopterIcon className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{stats?.total_flights || 0}</p><p className="text-xs text-muted-foreground">Total Flights</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400"><Clock className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning"><Clock className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{stats?.total_hours == null ? '--' : `${stats.total_hours}h`}</p><p className="text-xs text-muted-foreground">Total Hours</p></div>
         </div>
       </div>

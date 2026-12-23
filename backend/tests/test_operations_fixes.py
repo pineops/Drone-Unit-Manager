@@ -2,6 +2,7 @@
 removal, weather and search (staging test 2026-11-08, Area 6)."""
 
 import httpx
+from tests.age_helpers import restore_upload
 
 BRIEFING_URL = "/api/weather/briefing"
 
@@ -213,7 +214,7 @@ def test_restore_of_an_old_backup_with_geofences_succeeds(client, db, telemetry_
         f.write(token)
 
     r = client.post("/api/backup/import", headers={"X-Install-Token": token},
-                    files={"file": ("backup.zip", out.getvalue(), "application/zip")})
+                    **restore_upload(out.getvalue()))
     assert r.status_code == 200, r.text
     db.expire_all()
     assert db.query(Pilot).filter_by(last_name="Restore").count() == 1

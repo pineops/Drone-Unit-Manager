@@ -702,6 +702,7 @@ def create_flight(
 ):
     from app.services.audit import log_action
     values = data.model_dump()
+    permissions_service.require_pilot_choice(db, admin, EDIT_KEY, values.get("pilot_id"))
     _fill_and_check_times(db, values, {k for k, v in values.items() if v is not None})
     flight = Flight(**values, review_status=NEEDS_REVIEW, pilot_confirmed=True,
                     data_source="manual", created_by_id=admin.id)

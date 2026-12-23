@@ -11,7 +11,7 @@ function RecoveryBanner({ recovery }) {
   return (
     <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 mb-4 text-sm text-foreground">
       <p className="font-semibold flex items-center gap-2">
-        <AlertTriangle className="w-4 h-4 text-amber-500" /> Restored backup detected
+        <AlertTriangle className="w-4 h-4 text-warning" /> Restored backup detected
       </p>
       <p className="mt-1 text-muted-foreground">
         Your data is back, but this backup was made before passwords were included. Enter the{' '}
@@ -221,7 +221,7 @@ export default function SetupPage({ recovery = false }) {
   const submitLabel = loading ? copy.submitBusy : copy.submitIdle
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-lg">
         {/* Header */}
         <div className="text-center mb-8">
@@ -300,7 +300,7 @@ export default function SetupPage({ recovery = false }) {
             <>
               <div>
                 <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" /> Account created
+                  <CheckCircle2 className="w-5 h-5 text-success" /> Account created
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1">
                   Optional setup below — each section is independent. Skip whatever you'll configure later. Everything here can also be changed in Settings after you start using the app.
@@ -311,7 +311,7 @@ export default function SetupPage({ recovery = false }) {
               <div className="border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-2">
                   <ImageIcon className="w-4 h-4 text-primary" /> Organization Logo
-                  {logoSaved && <span className="text-xs text-emerald-400 ml-1">saved</span>}
+                  {logoSaved && <span className="text-xs text-success ml-1">saved</span>}
                 </h3>
                 <p className="text-xs text-muted-foreground mb-2">Appears on PDF report headers and on the login screen. PNG, JPG, or SVG.</p>
                 <input ref={logoFileRef} type="file" accept="image/*" className="hidden" onChange={e => { setLogoFile(e.target.files[0] || null); setLogoSaved(false) }} />
@@ -330,14 +330,14 @@ export default function SetupPage({ recovery = false }) {
               <div className="border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-2">
                   <Plug className="w-4 h-4 text-primary" /> Skydio Integration
-                  {skydioSaved && <span className="text-xs text-emerald-400 ml-1">saved</span>}
+                  {skydioSaved && <span className="text-xs text-success ml-1">saved</span>}
                 </h3>
                 <p className="text-xs text-muted-foreground mb-2">Auto-sync flights, fleet, and accessories from Skydio Cloud. Generate a token at <span className="font-mono text-foreground">skydio.com → Account → API Tokens</span>.</p>
-                <input type="text" value={skydioForm.skydio_token_id}
+                <input aria-label="Skydio token ID" type="text" value={skydioForm.skydio_token_id}
                   onChange={e => { setSkydioForm({ ...skydioForm, skydio_token_id: e.target.value }); setSkydioSaved(false) }}
                   placeholder="Token ID"
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm mb-2" />
-                <input type="password" value={skydioForm.skydio_api_token}
+                <input aria-label="Skydio API token" type="password" value={skydioForm.skydio_api_token}
                   onChange={e => { setSkydioForm({ ...skydioForm, skydio_api_token: e.target.value }); setSkydioSaved(false) }}
                   placeholder="API Token (kept private)"
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm mb-2 font-mono text-xs" />
@@ -351,7 +351,7 @@ export default function SetupPage({ recovery = false }) {
               <div className="border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-2">
                   <Mail className="w-4 h-4 text-primary" /> Email (SMTP)
-                  {smtpSaved && <span className="text-xs text-emerald-400 ml-1">saved</span>}
+                  {smtpSaved && <span className="text-xs text-success ml-1">saved</span>}
                 </h3>
                 <p className="text-xs text-muted-foreground mb-2">Enable to send daily digests and notifications. Works with Gmail, Microsoft 365, or any SMTP relay.</p>
                 <label className="flex items-center gap-2 mb-2 cursor-pointer">
@@ -363,23 +363,23 @@ export default function SetupPage({ recovery = false }) {
                 {smtpForm.smtp_enabled === 'true' && (
                   <div className="space-y-2">
                     <div className="grid grid-cols-3 gap-2">
-                      <input type="text" placeholder="Host (smtp.gmail.com)" value={smtpForm.smtp_host}
+                      <input aria-label="SMTP host" type="text" placeholder="Host (smtp.gmail.com)" value={smtpForm.smtp_host}
                         onChange={e => { setSmtpForm({ ...smtpForm, smtp_host: e.target.value }); setSmtpSaved(false) }}
                         className="col-span-2 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-                      <input type="number" placeholder="Port" value={smtpForm.smtp_port}
+                      <input aria-label="SMTP port" type="number" placeholder="Port" value={smtpForm.smtp_port}
                         onChange={e => { setSmtpForm({ ...smtpForm, smtp_port: e.target.value }); setSmtpSaved(false) }}
                         className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
                     </div>
-                    <input type="text" placeholder="Username" value={smtpForm.smtp_username}
+                    <input aria-label="SMTP username" type="text" placeholder="Username" value={smtpForm.smtp_username}
                       onChange={e => { setSmtpForm({ ...smtpForm, smtp_username: e.target.value }); setSmtpSaved(false) }}
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-                    <input type="password" placeholder="Password / App Password" value={smtpForm.smtp_password}
+                    <input aria-label="SMTP password" type="password" placeholder="Password / App Password" value={smtpForm.smtp_password}
                       onChange={e => { setSmtpForm({ ...smtpForm, smtp_password: e.target.value }); setSmtpSaved(false) }}
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-                    <input type="text" placeholder="From address (alerts@agency.example.gov)" value={smtpForm.smtp_from_address}
+                    <input aria-label="From address" type="text" placeholder="From address (alerts@agency.example.gov)" value={smtpForm.smtp_from_address}
                       onChange={e => { setSmtpForm({ ...smtpForm, smtp_from_address: e.target.value }); setSmtpSaved(false) }}
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-                    <input type="text" placeholder="From name (DUM Notifications)" value={smtpForm.smtp_from_name}
+                    <input aria-label="From name" type="text" placeholder="From name (DUM Notifications)" value={smtpForm.smtp_from_name}
                       onChange={e => { setSmtpForm({ ...smtpForm, smtp_from_name: e.target.value }); setSmtpSaved(false) }}
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
                     <label className="flex items-center gap-2 cursor-pointer">
@@ -417,7 +417,7 @@ export default function SetupPage({ recovery = false }) {
                 {importResult && (
                   <div className="mt-2 text-xs space-y-0.5">
                     {importResult.map((r, idx) => (
-                      <p key={`${idx}-${r.filename}`} className={r.ok ? 'text-emerald-400' : 'text-red-400'}>
+                      <p key={`${idx}-${r.filename}`} className={r.ok ? 'text-success' : 'text-danger'}>
                         {r.ok ? '✓' : '✗'} {r.filename}{r.ok && r.points_imported ? ` — ${r.points_imported} points` : ''}{r.error ? ` — ${r.error}` : ''}
                       </p>
                     ))}
@@ -426,7 +426,7 @@ export default function SetupPage({ recovery = false }) {
               </div>
 
               {error && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-3 text-sm">{error}</div>
+                <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-3 text-sm">{error}</div>
               )}
 
               <button
@@ -475,7 +475,7 @@ export default function SetupPage({ recovery = false }) {
               </div>
               <InstallTokenField value={installToken} onChange={setInstallToken} />
               {error && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-3 text-sm">{error}</div>
+                <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-3 text-sm">{error}</div>
               )}
               <div className="flex gap-2">
                 {!recovery && (
@@ -514,10 +514,10 @@ export default function SetupPage({ recovery = false }) {
               >
                 <Upload className="w-8 h-8 mx-auto text-muted-foreground/50 mb-2" />
                 <p className="text-sm text-muted-foreground">
-                  {restoreFile ? restoreFile.name : 'Click to select a backup file (.zip.age, or .zip from before version 4)'}
+                  {restoreFile ? restoreFile.name : 'Click to select a backup file (.zip.age)'}
                 </p>
               </button>
-              <input ref={fileRef} type="file" accept=".age,.zip" className="hidden" onChange={e => { setRestoreFile(e.target.files[0]); setHeldItems(null); setConfirmHolds('') }} />
+              <input ref={fileRef} type="file" accept=".age" className="hidden" onChange={e => { setRestoreFile(e.target.files[0]); setHeldItems(null); setConfirmHolds('') }} />
               {restoreFile && !restoreResult && (
                 <>
                   <div>
@@ -550,12 +550,12 @@ export default function SetupPage({ recovery = false }) {
                       className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                     <p id="backup-secret-key-help" className="text-xs text-muted-foreground mt-1">
-                      Needed for an encrypted backup (.zip.age): the secret key made with the backup public key. It is used for this restore only and never stored. Leave it empty for a .zip from before version 4.
+                      The secret key made with the backup public key. It is used for this restore only and never stored. An unencrypted .zip from before version 4 must be encrypted first (see docs/upgrading.md).
                     </p>
                   </div>
                   {heldItems && (
                     <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 text-sm space-y-2">
-                      <p className="font-medium text-amber-500">This restore would remove or change items under legal hold</p>
+                      <p className="font-medium text-warning">This restore would remove or change items under legal hold</p>
                       <ul className="list-disc pl-5 text-foreground">
                         {heldItems.map(h => <li key={`${h.type}-${h.id}`}>{h.type} {h.id}: {h.title}</li>)}
                       </ul>
@@ -601,23 +601,23 @@ export default function SetupPage({ recovery = false }) {
                       }
                     }}
                     disabled={restoring || !installToken || (heldItems && confirmHolds !== 'RESTORE HELD ITEMS')}
-                    className="w-full py-2.5 bg-emerald-600 text-white rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+                    className="w-full py-2.5 bg-emerald-700 text-white rounded-lg font-medium disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {restoring ? <><Loader2 className="w-4 h-4 animate-spin" /> Restoring...</> : 'Restore Backup'}
                   </button>
                 </>
               )}
               {restoreResult && (
-                <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg p-4 text-sm space-y-1">
+                <div className="bg-emerald-500/10 border border-emerald-500/30 text-success rounded-lg p-4 text-sm space-y-1">
                   <p className="font-medium">Restore complete!</p>
                   <p>Restored {restoreResult.rows_imported} rows across {restoreResult.tables_imported} tables.</p>
                   {restoreResult.files_restored > 0 && <p>{restoreResult.files_restored} files restored.</p>}
                   {restoreResult.telemetry_imported && <p>Telemetry data restored.</p>}
-                  <p className="text-emerald-300 mt-2">Redirecting to login...</p>
+                  <p className="text-success mt-2">Redirecting to login...</p>
                 </div>
               )}
               {error && !restoreResult && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-3 text-sm">{error}</div>
+                <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-3 text-sm">{error}</div>
               )}
             </div>
           )}
@@ -627,6 +627,6 @@ export default function SetupPage({ recovery = false }) {
           This account will have full administrator access.
         </p>
       </div>
-    </div>
+    </main>
   )
 }

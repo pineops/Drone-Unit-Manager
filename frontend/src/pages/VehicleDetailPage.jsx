@@ -270,7 +270,7 @@ export default function VehicleDetailPage() {
                   {vehicle.acquired_date && <span>Acquired: {vehicle.acquired_date}</span>}
                   {vehicle.hourly_operating_cost != null && <span>Operating cost: ${Number(vehicle.hourly_operating_cost).toFixed(2)}/h</span>}
                 </div>
-                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[vehicle.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[vehicle.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                   {vehicle.status || 'unknown'}
                 </span>
               </>
@@ -286,15 +286,15 @@ export default function VehicleDetailPage() {
           <div><p className="text-2xl font-bold text-foreground">{stats?.total_flights || 0}</p><p className="text-xs text-muted-foreground">Total Flights</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400"><Clock className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info"><Clock className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{formatHours(stats?.total_flight_hours * 3600 || 0)}</p><p className="text-xs text-muted-foreground">Total Hours</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400"><Calendar className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success"><Calendar className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{stats?.last_flight_date || 'Never'}</p><p className="text-xs text-muted-foreground">Last Flight</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400"><Battery className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning"><Battery className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{activeBatteryCount}</p><p className="text-xs text-muted-foreground">Active Batteries</p></div>
         </div>
       </div>
@@ -337,7 +337,7 @@ export default function VehicleDetailPage() {
                     )}
                   </div>
                   {record && (
-                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[record.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[record.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                       {record.status}
                     </span>
                   )}
@@ -356,7 +356,7 @@ export default function VehicleDetailPage() {
                     <span className="text-sm text-foreground font-medium">{c.serial_number}</span>
                     <span className="text-xs text-muted-foreground">{c.manufacturer} {c.model}</span>
                   </div>
-                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[c.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[c.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                     {c.status}
                   </span>
                 </div>
@@ -374,7 +374,7 @@ export default function VehicleDetailPage() {
                     <span className="text-sm text-foreground font-medium">{s.name || s.serial_number}</span>
                     <span className="text-xs text-muted-foreground">{s.type} | {s.manufacturer} {s.model}</span>
                   </div>
-                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[s.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[s.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                     {s.status}
                   </span>
                 </div>
@@ -392,7 +392,7 @@ export default function VehicleDetailPage() {
                     <span className="text-sm text-foreground font-medium">{a.name || a.serial_number}</span>
                     <span className="text-xs text-muted-foreground">{a.type} | {a.manufacturer} {a.model}</span>
                   </div>
-                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[a.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[a.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                     {a.status}
                   </span>
                 </div>
@@ -481,10 +481,10 @@ export default function VehicleDetailPage() {
               return 'bg-emerald-500/5'
             })()
             const badgeStyle = (() => {
-              if (isExpired) return 'bg-red-900/20 text-red-300'
-              if (isUrgent) return 'bg-red-500/15 text-red-400'
-              if (isWarning) return 'bg-amber-500/15 text-amber-400'
-              return 'bg-emerald-500/15 text-emerald-400'
+              if (isExpired) return 'bg-red-900/20 text-danger'
+              if (isUrgent) return 'bg-danger-bg text-danger'
+              if (isWarning) return 'bg-warning-bg text-warning'
+              return 'bg-success-bg text-success'
             })()
             return (
               <div className={`px-4 py-3 border-b border-border flex items-center gap-4 ${rowBg}`}>
@@ -595,9 +595,9 @@ export default function VehicleDetailPage() {
                     return 'Previous'
                   })()
                   const statusColor = (() => {
-                    if (r.is_current && !isExpired) return 'bg-emerald-500/15 text-emerald-400'
-                    if (isExpired) return 'bg-red-500/15 text-red-400'
-                    return 'bg-zinc-500/15 text-zinc-400'
+                    if (r.is_current && !isExpired) return 'bg-success-bg text-success'
+                    if (isExpired) return 'bg-danger-bg text-danger'
+                    return 'bg-zinc-500/15 text-muted-foreground'
                   })()
                   return (
                   <tr key={r.id} className="border-b border-border/50 hover:bg-accent/30">
@@ -808,10 +808,10 @@ export default function VehicleDetailPage() {
               <tbody>
                 {components.map(c => {
                   const statusColors = {
-                    active: 'bg-emerald-500/15 text-emerald-400',
-                    needs_replacement: 'bg-amber-500/15 text-amber-400',
-                    replaced: 'bg-zinc-500/15 text-zinc-400',
-                    retired: 'bg-red-500/15 text-red-400',
+                    active: 'bg-success-bg text-success',
+                    needs_replacement: 'bg-warning-bg text-warning',
+                    replaced: 'bg-zinc-500/15 text-muted-foreground',
+                    retired: 'bg-danger-bg text-danger',
                   }
                   const hoursDisplay = c.max_flight_hours
                     ? `${c.flight_hours} / ${c.max_flight_hours}h`
@@ -823,11 +823,11 @@ export default function VehicleDetailPage() {
                       <td className="px-4 py-2 text-foreground capitalize">{(c.component_type || '').replaceAll('_', ' ')}</td>
                       <td className="px-4 py-2 text-foreground hidden md:table-cell">{c.serial_number || '--'}</td>
                       <td className="px-4 py-2">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[c.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[c.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                           {(c.status || '').replaceAll('_', ' ')}
                         </span>
                       </td>
-                      <td className={`px-4 py-2 hidden md:table-cell ${hoursWarning ? 'text-amber-400 font-medium' : 'text-muted-foreground'}`}>
+                      <td className={`px-4 py-2 hidden md:table-cell ${hoursWarning ? 'text-warning font-medium' : 'text-muted-foreground'}`}>
                         {hoursDisplay}
                       </td>
                       <td className="px-4 py-2 text-foreground hidden lg:table-cell">{c.install_date || '--'}</td>

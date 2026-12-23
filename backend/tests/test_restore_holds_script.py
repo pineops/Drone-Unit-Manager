@@ -139,6 +139,33 @@ def test_changed_telemetry_of_a_held_photos_flight_is_refused(tmp_path):
     assert [i["id"] for i in restore_holds.affected_items(*_args(live, new))] == [1]
 
 
+def test_the_same_points_in_another_mix_are_refused(tmp_path):
+    """Points are compared as a multiset: the same count with one point
+    doubled in place of another still differs."""
+    live, new = _pair(tmp_path)
+    for engine in (live[0], new[0]):
+        _add(engine, _photo(), _flight(), PhotoFlight(photo_id=1, flight_id=5))
+    _add(live[1], _point(0), _point(0), _point(1000))
+    _add(new[1], _point(1000), _point(0), _point(1000))
+
+    assert [i["id"] for i in restore_holds.affected_items(*_args(live, new))] == [1]
+
+
+def test_points_are_tallied_in_fixed_memory(tmp_path):
+    """A flight's points become a count and a keyed sum, the way the in-app
+    restore compares them: the points themselves are not kept."""
+    live, _ = _pair(tmp_path)
+    _add(live[1], *[_point(t) for t in range(300)])
+    conn = restore_holds._open(live[3])
+    try:
+        tally = restore_holds._points(conn, {5}, ["timestamp_ms", "lat", "lon"], b"k" * 32)[5]
+    finally:
+        conn.close()
+
+    assert tally.count == 300
+    assert set(vars(tally)) == {"key", "count", "total"}
+
+
 def test_points_with_a_text_flight_id_are_not_passed_over(tmp_path):
     """A restored telemetry file whose flight_id column keeps text: "5" still
     counts as flight 5."""

@@ -39,17 +39,17 @@ const ACTIONS = [
 const DETAILS_VISIBLE_CHARS = 30
 
 const ACTION_COLORS = {
-  create: 'bg-emerald-500/15 text-emerald-400',
-  update: 'bg-blue-500/15 text-blue-400',
-  delete: 'bg-red-500/15 text-red-400',
-  deactivate: 'bg-amber-500/15 text-amber-400',
-  retire: 'bg-amber-500/15 text-amber-400',
-  login: 'bg-violet-500/15 text-violet-400',
-  login_failed: 'bg-red-500/15 text-red-400',
-  password_change: 'bg-violet-500/15 text-violet-400',
-  sync: 'bg-cyan-500/15 text-cyan-400',
-  bulk_approve: 'bg-emerald-500/15 text-emerald-400',
-  bulk_update: 'bg-blue-500/15 text-blue-400',
+  create: 'bg-success-bg text-success',
+  update: 'bg-info-bg text-info',
+  delete: 'bg-danger-bg text-danger',
+  deactivate: 'bg-warning-bg text-warning',
+  retire: 'bg-warning-bg text-warning',
+  login: 'bg-violet-500/15 text-foreground',
+  login_failed: 'bg-danger-bg text-danger',
+  password_change: 'bg-violet-500/15 text-foreground',
+  sync: 'bg-cyan-500/15 text-info',
+  bulk_approve: 'bg-success-bg text-success',
+  bulk_update: 'bg-info-bg text-info',
 }
 
 // Changes arrive as {old, new} pairs, plain values, or bulk and machine
@@ -73,12 +73,12 @@ function ChangeLine({ field, change }) {
       <span className="font-medium text-foreground min-w-[120px]">{field}:</span>
       {isPair(change) ? (
         <>
-          <span className="text-red-400 line-through">{changeText(change.old)}</span>
+          <span className="text-danger line-through">{changeText(change.old)}</span>
           <span className="text-muted-foreground">-&gt;</span>
-          <span className="text-emerald-400">{changeText(change.new)}</span>
+          <span className="text-success">{changeText(change.new)}</span>
         </>
       ) : (
-        <span className="text-emerald-400 break-all">{changeText(change)}</span>
+        <span className="text-success break-all">{changeText(change)}</span>
       )}
     </div>
   )
@@ -425,7 +425,7 @@ export default function AuditLogPage() {
               Showing {(page - 1) * perPage + 1}-{Math.min(page * perPage, total)} of {total}
             </p>
             <div className="flex items-center gap-1">
-              <button
+              <button aria-label="Previous page"
                 onClick={() => setPage(p => Math.max(1, p - 1))}
                 disabled={page <= 1}
                 className="p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30 rounded hover:bg-accent/30"
@@ -435,7 +435,7 @@ export default function AuditLogPage() {
               <span className="text-xs text-muted-foreground px-2">
                 Page {page} of {totalPages}
               </span>
-              <button
+              <button aria-label="Next page"
                 onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                 disabled={page >= totalPages}
                 className="p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30 rounded hover:bg-accent/30"

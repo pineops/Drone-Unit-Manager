@@ -112,7 +112,7 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
               <button onClick={reset} className="hover:text-foreground">Choose different file</button>
             </div>
             {preview.truncated && (
-              <p className="flex items-center gap-1.5 text-xs text-amber-400">
+              <p className="flex items-center gap-1.5 text-xs text-warning">
                 <AlertCircle className="w-3.5 h-3.5" />
                 Only the first {preview.row_count} rows can be imported at once. Split the file to import the rest.
               </p>
@@ -140,11 +140,11 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
                             {field.required ? 'required' : 'optional'}{field.type ? ` · ${field.type}` : ''}
                           </div>
                           {missing && (
-                            <div className="text-[10px] text-red-400 mt-0.5">Pick a column</div>
+                            <div className="text-[10px] text-danger mt-0.5">Pick a column</div>
                           )}
                         </td>
                         <td className="px-3 py-2">
-                          <select
+                          <select aria-label={`Column for ${field.label}`}
                             value={chosen || DONT_MAP}
                             onChange={(e) => setMap(field.key, e.target.value)}
                             className={`w-full px-2 py-1.5 bg-secondary border rounded text-foreground text-sm ${
@@ -180,7 +180,7 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
         {result && (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-foreground">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <CheckCircle2 className="w-5 h-5 text-success" />
               <span className="font-medium">{result.created} record{result.created === 1 ? '' : 's'} created</span>
               {result.skipped > 0 && (
                 <span className="text-xs text-muted-foreground">· {result.skipped} skipped (missing date)</span>
@@ -191,7 +191,7 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
             </div>
             {result.unmatched_names && Object.keys(result.unmatched_names).length > 0 && (
               <div className="border border-amber-500/30 bg-amber-500/5 rounded-lg p-3 text-xs">
-                <div className="flex items-center gap-1 text-amber-400 font-medium mb-1">
+                <div className="flex items-center gap-1 text-warning font-medium mb-1">
                   <AlertCircle className="w-3.5 h-3.5" /> Members not in your roster (attributed to Unknown)
                 </div>
                 <ul className="text-muted-foreground">
@@ -203,7 +203,7 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
             )}
             {result.unmatched_drones && Object.keys(result.unmatched_drones).length > 0 && (
               <div className="border border-amber-500/30 bg-amber-500/5 rounded-lg p-3 text-xs">
-                <div className="flex items-center gap-1 text-amber-400 font-medium mb-1">
+                <div className="flex items-center gap-1 text-warning font-medium mb-1">
                   <AlertCircle className="w-3.5 h-3.5" /> Drones not in your fleet (records skipped for these)
                 </div>
                 <ul className="text-muted-foreground">
@@ -215,7 +215,7 @@ export function ImportMappingModal({ entity, onClose, onComplete }) {
             )}
             {result.errors?.length > 0 && (
               <div className="border border-red-500/30 bg-red-500/5 rounded-lg p-3 text-xs">
-                <div className="flex items-center gap-1 text-red-400 font-medium mb-1">
+                <div className="flex items-center gap-1 text-danger font-medium mb-1">
                   <AlertCircle className="w-3.5 h-3.5" /> Errors
                 </div>
                 <ul className="text-muted-foreground">

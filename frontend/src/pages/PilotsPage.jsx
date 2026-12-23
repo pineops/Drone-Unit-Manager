@@ -306,11 +306,11 @@ export default function PilotsPage() {
 
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-4 mb-4">{error}</div>}
+      {error && <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-4 mb-4">{error}</div>}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input
+          <input aria-label="Search pilots"
             type="text"
             placeholder="Search pilots..."
             value={search}
@@ -371,7 +371,7 @@ export default function PilotsPage() {
                 <td className="px-4 py-3 text-foreground hidden md:table-cell">{p.badge_number || '—'}</td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                    p.status === 'active' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
+                    p.status === 'active' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger'
                   }`}>
                     {p.status}
                   </span>

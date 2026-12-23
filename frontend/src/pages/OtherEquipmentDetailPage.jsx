@@ -111,7 +111,7 @@ export default function OtherEquipmentDetailPage() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-xl font-bold text-foreground">{item.name}</h2>
                   {canManage && (
-                    <button onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
+                    <button aria-label="Edit details" onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
                       <Edit className="w-4 h-4" />
                     </button>
                   )}
@@ -122,7 +122,7 @@ export default function OtherEquipmentDetailPage() {
                   {item.acquired_date && <span>Acquired: {item.acquired_date}</span>}
                   {item.decommissioned_date && <span>Decommissioned: {item.decommissioned_date}</span>}
                 </div>
-                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[item.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[item.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                   {item.status || 'unknown'}
                 </span>
               </>

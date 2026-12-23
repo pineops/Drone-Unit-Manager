@@ -9,25 +9,19 @@ const ThemeContext = createContext(null)
 
 /** @type {Array<{id: string, name: string}>} Available application themes. */
 export const THEMES = [
-  { id: 'dark', name: 'Dark' },
-  { id: 'light', name: 'Light' },
-  { id: 'glass', name: 'Glass' },
-  { id: 'grafana', name: 'Grafana' },
-  { id: 'blue', name: 'Blue' },
-  { id: 'high-contrast', name: 'High Contrast' },
-  { id: 'midnight-slate', name: 'Midnight Slate' },
-  { id: 'ranger-green', name: 'Ranger Green' },
-  { id: 'navy-brass', name: 'Navy Brass' },
-  { id: 'arctic', name: 'Arctic' },
-  { id: 'carbon-amber', name: 'Carbon Amber' },
-  { id: 'night-vision', name: 'Night Vision' },
   { id: 'sandstone', name: 'Sandstone' },
-  { id: 'field-sage', name: 'Field Sage' },
+  { id: 'white-sandstone', name: 'White Sandstone' },
+  { id: 'carbon-amber', name: 'Carbon Amber' },
 ]
 
 // What a new install shows before anyone picks their own. A per-viewer
 // choice in localStorage overrides it; this is only the starting point.
 export const DEFAULT_THEME = 'sandstone'
+
+/** A known theme id, or the default for anything else (a removed theme). */
+export function knownTheme(id) {
+  return THEMES.some(t => t.id === id) ? id : DEFAULT_THEME
+}
 
 /**
  * Provides theme state and setter to the component tree.
@@ -38,7 +32,7 @@ export const DEFAULT_THEME = 'sandstone'
  */
 export function ThemeProvider({ children }) {
   const [currentTheme, setCurrentTheme] = useState(() => {
-    return localStorage.getItem('theme') || DEFAULT_THEME
+    return knownTheme(localStorage.getItem('theme'))
   })
 
   useEffect(() => {
@@ -51,15 +45,21 @@ export function ThemeProvider({ children }) {
    * @param {string} newTheme - Theme ID to activate.
    */
   const setTheme = useCallback(async (newTheme) => {
-    setCurrentTheme(newTheme)
+    setCurrentTheme(knownTheme(newTheme))
     try {
-      await api.patch('/auth/me', { theme: newTheme })
+      await api.patch('/auth/me', { theme: knownTheme(newTheme) })
     } catch {
       // User might not be logged in yet
     }
   }, [])
 
-  const contextValue = useMemo(() => ({ theme: currentTheme, setTheme }), [currentTheme, setTheme])
+  /** Show the signed-in user's saved theme, without saving it again. */
+  const applySavedTheme = useCallback((saved) => {
+    if (saved) setCurrentTheme(knownTheme(saved))
+  }, [])
+
+  const contextValue = useMemo(() => ({ theme: currentTheme, setTheme, applySavedTheme }),
+    [currentTheme, setTheme, applySavedTheme])
 
   return (
     <ThemeContext.Provider value={contextValue}>
@@ -71,7 +71,7 @@ export function ThemeProvider({ children }) {
 /**
  * Hook to access the current theme and theme setter.
  * Must be used within a ThemeProvider.
- * @returns {{ theme: string, setTheme: Function }}
+ * @returns {{ theme: string, setTheme: Function, applySavedTheme: Function }}
  */
 export function useTheme() {
   const ctx = useContext(ThemeContext)

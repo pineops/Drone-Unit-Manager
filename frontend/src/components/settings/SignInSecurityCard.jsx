@@ -82,7 +82,7 @@ function SignInRules() {
       </div>
       <button type="submit" disabled={saving} className={BUTTON_CLASS}>{saving ? 'Saving...' : 'Save Sign-in Settings'}</button>
       {message.text && (
-        <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-emerald-400' : 'text-destructive'}`}>
+        <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-success' : 'text-destructive'}`}>
           {message.text}
         </p>
       )}
@@ -126,7 +126,7 @@ function BlockedAddresses() {
         </ul>
       )}
       {message.text && (
-        <p role={message.ok ? 'status' : 'alert'} className={`text-sm mt-1 ${message.ok ? 'text-emerald-400' : 'text-destructive'}`}>
+        <p role={message.ok ? 'status' : 'alert'} className={`text-sm mt-1 ${message.ok ? 'text-success' : 'text-destructive'}`}>
           {message.text}
         </p>
       )}
@@ -195,7 +195,7 @@ function TrustedAddresses() {
         <button type="submit" className={BUTTON_CLASS}>Trust Address</button>
       </form>
       {message.text && (
-        <p role={message.ok ? 'status' : 'alert'} className={`text-sm mt-1 ${message.ok ? 'text-emerald-400' : 'text-destructive'}`}>
+        <p role={message.ok ? 'status' : 'alert'} className={`text-sm mt-1 ${message.ok ? 'text-success' : 'text-destructive'}`}>
           {message.text}
         </p>
       )}

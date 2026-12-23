@@ -20,12 +20,21 @@ export function TopBar({ title }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
 
+  const currentName = THEMES.find(t => t.id === theme)?.name
+
   useEffect(() => {
     const handler = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   return (
@@ -37,36 +46,44 @@ export function TopBar({ title }) {
         className="group flex items-center gap-2 flex-1 max-w-md px-3 py-1.5 rounded-lg bg-secondary/60 border border-border text-sm text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
         aria-label="Open search"
       >
-        <Search className="w-4 h-4" />
+        <Search className="w-4 h-4" aria-hidden="true" />
         <span className="flex-1 text-left truncate">Search pilots, vehicles, flights…</span>
         <kbd className="hidden sm:inline text-[10px] border border-border rounded px-1.5 py-0.5 bg-background/50">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
 
       <div className="relative shrink-0" ref={ref}>
         <button
+          type="button"
           onClick={() => setOpen(!open)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-controls="theme-menu"
+          aria-label={`Theme: ${currentName}`}
+          className="flex items-center gap-2 px-3 py-1.5 min-h-[24px] rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
         >
-          <Palette className="w-4 h-4" />
-          <span className="hidden sm:inline">{THEMES.find(t => t.id === theme)?.name}</span>
+          <Palette className="w-4 h-4" aria-hidden="true" />
+          <span className="hidden sm:inline">{currentName}</span>
         </button>
 
         {open && (
-          <div className="absolute right-0 top-full mt-1 w-40 bg-popover border border-border rounded-lg shadow-lg py-1 z-50">
+          <ul id="theme-menu" aria-label="Themes" className="absolute right-0 top-full mt-1 w-44 bg-popover border border-border rounded-lg shadow-lg py-1 z-50">
             {THEMES.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => { setTheme(t.id); setOpen(false) }}
-                className={`w-full text-left px-3 py-2 text-sm transition-colors ${
-                  theme === t.id
-                    ? 'text-primary bg-primary/10'
-                    : 'text-popover-foreground hover:bg-accent'
-                }`}
-              >
-                {t.name}
-              </button>
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => { setTheme(t.id); setOpen(false) }}
+                  aria-pressed={theme === t.id}
+                  className={`w-full text-left px-3 py-2 text-sm transition-colors ${
+                    theme === t.id
+                      ? 'text-foreground font-semibold bg-accent'
+                      : 'text-popover-foreground hover:bg-accent'
+                  }`}
+                >
+                  {t.name}
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </header>

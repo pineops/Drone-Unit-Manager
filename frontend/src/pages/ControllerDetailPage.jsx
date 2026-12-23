@@ -156,7 +156,7 @@ export default function ControllerDetailPage() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
                   {canManage && (
-                    <button onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
+                    <button aria-label="Edit details" onClick={startEditing} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent">
                       <Edit className="w-4 h-4" />
                     </button>
                   )}
@@ -166,7 +166,7 @@ export default function ControllerDetailPage() {
                   {controller.model && <span>{controller.model}</span>}
                   <span>S/N: {controller.serial_number}</span>
                 </div>
-                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[controller.status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                <span className={`inline-flex mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[controller.status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                   {controller.status || 'unknown'}
                 </span>
               </>
@@ -178,7 +178,7 @@ export default function ControllerDetailPage() {
       {/* Stats Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400"><User className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info"><User className="w-5 h-5" /></div>
           <div>
             {pilot ? (
               <Link to={`/pilots/${pilot.id}`} className="text-base font-bold text-primary hover:underline">
@@ -191,14 +191,14 @@ export default function ControllerDetailPage() {
           </div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400"><Activity className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success"><Activity className="w-5 h-5" /></div>
           <div>
             <p className="text-base font-bold text-foreground capitalize">{controller.status || 'unknown'}</p>
             <p className="text-xs text-muted-foreground">Status</p>
           </div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400"><Calendar className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning"><Calendar className="w-5 h-5" /></div>
           <div>
             <p className="text-base font-bold text-foreground">{lastMaintenanceDate}</p>
             <p className="text-xs text-muted-foreground">Last Maintenance</p>

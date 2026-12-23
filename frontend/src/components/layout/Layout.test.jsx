@@ -43,7 +43,8 @@ describe('Layout', () => {
       { route: '/pilots', role: 'admin' },
     )
 
-    expect(await screen.findByRole('heading', { name: 'Pilots' })).toBeInTheDocument()
+    // jsdom applies no CSS, so the phone-width and desktop h1 both count here.
+    expect((await screen.findAllByRole('heading', { name: 'Pilots', level: 1 })).length).toBeGreaterThan(0)
     expect(screen.getByText('Pilots child')).toBeInTheDocument()
   })
 

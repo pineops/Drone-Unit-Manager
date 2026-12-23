@@ -66,7 +66,7 @@ export default function FleetHealthPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Fleet Health</h1>
+        <h2 className="text-2xl font-bold text-foreground">Fleet Health</h2>
         <p className="text-sm text-muted-foreground mt-1">Vehicle utilization and battery health overview</p>
       </div>
 
@@ -77,21 +77,21 @@ export default function FleetHealthPage() {
           <div><p className="text-2xl font-bold text-foreground">{summary.total_vehicles}</p><p className="text-xs text-muted-foreground">Vehicles in Service</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400"><Battery className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info"><Battery className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{summary.total_batteries}</p><p className="text-xs text-muted-foreground">Batteries in Service</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400"><Activity className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success"><Activity className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{summary.avg_battery_health == null ? '—' : `${summary.avg_battery_health}%`}</p><p className="text-xs text-muted-foreground">Avg Battery Health</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${summary.total_overdue_maintenance > 0 ? 'bg-red-500/15 text-red-400' : 'bg-emerald-500/15 text-emerald-400'}`}>
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${summary.total_overdue_maintenance > 0 ? 'bg-danger-bg text-danger' : 'bg-success-bg text-success'}`}>
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div><p className="text-2xl font-bold text-foreground">{summary.total_overdue_maintenance}</p><p className="text-xs text-muted-foreground">Overdue Maintenance</p></div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400"><Clock className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning"><Clock className="w-5 h-5" /></div>
           <div><p className="text-2xl font-bold text-foreground">{summary.total_flight_hours}h</p><p className="text-xs text-muted-foreground">Total Flight Hours</p></div>
         </div>
       </div>
@@ -134,11 +134,11 @@ export default function FleetHealthPage() {
                   <td className="px-4 py-2 text-foreground hidden md:table-cell">{v.last_flight || 'Never'}</td>
                   <td className="px-4 py-2">
                     {v.overdue_maintenance > 0 ? (
-                      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-400">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-danger-bg text-danger">
                         {v.overdue_maintenance} overdue
                       </span>
                     ) : (
-                      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-400">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-success-bg text-success">
                         OK
                       </span>
                     )}

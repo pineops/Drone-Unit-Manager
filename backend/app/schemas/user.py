@@ -40,11 +40,7 @@ def _validate_display_name(value: Optional[str]) -> Optional[str]:
 Role = Literal["admin", "supervisor", "pilot", "viewer"]
 
 # The theme ids the app offers (frontend ThemeContext THEMES).
-Theme = Literal[
-    "dark", "light", "glass", "grafana", "blue", "high-contrast", "midnight-slate",
-    "ranger-green", "navy-brass", "arctic", "carbon-amber", "night-vision", "sandstone",
-    "field-sage",
-]
+Theme = Literal["sandstone", "white-sandstone", "carbon-amber"]
 
 
 class UserCreate(BaseModel):

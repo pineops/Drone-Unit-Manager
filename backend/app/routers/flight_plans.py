@@ -15,6 +15,7 @@ from app.deps import DBSession
 from app.routers.auth import require_permission
 from app.services import permissions as permissions_service
 from app.services.audit import log_action
+from app.services.local_time import display_zone, stamped_on_or_after, stamped_on_or_before
 from app.responses import responses
 
 router = APIRouter(prefix="/api/flight-plans", tags=["flight-plans"])
@@ -125,11 +126,16 @@ class FlightPlanOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-def _parse_datetime(value: str) -> datetime:
+def _parse_datetime(value: str, db: Session) -> datetime:
+    """The planned time as a UTC moment. A time with a zone or offset is that
+    moment; one without is the unit's local wall-clock time (display zone)."""
     try:
-        return datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid datetime format: {value}")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=display_zone(db))
+    return parsed.astimezone(timezone.utc)
 
 
 def _resolve(obj_id, cache, db: Session, model):
@@ -197,10 +203,11 @@ def list_flight_plans(
         q = q.filter(FlightPlan.pilot_id == pilot_id)
     if submitted_by_id:
         q = q.filter(FlightPlan.submitted_by_id == submitted_by_id)
+    zone = display_zone(db)
     if date_from:
-        q = q.filter(func.date(FlightPlan.date_planned) >= date_from)
+        q = q.filter(stamped_on_or_after(FlightPlan.date_planned, date_from, zone))
     if date_to:
-        q = q.filter(func.date(FlightPlan.date_planned) <= date_to)
+        q = q.filter(stamped_on_or_before(FlightPlan.date_planned, date_to, zone))
     plans = q.order_by(FlightPlan.date_planned.desc()).offset((page - 1) * per_page).limit(per_page).all()
     # Batch-load referenced pilots, vehicles and users once, then enrich from caches.
     pilot_ids = {p.pilot_id for p in plans if p.pilot_id}
@@ -258,9 +265,10 @@ def _changes_reviewed_content(plan: FlightPlan, update_data: dict) -> bool:
     for key, new in update_data.items():
         if key not in REVIEWED_PLAN_FIELDS:
             continue
-        if isinstance(new, datetime):
-            new = new.replace(tzinfo=None)  # stored as the naive wall time sent
-        if getattr(plan, key) != new:
+        old = getattr(plan, key)
+        if isinstance(new, datetime) and isinstance(old, datetime) and old.tzinfo is None:
+            old = old.replace(tzinfo=timezone.utc)  # stored as naive UTC
+        if old != new:
             return True
     return False
 
@@ -290,11 +298,12 @@ def _apply_status_change(plan: FlightPlan, update_data: dict, user) -> None:
 
 @router.post("", response_model=FlightPlanOut, responses=responses(401, 422))
 def create_flight_plan(data: FlightPlanCreate, db: DBSession, user: CreateUser):
+    permissions_service.require_pilot_choice(db, user, PLANS_EDIT, data.pilot_id)
     _validate_altitude(data.max_altitude_planned)
 
     plan = FlightPlan(
         title=data.title,
-        date_planned=_parse_datetime(data.date_planned),
+        date_planned=_parse_datetime(data.date_planned, db),
         pilot_id=data.pilot_id,
         vehicle_id=data.vehicle_id,
         location=data.location,
@@ -327,10 +336,12 @@ def update_flight_plan(plan_id: int, data: FlightPlanUpdate, db: DBSession, user
     if plan.status not in ("pending", "denied") and user.role != "admin":
         raise HTTPException(status_code=400, detail="Can only edit pending or denied plans")
     update_data = data.model_dump(exclude_unset=True)
+    if "pilot_id" in update_data:
+        permissions_service.require_pilot_choice(db, user, PLANS_EDIT, update_data["pilot_id"], plan.pilot_id)
     _apply_status_change(plan, update_data, user)
     _validate_altitude(update_data.get("max_altitude_planned"))
     if "date_planned" in update_data and update_data["date_planned"] is not None:
-        update_data["date_planned"] = _parse_datetime(update_data["date_planned"])
+        update_data["date_planned"] = _parse_datetime(update_data["date_planned"], db)
     # A decision covered the plan as it was reviewed, so changing what was
     # reviewed sends it back; an approved plan cannot be edited into a
     # different one after the fact.

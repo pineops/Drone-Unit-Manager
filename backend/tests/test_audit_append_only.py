@@ -22,6 +22,7 @@ from app.config import settings as app_settings
 from app.services.audit import log_action
 from app.services.audit_capture import machine_run, seal_all
 from tests.test_schema import _alembic_config
+from tests.age_helpers import restore_upload
 
 TRIGGERS = {"audit_logs_no_update", "audit_logs_no_delete"}
 
@@ -218,8 +219,8 @@ def _env(tmp_path, monkeypatch):
 
 
 def _restore(client, headers, archive):
-    return client.post("/api/backup/import", headers=headers, data={"confirm_restore": CONFIRM_RESTORE_TEXT},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    return client.post("/api/backup/import", headers=headers,
+                       **restore_upload(archive, confirm_restore=CONFIRM_RESTORE_TEXT))
 
 
 def test_restore_keeps_its_own_record_and_the_triggers_hold_after_it(

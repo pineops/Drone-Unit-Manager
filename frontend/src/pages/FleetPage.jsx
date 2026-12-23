@@ -198,12 +198,12 @@ function StatusBadge({ status }) {
     in_use: 'bg-info-bg text-info',
     charging: 'bg-info-bg text-info',
     maintenance: 'bg-warning-bg text-warning',
-    offline: 'bg-zinc-500/15 text-zinc-400',
+    offline: 'bg-zinc-500/15 text-muted-foreground',
     retired: 'bg-danger-bg text-danger',
     damaged: 'bg-danger-bg text-danger',
   }
   return (
-    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-zinc-500/15 text-zinc-400'}`}>
+    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-zinc-500/15 text-muted-foreground'}`}>
       {status || '—'}
     </span>
   )
@@ -252,10 +252,10 @@ const TAB_CONFIGS = {
         const isUrgent = days >= 0 && days < 30
         const isWarning = days >= 30 && days <= 90
         const badgeClass = (() => {
-          if (isExpired) return 'bg-red-900/20 text-red-300'
-          if (isUrgent) return 'bg-red-500/15 text-red-400'
-          if (isWarning) return 'bg-amber-500/15 text-amber-400'
-          return 'bg-emerald-500/15 text-emerald-400'
+          if (isExpired) return 'bg-red-900/20 text-danger'
+          if (isUrgent) return 'bg-danger-bg text-danger'
+          if (isWarning) return 'bg-warning-bg text-warning'
+          return 'bg-success-bg text-success'
         })()
         return (
           <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${badgeClass}`}>
@@ -621,7 +621,7 @@ export default function FleetPage() {
 
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-4 mb-4">{error}</div>}
+      {error && <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-4 mb-4">{error}</div>}
       {/* Tabs */}
       <div className="flex items-center gap-1 border-b border-border pb-2 overflow-x-auto">
         {Object.entries(TAB_CONFIGS).map(([key, cfg]) => {
@@ -646,7 +646,7 @@ export default function FleetPage() {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input
+          <input aria-label={`Search ${config.label.toLowerCase()}`}
             type="text"
             placeholder={`Search ${config.label.toLowerCase()}...`}
             value={search}

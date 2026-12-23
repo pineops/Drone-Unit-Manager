@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.models.sign_in import EmailChange, PasswordReset, SignInLink
 from app.models.user import User
-from app.services import email_codes, sessions as sessions_service, trusted_devices
+from app.services import api_tokens as api_tokens_service, email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
 from app.services.one_time import new_token, token_hash, usable, use_up
 from app.services.sign_in_policy import _aware, now_utc, unlock
@@ -87,6 +87,9 @@ def complete_reset(db: Session, row: PasswordReset, password_hash: str) -> User 
     user = db.get(User, row.user_id)
     user.password_hash = password_hash
     after_password_set(db, user)
+    # A reset means the old password may be known to someone else, so the
+    # account's API keys go with it. An ordinary password change keeps them.
+    api_tokens_service.revoke_owner_tokens(db, user, user, "password reset")
     log_action(db, user.id, user.display_name, "password_reset", "user", user.id, user.username,
                details="Password reset with an emailed link")
     return user

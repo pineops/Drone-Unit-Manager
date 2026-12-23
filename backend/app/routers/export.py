@@ -640,12 +640,12 @@ def export_incidents_csv(
     )
 
 
-def _flight_plan_csv_row(p, db):
-    """One flight-plans-export row."""
+def _flight_plan_csv_row(p, db, local_tz):
+    """One flight-plans-export row; the planned time in the unit's local time."""
     pilot = db.query(Pilot).filter(Pilot.id == p.pilot_id).first() if p.pilot_id else None
     vehicle = db.query(Vehicle).filter(Vehicle.id == p.vehicle_id).first() if p.vehicle_id else None
     return [
-        _csv_safe(p.title), p.date_planned,
+        _csv_safe(p.title), _csv_fmt_local(p.date_planned, local_tz),
         _csv_safe(pilot.full_name) if pilot else "",
         _csv_safe(f"{vehicle.manufacturer} {vehicle.model}") if vehicle else "",
         _csv_safe(p.location or ""), _csv_safe(p.purpose or ""), _csv_safe(p.case_number or ""),
@@ -662,12 +662,12 @@ def export_flight_plans_csv(
     date_from: date | None = None,
     date_to: date | None = None):
     from app.models.flight_approval import FlightPlan
-    from sqlalchemy import func as sqlfunc
+    local_tz = display_zone(db)
     q = db.query(FlightPlan)
     if date_from:
-        q = q.filter(sqlfunc.date(FlightPlan.date_planned) >= date_from)
+        q = q.filter(stamped_on_or_after(FlightPlan.date_planned, date_from, local_tz))
     if date_to:
-        q = q.filter(sqlfunc.date(FlightPlan.date_planned) <= date_to)
+        q = q.filter(stamped_on_or_before(FlightPlan.date_planned, date_to, local_tz))
     plans = _cap_rows(q.order_by(FlightPlan.date_planned.desc()).all(), "flight_plans")
 
     output = io.StringIO()
@@ -677,7 +677,7 @@ def export_flight_plans_csv(
         COL_CASE_NUMBER, "Status", "Max Altitude", "Est Duration (min)", "Notes",
     ])
     for p in plans:
-        writer.writerow(_flight_plan_csv_row(p, db))
+        writer.writerow(_flight_plan_csv_row(p, db, local_tz))
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),

@@ -558,7 +558,7 @@ def test_login_returns_resolved_permissions(client, pilot_user):
 
 
 def test_profile_update_keeps_resolved_permissions(client, pilot_headers):
-    resp = client.patch(ME_URL, headers=pilot_headers, json={"theme": "dark"})
+    resp = client.patch(ME_URL, headers=pilot_headers, json={"theme": "carbon-amber"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["permissions"][FLIGHTS_EDIT] == OWN
 

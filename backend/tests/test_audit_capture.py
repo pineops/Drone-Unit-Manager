@@ -823,12 +823,12 @@ def test_person_bulk_edit_logs_each_flight_with_values(client, db, admin_headers
 
 def test_theme_is_not_recorded(client, db, pilot_user, pilot_headers):
     """A personal display preference, unlike the rest of a user's profile."""
-    assert pilot_user.theme != "light"
-    resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": "light"})
+    assert pilot_user.theme != "white-sandstone"
+    resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": "white-sandstone"})
     assert resp.status_code == 200
 
     db.expire_all()
-    assert db.get(User, pilot_user.id).theme == "light"
+    assert db.get(User, pilot_user.id).theme == "white-sandstone"
     assert _entries(db) == []
 
 

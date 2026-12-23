@@ -89,7 +89,7 @@ function CreateTokenModal({ onCreated, onClose }) {
             Copy this token now. It is shown only once and cannot be recovered later.
           </div>
           <div className="flex gap-2">
-            <input readOnly value={newToken} onFocus={e => e.target.select()}
+            <input aria-label="New API key" readOnly value={newToken} onFocus={e => e.target.select()}
               className="flex-1 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground font-mono text-xs" />
             <button onClick={copyToken} className="px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90" aria-label="Copy token">
               <Copy className="w-4 h-4" />

@@ -19,12 +19,14 @@ const CardHeader = forwardRef(({ className, ...props }, ref) => (
 ))
 CardHeader.displayName = 'CardHeader'
 
-const CardTitle = forwardRef(({ className, ...props }, ref) => (
+const CardTitle = forwardRef(({ className, children, ...props }, ref) => (
   <h3
     ref={ref}
     className={cn('text-lg font-semibold leading-none tracking-tight text-foreground', className)}
     {...props}
-  />
+  >
+    {children}
+  </h3>
 ))
 CardTitle.displayName = 'CardTitle'
 

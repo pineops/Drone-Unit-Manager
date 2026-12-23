@@ -22,6 +22,7 @@ from app.models.user_session import UserSession
 from app.routers.backup import NOT_EXPORTED, build_backup_archive
 from app.services import restore_sign_ins
 from tests.session_auth import cookie_headers, session_cookie
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 ME = "/api/auth/me"
@@ -58,8 +59,8 @@ def test_in_app_restore_ends_every_sign_in_the_restoring_admins_included(
     _seed_sign_ins(db, admin_user.id)
     restoring = session_cookie(admin_user)
 
-    resp = client.post(IMPORT_URL, headers=cookie_headers(restoring), data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    resp = client.post(IMPORT_URL, headers=cookie_headers(restoring),
+                       **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
 
     assert resp.status_code == 200, resp.text
     db.expire_all()

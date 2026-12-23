@@ -484,7 +484,7 @@ export default function AnalyticsPage() {
                   type="button"
                   onClick={() => toggleFilter('pilot', entry.pilot_id)}
                   title={`${entry.pilot_name} - ${entry.percentage}%`}
-                  className={`flex items-center gap-1.5 w-full text-left px-1 py-0.5 rounded text-[11px] transition-colors hover:bg-accent/50 ${
+                  className={`min-h-6 flex items-center gap-1.5 w-full text-left px-1 py-0.5 rounded text-[11px] transition-colors hover:bg-accent/50 ${
                     isSelected ? 'bg-accent/60 font-medium' : ''
                   }`}
                 >
@@ -627,7 +627,11 @@ export default function AnalyticsPage() {
                 >
                   <td className="py-2 text-muted-foreground">{i + 1}</td>
                   <td className="py-2 text-foreground font-medium">
-                    {p.pilot_name}
+                    <button type="button" aria-pressed={isSelected}
+                      onClick={e => { e.stopPropagation(); toggleFilter('pilot', p.pilot_id) }}
+                      className="text-left font-medium hover:underline focus-visible:underline">
+                      {p.pilot_name}
+                    </button>
                     {isSelected && (
                       <span className="ml-2 inline-block w-2 h-2 bg-indigo-500 rounded-full" />
                     )}
@@ -635,7 +639,7 @@ export default function AnalyticsPage() {
                   <td className="py-2 text-right text-foreground">
                     {p.hours.toFixed(1)}
                     {hasActiveFilter && filteredPilotHours?.[p.pilot_name] && (
-                      <span className="text-indigo-400 ml-1 text-xs">
+                      <span className="text-info ml-1 text-xs">
                         ({filteredPilotHours[p.pilot_name].hours.toFixed(1)})
                       </span>
                     )}
@@ -643,7 +647,7 @@ export default function AnalyticsPage() {
                   <td className="py-2 text-right text-muted-foreground">
                     {p.flight_count}
                     {hasActiveFilter && filteredPilotHours?.[p.pilot_name] && (
-                      <span className="text-indigo-400 ml-1 text-xs">
+                      <span className="text-info ml-1 text-xs">
                         ({filteredPilotHours[p.pilot_name].count})
                       </span>
                     )}
@@ -696,7 +700,7 @@ export default function AnalyticsPage() {
           {filters.pilot && (
             <button
               onClick={() => toggleFilter('pilot', filters.pilot)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-500/15 text-indigo-400 rounded-full text-xs font-medium hover:bg-indigo-500/25 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-500/15 text-info rounded-full text-xs font-medium hover:bg-indigo-500/25 transition-colors"
             >
               Pilot: {pilotNameById(filters.pilot)}
               <X size={12} />
@@ -705,7 +709,7 @@ export default function AnalyticsPage() {
           {filters.year && (
             <button
               onClick={() => toggleFilter('year', filters.year)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-500/15 text-blue-400 rounded-full text-xs font-medium hover:bg-blue-500/25 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-info-bg text-info rounded-full text-xs font-medium hover:bg-blue-500/25 transition-colors"
             >
               Year: {filters.year}
               <X size={12} />
@@ -714,7 +718,7 @@ export default function AnalyticsPage() {
           {filters.purpose && (
             <button
               onClick={() => toggleFilter('purpose', filters.purpose)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500/15 text-emerald-400 rounded-full text-xs font-medium hover:bg-emerald-500/25 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-success-bg text-success rounded-full text-xs font-medium hover:bg-emerald-500/25 transition-colors"
             >
               Purpose: {filters.purpose}
               <X size={12} />
@@ -722,7 +726,7 @@ export default function AnalyticsPage() {
           )}
           <button
             onClick={clearFilters}
-            className="ml-auto px-3 py-1.5 bg-red-500/15 text-red-400 rounded-lg text-sm font-medium hover:bg-red-500/25 transition-colors"
+            className="ml-auto px-3 py-1.5 bg-danger-bg text-danger rounded-lg text-sm font-medium hover:bg-red-500/25 transition-colors"
           >
             Clear Filters
           </button>
