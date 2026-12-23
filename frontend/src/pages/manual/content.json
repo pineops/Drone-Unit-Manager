@@ -2954,7 +2954,8 @@
           "Open **Settings** and stay on the **General** tab.",
           "Find **Backup & Restore**.",
           "Tick **Include telemetry data** to keep the flight paths too. Leave it unticked for a smaller file.",
-          "Choose **Export Backup**. A file ending in .zip.age downloads. While it builds, the button shows how much has arrived."
+          "Choose **Export Backup**. The server builds the backup and the card shows what it is saving. A backup with telemetry can take several minutes; you can leave the page or refresh it, and the card picks the export up again.",
+          "When the card shows **Backup ready**, choose **Download**. A file ending in .zip.age downloads."
         ],
         "image": {
           "src": "/manual-pictures/backup-in-app-backup.png",

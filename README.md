@@ -287,7 +287,7 @@ The application has built-in backup with no container stop. A restore runs on th
 
 ### Backup (in-app)
 
-Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The download is a ZIP containing every table as JSON plus all uploaded files, encrypted with [age](https://age-encryption.org) to the backup public key set on that page (`.zip.age`); Export Backup stays off until a key is set. Only the matching secret key, kept off the server, can open it.
+Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The server builds the backup in the background and the page shows its progress; leaving or refreshing the page does not stop it. When it is ready, click **Download**. Only the newest export is kept on the server, until the next export or a restart. The download is a ZIP containing every table as JSON plus all uploaded files, encrypted with [age](https://age-encryption.org) to the backup public key set on that page (`.zip.age`); Export Backup stays off until a key is set. Only the matching secret key, kept off the server, can open it.
 
 The export is admin-only and audit-logged.
 

@@ -39,7 +39,7 @@ def test_export_sends_bytes_before_the_archive_is_finished(db, telemetry_db, tmp
     release = threading.Event()
     original = backup_router._write_telemetry
 
-    def held(zf, expected):
+    def held(zf, expected, report=None):
         assert release.wait(10), "test never released the telemetry step"
         return original(zf, expected)
 

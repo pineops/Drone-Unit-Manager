@@ -51,6 +51,11 @@ without it every visitor shares the proxy's address.
   purposes and refreshing a flight from Skydio now need the Settings area. Check each key on Settings, API Tokens after the upgrade. Users,
   sign-in security, settings and backups are new opt-ins, off for every
   existing key. A backup from before 4.1.0 restores its keys the same way.
+- **Export Backup runs in the background.** The page shows its progress and
+  a **Download** button when it is ready, and refreshing the page no longer
+  loses it. The finished file waits in `backups/exports` in the data folder
+  until the next export or a restart. Scripts can keep using
+  `GET /api/backup/export`, which still streams the backup.
 
 ## 4.0.0: what changes on upgrade
 

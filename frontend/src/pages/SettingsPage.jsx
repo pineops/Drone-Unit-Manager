@@ -11,6 +11,7 @@ import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
 import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
 import SignInSecurityCard from '@/components/settings/SignInSecurityCard'
 import OutsideServicesCard from '@/components/settings/OutsideServicesCard'
+import BackupExport from '@/components/settings/BackupExport'
 import { ADDRESS_LOOKUP, OFF_MESSAGES } from '@/lib/outsideServices'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
@@ -155,9 +156,6 @@ function SettingsTabs() {
   // nothing typed early is wiped when the loaded value replaces it.
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [exporting, setExporting] = useState(false)
-  const [exportedBytes, setExportedBytes] = useState(0)
-  const [includeTelemetry, setIncludeTelemetry] = useState(false)
 
   // Automated backup state
   const [backupStatus, setBackupStatus] = useState(null)
@@ -1162,36 +1160,7 @@ function SettingsTabs() {
               <p id="backup-public-key-error" role="alert" className="text-xs text-destructive mt-1">{backupKeyError}</p>
             )}
           </div>
-          <label className="flex items-center gap-2 mb-4 cursor-pointer">
-            <input type="checkbox" checked={includeTelemetry} onChange={e => setIncludeTelemetry(e.target.checked)} className="rounded border-border" />
-            <span className="text-sm text-foreground">Include telemetry data</span>
-            <span className="text-xs text-muted-foreground">(flight GPS/altitude/speed — can be very large)</span>
-          </label>
-          <button
-            onClick={async () => {
-              setExporting(true)
-              setExportedBytes(0)
-              try {
-                // No timeout: a full backup with telemetry runs for minutes,
-                // so the 30s default aborted any sizeable backup. The archive
-                // streams while it is built, so show how much has arrived.
-                // The restore path in SetupPage does the same for the same reason.
-                await api.download(`/backup/export?include_telemetry=${includeTelemetry}`,
-                  { timeout: 0, onProgress: setExportedBytes })
-                toast.success('Backup exported successfully')
-              } catch (err) { toast.error(err.message) }
-              finally { setExporting(false) }
-            }}
-            disabled={exporting || !backupStatus?.public_key}
-            aria-describedby={backupStatus?.public_key ? undefined : 'backup-export-needs-key'}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
-          >
-            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-            {exporting ? `Exporting... ${(exportedBytes / (1024 * 1024)).toFixed(1)} MB` : 'Export Backup'}
-          </button>
-          {backupStatus && !backupStatus.public_key && (
-            <p id="backup-export-needs-key" className="text-xs text-muted-foreground mt-2">Set and save the backup public key first.</p>
-          )}
+          <BackupExport hasKey={Boolean(backupStatus?.public_key)} />
         </div>
     )
   }

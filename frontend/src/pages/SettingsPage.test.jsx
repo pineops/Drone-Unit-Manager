@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { withPermissions } from '@/test/permissions'
@@ -48,13 +48,6 @@ const PILOTS = [
 
 // A made-up age public key (age1 and 58 bech32 characters).
 const PUBLIC_KEY = 'age1' + 'q'.repeat(58)
-
-// The export button, once the backup status has loaded and enabled it.
-async function exportButton() {
-  const button = await screen.findByRole('button', { name: /Export Backup/i })
-  await waitFor(() => expect(button).toBeEnabled())
-  return button
-}
 
 const PURPOSE_ROWS = [
   { id: 1, name: 'Patrol', flight_count: 12 },
@@ -410,57 +403,6 @@ describe('SettingsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(posted).toEqual({ name: 'Night Ops' })
-  })
-
-  // The manual backup failed with a timeout while the 3am scheduled one worked,
-  // because the scheduled job calls the archive builder in-process and never
-  // crosses HTTP. build_backup_archive assembles every table and every uploaded
-  // file before the first byte is sent, so the client's 30s default aborted it.
-  //
-  // Spied rather than driven through MSW: the default timeout is 30 seconds, so
-  // no test can wait long enough to observe the abort. What matters is that the
-  // call site opts out, and that is only visible in the arguments.
-  it('takes a backup without the default request timeout', async () => {
-    const { api } = await import('@/api/client')
-    const spy = vi.spyOn(api, 'download').mockResolvedValue(undefined)
-    try {
-      mockMount()
-      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
-      await screen.findByText('Settings')
-
-      await user.click(await exportButton())
-
-      expect(spy).toHaveBeenCalledTimes(1)
-      const [path, options] = spy.mock.calls[0]
-      expect(path).toMatch(/^\/backup\/export/)
-      expect(options).toMatchObject({ timeout: 0 })
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  // The archive streams while it is built, so a long backup shows how much has
-  // arrived instead of a spinner with no sign of life.
-  it('shows how much of the backup has downloaded', async () => {
-    const { api } = await import('@/api/client')
-    let report
-    let finish
-    const spy = vi.spyOn(api, 'download').mockImplementation((_path, options) => {
-      report = options.onProgress
-      return new Promise(resolve => { finish = resolve })
-    })
-    try {
-      mockMount()
-      const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
-      await screen.findByText('Settings')
-      await user.click(await exportButton())
-
-      act(() => report(5 * 1024 * 1024))
-      expect(await screen.findByText(/5\.0 MB/)).toBeInTheDocument()
-      await act(async () => finish())
-    } finally {
-      spy.mockRestore()
-    }
   })
 
   // Every backup is encrypted to the backup public key, so there is nothing

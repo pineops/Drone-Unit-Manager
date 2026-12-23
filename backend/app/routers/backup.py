@@ -24,7 +24,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from sqlalchemy import func, inspect as sa_inspect, text
@@ -228,8 +229,11 @@ def build_backup_archive(db: Session, include_telemetry: bool = False) -> tuple[
     return spooled, manifest
 
 
-def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> dict:
+def write_backup_archive(db: Session, out, include_telemetry: bool = False, progress=None) -> dict:
     """Write a full backup ZIP to the file object ``out`` and return the manifest.
+
+    ``progress``, when given, is called with a dict naming the step
+    (database, telemetry, files) and, for the last two, ``done`` of ``total``.
 
     The ZIP contains manifest.json, database.json, optionally telemetry.json,
     and every uploaded file under 'uploads/...'. ``out`` need not be seekable:
@@ -237,6 +241,8 @@ def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> d
     be sent while it is being built. This is the reusable core shared by the
     download endpoint and the scheduled backup job.
     """
+    report = progress or (lambda _state: None)
+    report({"step": "database"})
     database, table_counts = _serialize_database(db)
     manifest = {
         "app_version": APP_VERSION,
@@ -262,16 +268,19 @@ def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> d
         zf.writestr(DATABASE_FILE, json.dumps(database, cls=_BackupEncoder))
 
         if include_telemetry:
-            _write_telemetry(zf, telemetry_count)
+            _write_telemetry(zf, telemetry_count, report)
 
         # Add uploaded files
         upload_dir = str(app_settings.UPLOAD_DIR)
+        files = []
         if os.path.exists(upload_dir):
             for dirpath, _, filenames in os.walk(upload_dir):
-                for fname in filenames:
-                    full_path = os.path.join(dirpath, fname)
-                    arc_name = "uploads/" + os.path.relpath(full_path, upload_dir).replace("\\", "/")
-                    zf.write(full_path, arc_name)
+                files.extend(os.path.join(dirpath, fname) for fname in filenames)
+        report({"step": "files", "done": 0, "total": len(files)})
+        for done, full_path in enumerate(files, start=1):
+            arc_name = "uploads/" + os.path.relpath(full_path, upload_dir).replace("\\", "/")
+            zf.write(full_path, arc_name)
+            report({"step": "files", "done": done, "total": len(files)})
 
     return manifest
 
@@ -380,7 +389,7 @@ def _get_columns(model_class):
 TELEMETRY_BATCH = 5000
 
 
-def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
+def _write_telemetry(zf: zipfile.ZipFile, expected: int, report=None) -> int:
     """Write telemetry_points into the archive one row at a time.
 
     This used to load every row into memory as ORM objects, convert them into a
@@ -394,6 +403,8 @@ def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
     """
     columns = _get_columns(TelemetryPoint)
     written = 0
+    report = report or (lambda _state: None)
+    report({"step": "telemetry", "done": 0, "total": expected})
     tel_db = _telemetry_session()
     try:
         # force_zip64: writing to a stream means the size is not known when the
@@ -410,10 +421,13 @@ def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
                 record = {col: getattr(row, col) for col in columns}
                 handle.write(json.dumps(record, cls=_BackupEncoder).encode("utf-8"))
                 written += 1
+                if written % TELEMETRY_BATCH == 0:
+                    report({"step": "telemetry", "done": written, "total": expected})
                 # Without this the session keeps every row it has seen, which is
                 # the leak this function exists to remove.
                 tel_db.expunge(row)
             handle.write(b"]")
+        report({"step": "telemetry", "done": written, "total": expected})
     finally:
         tel_db.close()
     logger.info("  Exported telemetry_points: %d rows", written)
@@ -718,15 +732,9 @@ def _remove_uploads_not_in(upload_dir: str, keep: set[str]) -> None:
         logger.info("Removed %d uploads not in the backup", removed)
 
 
-@router.get("/export", responses=responses(409, 500))
-def export_backup(
-    db: DBSession,
-    admin: AdminUser,
-    include_telemetry: bool = False,
-):
-    """Export a full backup, encrypted with age to the backup public key (409
-    when none is set)."""
-    from app.services.audit import log_action
+def _export_recipient(db: Session) -> str:
+    """The backup public key an export encrypts to, after checking one is set
+    (409) and age is installed (500)."""
     from app.services.backup_jobs import get_backup_public_key
     recipient = get_backup_public_key(db)
     if not recipient:
@@ -737,6 +745,81 @@ def export_backup(
     except age_crypto.AgeError:
         logger.error("Backup export refused: %s", age_crypto.AGE_MISSING)
         raise HTTPException(500, "Backups cannot be encrypted on this server. Details are in the server log.")
+    return recipient
+
+
+class ExportJobRequest(BaseModel):
+    """Options for an export job."""
+    include_telemetry: bool = False
+
+
+@router.post("/export-jobs", responses=responses(409, 500))
+def start_export_job(data: ExportJobRequest, db: DBSession, admin: AdminUser):
+    """Start a backup export in the background and return its job id at once.
+    Poll /export-jobs/{id}, then download from /export-jobs/{id}/download."""
+    from app.services import backup_export
+    from app.services.audit import log_action
+    recipient = _export_recipient(db)
+    try:
+        job_id = backup_export.start(recipient, data.include_telemetry)
+    except backup_export.ExportRunning:
+        raise HTTPException(409, "A backup export is already running. Wait for it to finish.")
+    except backup_export.RestoreRunning:
+        raise HTTPException(409, "A restore is in progress. Export a backup after it finishes.")
+    logger.info("Backup export job started by user %s (include_telemetry=%s)",
+                admin.display_name, data.include_telemetry)
+    log_action(db, admin.id, admin.display_name, "export", "backup",
+               details=f"include_telemetry={data.include_telemetry}")
+    db.commit()
+    return {"job_id": job_id}
+
+
+@router.get("/export-jobs/current")
+def current_export_job(admin: AdminUser):
+    """The newest export job, running or finished, so a page opened later or
+    refreshed picks it up again. ``job`` is null when there is none."""
+    from app.services import backup_export
+    return {"job": backup_export.current()}
+
+
+@router.get("/export-jobs/{job_id}", responses=responses(404))
+def get_export_job(job_id: str, admin: AdminUser):
+    """An export job's status: running (with progress), done (with the file's
+    name and size) or failed."""
+    from app.services import backup_export
+    job = backup_export.get(job_id)
+    if not job:
+        raise HTTPException(404, "Export not found")
+    return job
+
+
+@router.get("/export-jobs/{job_id}/download", responses=responses(404, 409, 410))
+def download_export_job(job_id: str, admin: AdminUser):
+    """The finished, encrypted backup of an export job."""
+    from app.services import backup_export
+    job = backup_export.get(job_id)
+    if not job:
+        raise HTTPException(404, "Export not found")
+    if job["status"] != "done":
+        raise HTTPException(409, "This export has not finished." if job["status"] == "running"
+                            else "This export failed. Start a new one.")
+    path = backup_export.file_for(job_id)
+    if not path:
+        raise HTTPException(410, "This export was replaced by a newer one. Download that one, or start another.")
+    return FileResponse(path, media_type="application/octet-stream", filename=job["result"]["filename"])
+
+
+@router.get("/export", responses=responses(409, 500))
+def export_backup(
+    db: DBSession,
+    admin: AdminUser,
+    include_telemetry: bool = False,
+):
+    """Export a full backup, encrypted with age to the backup public key (409
+    when none is set), streamed as it is built. The Settings page uses the
+    export job below instead; this stays for scripts."""
+    from app.services.audit import log_action
+    recipient = _export_recipient(db)
     logger.info("Backup export started by user %s (include_telemetry=%s)", admin.display_name, include_telemetry)
     log_action(db, admin.id, admin.display_name, "export", "backup",
                details=f"include_telemetry={include_telemetry}")
@@ -1422,6 +1505,11 @@ async def import_backup(request: Request):
 
         # No sync or scheduled backup may run while tables are being replaced.
         with sync_guard_http(), restoring():
+            # An export reading the tables while they are replaced would hold
+            # a mix of old and new data.
+            from app.services import backup_export
+            if backup_export.is_running():
+                raise HTTPException(409, "A backup export is running. Restore after it finishes.")
             return await run_in_threadpool(_restore_archive, db, content, principal, confirm_holds,
                                            confirm_restore, secret_key)
     finally:

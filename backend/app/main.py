@@ -207,6 +207,10 @@ async def lifespan(app: FastAPI):
     # to read out of container logs.
     from app.routers.backup import init_install_token
     init_install_token()
+    # Export jobs do not outlive the process, so their files from a run that
+    # has gone are removed.
+    from app.services.backup_export import clear_leftovers
+    clear_leftovers()
     start_scheduler()
     try:
         yield
