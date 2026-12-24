@@ -193,6 +193,19 @@ def _check_layout(key: str, value: str) -> None:
         raise HTTPException(422, "Layout must be {\"order\": [tile ids], \"hidden\": [tile ids]}") from None
 
 
+def _check_backup_public_key(key: str, value: str) -> None:
+    """Refuse a backup public key age cannot encrypt to. age-keygen 1.4 and later
+    make a post-quantum key unless told -pq=false, so that one gets its own message."""
+    key_text = value.strip()
+    if key != "backup_public_key" or not key_text or valid_recipient(key_text):
+        return
+    if key_text.lower().startswith("age1pq1"):
+        raise HTTPException(422, "This is a post-quantum age public key (age1pq1...), which backups cannot use. "
+                                 "Make a classic key pair with age-keygen -pq=false and paste its public key")
+    raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
+                             "and digits, copied exactly as age-keygen printed it")
+
+
 def _check_value(key: str, value: str) -> None:
     """Refuse a value the key cannot hold (422)."""
     _check_idle_lock(key, value)
@@ -204,9 +217,7 @@ def _check_value(key: str, value: str) -> None:
         _check_weather_thresholds(value)
     if key == "org_name" and not value.strip():
         raise HTTPException(422, "Organization name is required")
-    if key == "backup_public_key" and value.strip() and not valid_recipient(value.strip()):
-        raise HTTPException(422, "The backup public key must be an age public key: age1 followed by 58 letters "
-                                 "and digits, copied exactly as age-keygen printed it")
+    _check_backup_public_key(key, value)
 
 
 def _plain_value(setting: Setting) -> str | None:

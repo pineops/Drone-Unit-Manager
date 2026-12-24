@@ -1158,7 +1158,7 @@ function SettingsTabs() {
               </button>
             </div>
             <p id="backup-public-key-help" className="text-xs text-muted-foreground mt-1">
-              Make a key pair on another computer with <code className="text-foreground">age-keygen</code> and paste the public key (it starts with age1) here. Scheduled backups do not run until a key is set.
+              Make a key pair on another computer with <code className="text-foreground">age-keygen -pq=false</code> and paste the public key (it starts with age1) here. Scheduled backups do not run until a key is set.
             </p>
             {backupKeyError && (
               <p id="backup-public-key-error" role="alert" className="text-xs text-destructive mt-1">{backupKeyError}</p>

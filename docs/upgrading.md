@@ -135,8 +135,13 @@ upgrading, and do the steps under "Before you upgrade" first. Going back to
      upgrade, the health page says why (see "If email is not working" below).
 3. **Make a backup key pair.** Backups are now always encrypted with
    [age](https://age-encryption.org). On another computer, run
-   `age-keygen -o dum-backup-key.txt`. The file holds the secret key; the
-   public key (it starts with `age1`) is printed. After the upgrade, paste
+   `age-keygen -pq=false -o dum-backup-key.txt`. `-pq=false` asks for a
+   classic key: without it, age-keygen 1.4 and later make a post-quantum key
+   (its public key starts with `age1pq1` and runs to about 2,000 characters),
+   which the app refuses. An older age-keygen that answers
+   `flag provided but not defined: -pq` already makes classic keys: run it
+   without `-pq=false`. The file holds the secret key; the public key (it
+   starts with `age1`, 62 characters) is printed. After the upgrade, paste
    the public key in Settings, General, Backup & Restore, **Backup public
    key**. Keep the secret key file off the server, somewhere you can reach if
    the server is lost: without it no backup can be restored.

@@ -162,8 +162,10 @@ A backup has two parts, kept in different places:
   never beside the backups. Saved email and Skydio passwords inside a backup can be read only with the
   `SECRETS_KEY` in use when it was made, and the backup itself only with the age secret key.
 
-**Once: the backup key pair.** On another computer, not the server: `age-keygen -o dum-backup-key.txt`. It prints the
-public key (it starts with `age1`). Paste the public key in Settings, General, Backup & Restore, **Backup public
+**Once: the backup key pair.** On another computer, not the server: `age-keygen -pq=false -o dum-backup-key.txt`. It
+prints the public key (it starts with `age1`, 62 characters). `-pq=false` asks for a classic key: without it,
+age-keygen 1.4 and later make a post-quantum key (`age1pq1...`, about 2,000 characters), which the app refuses. An older
+age-keygen that answers `flag provided but not defined: -pq` already makes classic keys: run it without `-pq=false`. Paste the public key in Settings, General, Backup & Restore, **Backup public
 key**, and keep the file (the secret key) in the password manager. The server can then encrypt backups but not read
 them.
 
