@@ -803,7 +803,7 @@ Setup: staging upgraded from 3.7.2 with a copy of production data, a working mai
 - [ ] Change the SMTP host without entering a password; before saving, the Password field says saving clears it; after saving, the saved-password hint is gone and the test fails until the password is entered again
 
 ### 47.3 Backup key and downloads
-- [ ] On the second computer run `age-keygen -o dum-backup-key.txt`; note the public key it prints
+- [ ] On the second computer run `age-keygen -pq=false -o dum-backup-key.txt`; note the public key it prints
 - [ ] Settings, General, Backup & Restore: Export Backup is off and says to set the key first
 - [ ] Paste a wrong value in Backup public key and choose Save Key; the error is shown in words under the field and read out by a screen reader
 - [ ] Paste the real public key and save; Export Backup turns on; the download is named `drone_unit_manager_backup_<date>.zip.age`
@@ -1038,6 +1038,7 @@ Setup: two plain-http instances on one test host, production on port 3014 and st
 - [ ] A 3.7.2 backup whose SMTP password starts with `v2.` restores in 4.0.0, and **Send Test Email** works without entering the password again
 - [ ] In **Integrations**, a new SMTP host saved with the same password typed again keeps the password (test email works); after **Save**, the password field is empty
 - [ ] **Backup public key** refuses an age public key with one character changed, saying to copy it exactly as age-keygen printed it; the key as printed saves
+- [ ] **Backup public key** refuses a post-quantum key (`age1pq1...`, made by age-keygen 1.4 without `-pq=false`), saying to make a classic key pair with `age-keygen -pq=false`
 
 ### 52.5 Email addresses
 - [ ] Two accounts share one confirmed address: **Forgot password** sends one email per account, each naming its account

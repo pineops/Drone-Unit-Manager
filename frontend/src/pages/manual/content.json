@@ -2935,7 +2935,7 @@
         "summary": "Every backup is locked so only a key you keep opens it. You make the key pair once, give the app the public half, and keep the secret half safe away from the server. Admins only.",
         "steps": [
           "On a computer other than the server, install the free age tool (age-encryption.org).",
-          "Run **age-keygen -o dum-backup-key.txt**. It prints the public key, which starts with age1.",
+          "Run **age-keygen -pq=false -o dum-backup-key.txt**. It prints the public key, which starts with age1.",
           "In **Settings**, on the **General** tab, find **Backup & Restore**. Paste the public key into **Backup public key** and choose **Save Key**.",
           "Keep dum-backup-key.txt where you keep other important passwords, not on the server. It holds the secret key, which starts with AGE-SECRET-KEY-1."
         ],
@@ -2943,7 +2943,8 @@
           "Without the secret key no backup can be restored, and nobody can recover it for you.",
           "The app holds only the public key. It can lock backups but cannot open them, so a copy of the server does not open them either.",
           "Until a public key is saved, **Export Backup** stays off and daily backups do not run.",
-          "The public key ends in a check that catches a mistyped or missing character. If **Save Key** refuses it, copy it again exactly as age-keygen printed it."
+          "The public key ends in a check that catches a mistyped or missing character. If **Save Key** refuses it, copy it again exactly as age-keygen printed it.",
+          "**-pq=false** asks for a classic key. Without it, age-keygen 1.4 and later make a post-quantum key, which starts with age1pq1 and runs to about 2,000 characters; the app cannot use it. An older age-keygen that does not know -pq already makes the classic kind: run it without -pq=false."
         ]
       },
       {

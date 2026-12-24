@@ -102,6 +102,16 @@ def test_a_mistyped_public_key_is_refused_when_saved(client, admin_headers):
     assert "age public key" in resp.json()["detail"]
 
 
+def test_a_post_quantum_public_key_is_refused_with_the_classic_key_command(client, admin_headers):
+    """age-keygen 1.4 makes a post-quantum key by default; age in the image cannot use it."""
+    resp = client.put("/api/settings", headers=admin_headers,
+                      json={"key": "backup_public_key", "value": "age1pq1" + "q" * 1952})
+    assert resp.status_code == 422
+    assert "post-quantum" in resp.json()["detail"]
+    assert "age-keygen -pq=false" in resp.json()["detail"]
+    assert client.get("/api/backup/status", headers=admin_headers).json()["public_key"] == ""
+
+
 def test_the_public_key_setting_is_validated(client, admin_headers, age_keys):
     bad = client.put("/api/settings", headers=admin_headers, json={"key": "backup_public_key", "value": "age1x"})
     assert bad.status_code == 422
