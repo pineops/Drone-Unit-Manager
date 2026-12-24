@@ -170,6 +170,17 @@
   color: var(--popover-fg);
 }
 
+/* Map credits in the theme's colors, at 4.5:1 or more on every theme;
+   Leaflet's own colors were made for a white page. */
+.leaflet-container .leaflet-control-attribution {
+  background: var(--card);
+  color: var(--muted-fg);
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--card-fg);
+  text-decoration: underline;
+}
+
 /* Borders take the theme's border color unless a class gives another. In the
    base layer, so border color classes (border-primary, border-red-500) win. */
 @layer base {

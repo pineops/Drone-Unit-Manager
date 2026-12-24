@@ -629,7 +629,7 @@ export default function AnalyticsPage() {
                   <td className="py-2 text-foreground font-medium">
                     <button type="button" aria-pressed={isSelected}
                       onClick={e => { e.stopPropagation(); toggleFilter('pilot', p.pilot_id) }}
-                      className="text-left font-medium hover:underline focus-visible:underline">
+                      className="min-h-6 text-left font-medium hover:underline focus-visible:underline">
                       {p.pilot_name}
                     </button>
                     {isSelected && (

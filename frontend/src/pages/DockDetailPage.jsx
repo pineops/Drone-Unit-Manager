@@ -181,7 +181,7 @@ export default function DockDetailPage() {
           <div className="relative z-0" style={{ height: 300 }}>
             <MapContainer center={[Number(dock.lat), Number(dock.lon)]} zoom={15} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
               <MapTiles />
-              <Marker position={[Number(dock.lat), Number(dock.lon)]} />
+              <Marker position={[Number(dock.lat), Number(dock.lon)]} alt="Dock location" />
             </MapContainer>
           </div>
         </div>
