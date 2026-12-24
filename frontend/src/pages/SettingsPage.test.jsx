@@ -765,6 +765,33 @@ describe('SettingsPage settings fixes', () => {
     expect(screen.queryByText(/^Drone Unit Manager \d/)).toBeNull()
   })
 
+  it('sets a user active or inactive from a select that shows both choices', async () => {
+    const bodies = []
+    mockMount({
+      users: () => HttpResponse.json([
+        { id: 1, username: 'admin', display_name: 'Admin User', role: 'admin', is_active: true },
+        { id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: true },
+      ]),
+    })
+    server.use(
+      http.get('/api/permissions', () => HttpResponse.json({ registry: [], values: {} })),
+      http.patch('/api/auth/users/2', async ({ request }) => {
+        const body = await request.json()
+        bodies.push(body)
+        return HttpResponse.json({ id: 2, username: 'jpilot', display_name: 'Jamie Pilot', role: 'pilot', is_active: body.is_active })
+      }),
+    )
+    const { user } = renderWithProviders(<SettingsPage />, { role: 'admin' })
+    await user.click(await screen.findByRole('button', { name: 'Users' }))
+    const status = await screen.findByRole('combobox', { name: 'Status for jpilot' })
+    expect(within(status).getAllByRole('option').map(o => o.textContent)).toEqual(['Active', 'Inactive'])
+    expect(status).toHaveValue('active')
+
+    await user.selectOptions(status, 'inactive')
+    await waitFor(() => expect(bodies).toEqual([{ is_active: false }]))
+    expect(status).toHaveValue('inactive')
+  })
+
   describe('Edit User', () => {
     const openEdit = async (user, name) => {
       await user.click(await screen.findByRole('button', { name: 'Users' }))

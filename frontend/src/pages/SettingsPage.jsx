@@ -563,9 +563,10 @@ function SettingsTabs() {
     })
   }
 
-  const handleToggleActive = async (u) => {
+  const handleSetActive = async (u, isActive) => {
+    if (isActive === u.is_active) return
     try {
-      const updated = await api.patch(`/auth/users/${u.id}`, { is_active: !u.is_active })
+      const updated = await api.patch(`/auth/users/${u.id}`, { is_active: isActive })
       setUsers(users.map(x => x.id === u.id ? updated : x))
     } catch (err) { toast.error(err.message) }
   }
@@ -803,10 +804,13 @@ function SettingsTabs() {
                         </select>
                       </td>
                       <td className="px-3 py-2">
-                        <button onClick={() => handleToggleActive(u)} disabled={u.id === currentUser?.id}
-                          className={`min-h-6 px-2 py-0.5 rounded-full text-xs font-medium ${u.is_active ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger'} disabled:opacity-50`}>
-                          {u.is_active ? 'Active' : 'Disabled'}
-                        </button>
+                        {/* A select, not a toggle, so both choices are visible before picking. */}
+                        <select aria-label={`Status for ${u.username}`} value={u.is_active ? 'active' : 'inactive'}
+                          onChange={e => handleSetActive(u, e.target.value === 'active')} disabled={u.id === currentUser?.id}
+                          className="px-2 py-1 bg-secondary border border-border rounded text-xs text-foreground disabled:opacity-50">
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex items-center justify-end gap-1">
