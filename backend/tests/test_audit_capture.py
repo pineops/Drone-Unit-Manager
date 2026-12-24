@@ -748,7 +748,7 @@ def test_login_token_actor_is_recorded(client, db, admin_user, admin_headers):
 def test_api_token_actor_is_recorded(client, db, admin_user):
     raw = api_tokens.generate_token()
     db.add(ApiToken(name="ha", token_hash=api_tokens.hash_token(raw), token_prefix=raw[:8],
-                    user_id=admin_user.id, read_only=False))
+                    user_id=admin_user.id, permissions='{"pilots.view": "yes", "pilots.manage": "yes"}'))
     db.commit()
 
     resp = client.post("/api/pilots", headers={"Authorization": f"Bearer {raw}"},
@@ -823,12 +823,12 @@ def test_person_bulk_edit_logs_each_flight_with_values(client, db, admin_headers
 
 def test_theme_is_not_recorded(client, db, pilot_user, pilot_headers):
     """A personal display preference, unlike the rest of a user's profile."""
-    assert pilot_user.theme != "light"
-    resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": "light"})
+    assert pilot_user.theme != "white-sandstone"
+    resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": "white-sandstone"})
     assert resp.status_code == 200
 
     db.expire_all()
-    assert db.get(User, pilot_user.id).theme == "light"
+    assert db.get(User, pilot_user.id).theme == "white-sandstone"
     assert _entries(db) == []
 
 

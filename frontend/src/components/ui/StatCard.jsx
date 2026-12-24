@@ -4,11 +4,11 @@ import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
 const trendConfig = {
   up: {
     icon: TrendingUp,
-    color: 'text-green-600 dark:text-green-400',
+    color: 'text-success',
   },
   down: {
     icon: TrendingDown,
-    color: 'text-red-600 dark:text-red-400',
+    color: 'text-danger',
   },
   neutral: {
     icon: Minus,

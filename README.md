@@ -86,7 +86,7 @@ The application is one Docker image that runs behind a Caddy reverse proxy (two 
 - Severity levels, resolution workflow, corrective actions
 - Linked to flights, pilots, and vehicles
 
-### Photo Gallery and Document Storage
+### Media and Document Storage
 - Photo uploads with date grouping and lightbox viewer
 - Batch upload support
 - Folder-based document storage with system folders
@@ -139,7 +139,8 @@ The application is one Docker image that runs behind a Caddy reverse proxy (two 
 - Server-side sessions in an HttpOnly, SameSite=Lax cookie (`__Host-` prefixed and Secure on https), ended by the server after the idle limit, after 12 hours, on sign-out, and when a password, role, email or active status changes
 - Each user sees their signed-in devices and can sign out of any of them; admins can sign a user out everywhere
 - Changes made with the session cookie must come from `PUBLIC_ORIGIN` (Origin or Sec-Fetch-Site check); API tokens are exempt
-- Deactivating or demoting an admin revokes their API tokens, and a token works only while its owner is an active admin; releasing a legal hold and purging need a signed-in admin
+- Each API token has its own permissions from the role list, never above its owner's; users, sign-in security, settings and backups are separate opt-ins, and no token can manage tokens
+- Deactivating or demoting an admin, or resetting their password, revokes their API tokens, and a token works only while its owner is an active admin; releasing a legal hold and purging need a signed-in admin
 - Legal hold release is admin only and needs a reason, kept in the audit log
 - Deleted flights move to a Deleted view to restore; only an admin purges, and never while linked evidence is on legal hold
 - One Settings switch per outside service that receives a location (address lookup, map backgrounds, aviation weather, forecast weather, ADS-B)
@@ -286,7 +287,7 @@ The application has built-in backup with no container stop. A restore runs on th
 
 ### Backup (in-app)
 
-Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The download is a ZIP containing every table as JSON plus all uploaded files, encrypted with [age](https://age-encryption.org) to the backup public key set on that page (`.zip.age`); Export Backup stays off until a key is set. Only the matching secret key, kept off the server, can open it.
+Go to **Settings → General → Backup & Restore** and click **Export Backup**. Choose whether to include telemetry (much larger). The server builds the backup in the background and the page shows its progress; leaving or refreshing the page does not stop it. When it is ready, click **Download**. Only the newest export is kept on the server, until the next export or a restart. The download is a ZIP containing every table as JSON plus all uploaded files, encrypted with [age](https://age-encryption.org) to the backup public key set on that page (`.zip.age`); Export Backup stays off until a key is set. Only the matching secret key, kept off the server, can open it.
 
 The export is admin-only and audit-logged.
 

@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { fleetOptions, pilotOption, vehicleOption } from '@/test/options'
 import { renderWithProviders } from '@/test/render'
+import { setDisplayTimezone } from '@/lib/utils'
 import FlightPlansPage from './FlightPlansPage'
 
 // Mount endpoints (Promise.all in load()):
@@ -106,6 +107,80 @@ describe('FlightPlansPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
 
     await waitFor(() => expect(sent).toEqual({ id: '1', body: { location: 'North field' } }))
+  })
+
+  it('shows a stored UTC time in local time and sends a changed one as UTC', async () => {
+    let body = null
+    const stored = '2026-06-01T15:00:00Z'
+    mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: stored }]) })
+    server.use(http.patch('/api/flight-plans/:id', async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json(PLANS[0])
+    }))
+    const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+    await screen.findByText('River Patrol')
+    await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+    const dialog = await screen.findByRole('dialog')
+    const field = within(dialog).getByLabelText('Planned Date/Time *')
+    const local = new Date(stored)
+    const pad = (n) => String(n).padStart(2, '0')
+    expect(field).toHaveValue(`2026-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${pad(local.getHours())}:00`)
+
+    await user.clear(field)
+    await user.type(field, '2026-06-03T09:30')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => expect(body).toEqual({ date_planned: new Date('2026-06-03T09:30').toISOString().replace('.000Z', 'Z') }))
+  })
+
+  it('reads and sends planned times in the unit time zone, not the browser zone', async () => {
+    setDisplayTimezone('America/New_York')
+    try {
+      let body = null
+      mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: '2026-12-01T14:00:00Z' }]) })
+      server.use(http.patch('/api/flight-plans/:id', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(PLANS[0])
+      }))
+      const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+      await screen.findByText('River Patrol')
+      await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+      const dialog = await screen.findByRole('dialog')
+      const field = within(dialog).getByLabelText('Planned Date/Time *')
+      expect(field).toHaveValue('2026-12-01T09:00')
+
+      await user.clear(field)
+      await user.type(field, '2026-12-01T10:00')
+      await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+      await waitFor(() => expect(body).toEqual({ date_planned: '2026-12-01T15:00:00Z' }))
+    } finally {
+      setDisplayTimezone(null)
+    }
+  })
+
+  it('refuses a planned time the clocks skip and sends nothing', async () => {
+    setDisplayTimezone('America/Chicago')
+    try {
+      let patched = false
+      mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: '2026-03-07T14:00:00Z' }]) })
+      server.use(http.patch('/api/flight-plans/:id', () => { patched = true; return HttpResponse.json(PLANS[0]) }))
+      const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+      await screen.findByText('River Patrol')
+      await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+      const dialog = await screen.findByRole('dialog')
+      const field = within(dialog).getByLabelText('Planned Date/Time *')
+
+      await user.clear(field)
+      await user.type(field, '2026-03-08T02:30')
+      await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+      expect(await screen.findByText(/^Planned Date\/Time: 2026-03-08 02:30 does not exist in America\/Chicago/)).toBeInTheDocument()
+      expect(patched).toBe(false)
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    } finally {
+      setDisplayTimezone(null)
+    }
   })
 
   it('edit clears an emptied field with null', async () => {

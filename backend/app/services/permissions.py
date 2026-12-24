@@ -245,9 +245,31 @@ def _user_values(db: Session, user: User) -> dict[str, str]:
     return cached[1]
 
 
+def acting_admin(user: User) -> bool:
+    """True for an admin signed in to the app, not for an API key.
+
+    A key runs as its admin owner, so a bare ``role == "admin"`` check would let
+    it past rules meant for a person, on a data permission alone. Where a route
+    keeps something for admins beyond the role permissions, a key is treated
+    like any other holder of those permissions.
+    """
+    return user.role == "admin" and getattr(user, "_token_caps", None) is None
+
+
 def level(db: Session, user: User, key: str) -> str:
-    """The user's value for a key. An unknown key resolves to none."""
-    return _user_values(db, user).get(key, NONE)
+    """The user's value for a key. An unknown key resolves to none.
+
+    On an API token request the token's own value caps it: the lower of the two
+    counts, and a key the token does not name counts as its lowest value.
+    """
+    held = _user_values(db, user).get(key, NONE)
+    caps = getattr(user, "_token_caps", None)
+    definition = REGISTRY.get(key)
+    if caps is None or definition is None:
+        return held
+    options = OPTIONS[definition.kind]
+    cap = caps.get(key, options[0])
+    return options[min(options.index(held), options.index(cap))]
 
 
 def can(db: Session, user: User, key: str) -> bool:
@@ -264,6 +286,21 @@ def require_record_access(db: Session, user: User, key: str, owned: bool) -> Non
     if held == ALL or (held == OWN and owned):
         return
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to do this")
+
+
+def require_pilot_choice(db: Session, user: User, key: str, pilot_id: int | None,
+                         current: int | None = None) -> None:
+    """Raise 403 when a user below All for the key puts a record on another pilot.
+
+    No pilot, the record's current pilot and the user's own pilot are always
+    allowed; any other pilot needs the key at All.
+    """
+    if pilot_id is None or pilot_id == current or pilot_id == user.pilot_id:
+        return
+    if level(db, user, key) == ALL:
+        return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                        detail="You can only choose your own pilot record")
 
 
 def owns_roster_log(user: User, log) -> bool:

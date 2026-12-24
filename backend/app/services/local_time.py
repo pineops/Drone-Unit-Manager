@@ -9,6 +9,8 @@ import os
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import true
+
 from app.models.setting import Setting
 
 DEFAULT_TIMEZONE = "America/Chicago"
@@ -48,10 +50,24 @@ def local_day_start(day: date, zone: ZoneInfo) -> datetime:
 
 
 def stamped_on_or_after(column, day: date, zone: ZoneInfo):
-    """Filter: ``column`` falls on ``day`` or later, in local days."""
-    return column >= local_day_start(day, zone)
+    """Filter: ``column`` falls on ``day`` or later, in local days. A day
+    before the earliest moment a datetime can hold leaves nothing out."""
+    try:
+        return column >= local_day_start(day, zone)
+    except OverflowError:
+        return true()
 
 
 def stamped_on_or_before(column, day: date, zone: ZoneInfo):
-    """Filter: ``column`` falls on ``day`` or earlier, in local days."""
-    return column < local_day_start(day + timedelta(days=1), zone)
+    """Filter: ``column`` falls on ``day`` or earlier, in local days. When the
+    next day cannot be written as a date (the last day a date holds), its
+    start is that day's midnight plus 24 hours, worked out in UTC; only an end
+    past the last moment a datetime holds leaves nothing out."""
+    try:
+        return column < local_day_start(day + timedelta(days=1), zone)
+    except OverflowError:
+        pass
+    try:
+        return column < local_day_start(day, zone) + timedelta(days=1)
+    except OverflowError:
+        return true()

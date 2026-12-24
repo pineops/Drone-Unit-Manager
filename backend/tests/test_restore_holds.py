@@ -18,6 +18,7 @@ from app.models.user import User
 from app.routers import backup as backup_router
 from app.routers.backup import build_backup_archive
 from tests.audit_helpers import clear_audit_log
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 CONFIRM = "RESTORE HELD ITEMS"
@@ -44,8 +45,7 @@ def _archive(db):
 def _post(client, headers, archive, **form):
     # These tests restore onto a live install; that confirmation has its own tests.
     form.setdefault("confirm_restore", "REPLACE ALL DATA")
-    return client.post(IMPORT_URL, headers=headers, data=form,
-                       files={"file": ("b.zip", archive, "application/zip")})
+    return client.post(IMPORT_URL, headers=headers, **restore_upload(archive, **form))
 
 
 def _audit(db, **filters):

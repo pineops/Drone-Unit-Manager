@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import String, Text, Boolean, ForeignKey, func
+from sqlalchemy import String, Text, ForeignKey, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -12,10 +12,10 @@ class ApiToken(Base):
     """Long-lived API token for external integrations (e.g. Home Assistant).
 
     The raw token is shown once at creation and stored only as a SHA-256
-    hash. A token acts as its creating user (never exceeding that user's
-    role), optionally restricted to read-only requests and to a set of API
-    areas. Sensitive areas (auth, settings, users, backup, sync) are denied
-    to every token regardless of scopes.
+    hash. A token acts as its creating user, never above that user's role:
+    its own permissions (role grid keys and values) cap the owner's on every
+    request. Sensitive areas are off unless the token names them, and the
+    token API itself is closed to every token (see app.services.api_tokens).
     """
 
     __tablename__ = "api_tokens"
@@ -25,8 +25,10 @@ class ApiToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     token_prefix: Mapped[str] = mapped_column(String(16))  # display hint only
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    read_only: Mapped[bool] = mapped_column(Boolean, default=True)
-    scopes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON list; null = all areas
+    # JSON object of role grid key -> value. A key it does not name is off.
+    permissions: Mapped[str] = mapped_column(Text, default="{}")
+    # JSON object of sensitive area -> "view" or "manage". An area it does not name is off.
+    sensitive: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
     last_used_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)

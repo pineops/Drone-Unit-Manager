@@ -39,6 +39,7 @@ from app.constants import SECRET_KEYS
 from app.services.secrets import is_encrypted, read_secret
 from tests.audit_helpers import clear_audit_log
 from tests.session_auth import cookie_headers, response_cookie, sign_in
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 
@@ -143,7 +144,7 @@ def test_backup_import_round_trip(client, db, telemetry_db, tmp_path, monkeypatc
     resp = client.post(
         IMPORT_URL,
         headers={"X-Install-Token": token},
-        files={"file": ("backup.zip", archive, "application/zip")},
+        **restore_upload(archive),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -192,7 +193,7 @@ def test_restore_round_trips_logins_api_tokens_and_secrets(
     raw = generate_token()
     expires = datetime(2030, 1, 1, 12, 0)
     db.add(ApiToken(name="integration", token_hash=hash_token(raw), token_prefix=raw[:12],
-                    user_id=admin_user.id, read_only=True, scopes='["flights"]',
+                    user_id=admin_user.id, permissions='{"flights.view": "yes"}', sensitive="{}",
                     expires_at=expires, last_used_at=datetime(2026, 1, 2, 3, 4)))
     db.add(ApiToken(name="old", token_hash=hash_token("dum_revoked"), token_prefix="dum_revoked",
                     user_id=admin_user.id, revoked_at=datetime(2026, 2, 1)))
@@ -209,15 +210,15 @@ def test_restore_round_trips_logins_api_tokens_and_secrets(
     with open(_install_token_path(), "w") as f:
         f.write(token)
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("backup.zip", archive, "application/zip")})
+                       **restore_upload(archive))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
     assert db.query(User).filter_by(username="admin").one().password_hash == admin_hash
     restored = {t.name: t for t in db.query(ApiToken).all()}
     assert restored["integration"].token_hash == hash_token(raw)
-    assert restored["integration"].scopes == '["flights"]'
-    assert restored["integration"].read_only is True
+    assert restored["integration"].permissions == '{"flights.view": "yes"}'
+    assert restored["integration"].sensitive == "{}"
     assert restored["integration"].expires_at.replace(tzinfo=None) == expires
     assert restored["integration"].last_used_at is not None
     assert restored["integration"].user_id == admin_user.id
@@ -286,7 +287,7 @@ def test_restore_round_trips_the_flight_requirement_tables(client, db, telemetry
     with open(_install_token_path(), "w") as f:
         f.write(token)
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("backup.zip", archive, "application/zip")})
+                       **restore_upload(archive))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -360,8 +361,7 @@ def test_backup_import_replaces_existing_rows(client, db, admin_user, admin_head
     db.add(Setting(key="added_later", value="x"))
     db.commit()
 
-    resp = client.post(IMPORT_URL, headers=admin_headers, data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    resp = client.post(IMPORT_URL, headers=admin_headers, **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
     assert resp.status_code == 200, resp.text
 
     db.expire_all()
@@ -404,7 +404,7 @@ def test_backup_import_surfaces_telemetry_failure(client, db, telemetry_db, tmp_
         zf.writestr("telemetry.json", '[{"flight_id": 1, "timestamp_ms":')  # truncated
 
     resp = client.post(IMPORT_URL, headers={"X-Install-Token": token},
-                       files={"file": ("b.zip", buf.getvalue(), "application/zip")})
+                       **restore_upload(buf.getvalue()))
     assert resp.status_code == 500
     assert "telemetry" in resp.text.lower()
 
@@ -481,3 +481,15 @@ def test_restore_uploads_refuses_entries_that_escape_the_folder(tmp_path, monkey
     assert _restore_uploads(zf, str(upload_dir)) == 1
     assert not (tmp_path / "escaped.txt").exists()
     assert (upload_dir / "ok.txt").read_text() == "ok"
+
+
+def test_a_key_from_a_backup_before_4_1_is_restored_with_permissions(db):
+    """A 4.0.0 backup row has a read-only switch and areas, not permissions."""
+    from app.routers import backup as backup_router
+
+    legacy = {"id": 7, "name": "old", "token_hash": "h", "token_prefix": "dum_old", "user_id": 1,
+              "read_only": True, "scopes": '["maintenance"]'}
+    (row,) = backup_router._prepare_restore_rows(db, "api_tokens", [legacy])
+    assert "read_only" not in row and "scopes" not in row
+    assert row["permissions"] == '{"maintenance.view": "yes"}'
+    assert row["sensitive"] == "{}"

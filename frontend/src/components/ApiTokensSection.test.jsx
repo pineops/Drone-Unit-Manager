@@ -5,84 +5,170 @@ import { server } from '@/test/server'
 import { renderWithProviders } from '@/test/render'
 import ApiTokensSection from './ApiTokensSection'
 
-// Mount endpoint: GET /api/api-tokens. Create: POST /api/api-tokens.
+// Mount endpoints: GET /api/api-tokens and GET /api/api-tokens/options. Create: POST /api/api-tokens.
 const TOKENS = [
-  { id: 1, name: 'Home Assistant', token_prefix: 'dum_abc12345', read_only: true, scopes: ['fleet'], created_at: '2026-07-16T00:00:00', last_used_at: null, revoked_at: null },
-  { id: 2, name: 'Old integration', token_prefix: 'dum_zzz99999', read_only: false, scopes: null, created_at: '2026-06-01T00:00:00', last_used_at: '2026-06-30T12:00:00', revoked_at: '2026-07-01T00:00:00' },
+  { id: 1, name: 'Home Assistant', token_prefix: 'dum_abc12345', permissions: { 'fleet.view': 'yes' }, sensitive: {}, created_at: '2026-07-16T00:00:00', last_used_at: null, revoked_at: null },
+  { id: 2, name: 'Old integration', token_prefix: 'dum_zzz99999', permissions: { 'flights.view': 'yes' }, sensitive: { backup: 'view' }, created_at: '2026-06-01T00:00:00', last_used_at: '2026-06-30T12:00:00', revoked_at: '2026-07-01T00:00:00' },
 ]
 
+const key = (k, action, options, extra = {}) => ({ key: k, action, options, max: options.at(-1), requires: null, read: false, ...extra })
+const BOOL = ['no', 'yes']
+const LEVEL = ['none', 'own', 'all']
+const OPTIONS = {
+  features: [
+    { feature: 'Fleet equipment', keys: [
+      key('fleet.view', 'View', BOOL, { read: true }),
+      key('fleet.manage', 'Manage, including components', BOOL, { requires: 'fleet.view' }),
+    ] },
+    { feature: 'Flights', keys: [
+      key('flights.view', 'View', BOOL, { read: true }),
+      key('flights.edit', 'Edit', LEVEL, { requires: 'flights.view' }),
+    ] },
+    { feature: 'Audit log', keys: [key('audit.view', 'View', BOOL, { read: true })] },
+  ],
+  sensitive: [
+    { area: 'users', description: 'Users and role permissions.', levels: ['none', 'view', 'manage'] },
+    { area: 'backup', description: 'Backups.', levels: ['none', 'view', 'manage'] },
+  ],
+}
+
 function mockMount(rows = TOKENS) {
-  server.use(http.get('/api/api-tokens', () => HttpResponse.json(rows)))
+  server.use(
+    http.get('/api/api-tokens', () => HttpResponse.json(rows)),
+    http.get('/api/api-tokens/options', () => HttpResponse.json(OPTIONS)),
+  )
+}
+
+function captureCreate() {
+  const sent = {}
+  server.use(http.post('/api/api-tokens', async ({ request }) => {
+    Object.assign(sent, await request.json())
+    return HttpResponse.json({ token: 'dum_brand-new-secret', id: 9, name: sent.name, token_prefix: 'dum_brand-ne',
+      permissions: sent.permissions, sensitive: sent.sensitive })
+  }))
+  return sent
+}
+
+async function openCreate(user) {
+  await screen.findByText('No API tokens yet')
+  await user.click(screen.getByRole('button', { name: /Create Token/ }))
+  return screen.findByRole('dialog')
 }
 
 describe('ApiTokensSection', () => {
-  it('lists tokens with prefix, access, areas, and status', async () => {
+  it('lists tokens with prefix, permissions, sensitive areas and status', async () => {
     mockMount()
     renderWithProviders(<ApiTokensSection />, { role: 'admin' })
 
     expect(await screen.findByText('Home Assistant')).toBeInTheDocument()
     expect(screen.getByText('dum_abc12345...')).toBeInTheDocument()
-    expect(screen.getByText('Read only')).toBeInTheDocument()
-    expect(screen.getByText('Fleet')).toBeInTheDocument()
-    expect(screen.getByText('All areas')).toBeInTheDocument()
+    expect(await screen.findByText('Fleet equipment')).toBeInTheDocument()
+    expect(screen.getByText('Backups (View)')).toBeInTheDocument()
     expect(screen.getByText('revoked')).toBeInTheDocument()
     // Revoked tokens have no revoke action
     expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1)
   })
 
-  it('creates a token with selected options and shows it once', async () => {
-    let captured = null
+  it('creates a token with the chosen permissions and shows it once', async () => {
     mockMount([])
-    server.use(
-      http.post('/api/api-tokens', async ({ request }) => {
-        captured = await request.json()
-        return HttpResponse.json({ token: 'dum_brand-new-secret', id: 9, name: captured.name, token_prefix: 'dum_brand-ne', read_only: captured.read_only, scopes: captured.scopes })
-      }),
-    )
+    const sent = captureCreate()
     const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
-    await screen.findByText('No API tokens yet')
+    const dialog = await openCreate(user)
 
-    await user.click(screen.getByRole('button', { name: /Create Token/ }))
-    const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('Name'), 'Home Assistant')
-    await user.selectOptions(within(dialog).getByLabelText('Access'), 'read')
-    await user.click(within(dialog).getByLabelText('All areas'))  // uncheck -> pick areas
-    await user.click(within(dialog).getByLabelText('Fleet'))
+    await user.selectOptions(within(dialog).getByLabelText('Manage, including components'), 'yes')
     await user.click(within(dialog).getByRole('button', { name: 'Create Token' }))
 
     expect(await screen.findByDisplayValue('dum_brand-new-secret')).toBeInTheDocument()
-    expect(captured).toMatchObject({ name: 'Home Assistant', read_only: true, scopes: ['fleet'], expires_in_days: null })
+    // Choosing a change permission turns its view key on as well.
+    expect(sent).toMatchObject({ name: 'Home Assistant', permissions: { 'fleet.view': 'yes', 'fleet.manage': 'yes' },
+      sensitive: {}, expires_in_days: null })
   })
 
-  it('offers the audit log as an explicit area, not part of all areas', async () => {
+  it('turns off what needs a view key when the view key goes off', async () => {
     mockMount([])
     const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
-    await screen.findByText('No API tokens yet')
+    const dialog = await openCreate(user)
 
-    await user.click(screen.getByRole('button', { name: /Create Token/ }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).queryByLabelText('Audit Log')).not.toBeInTheDocument()
-    await user.click(within(dialog).getByLabelText('All areas'))
+    await user.selectOptions(within(dialog).getByLabelText('Edit'), 'all')
+    const flights = within(dialog).getByRole('group', { name: 'Flights' })
+    await user.selectOptions(within(flights).getByLabelText('View'), 'no')
 
-    expect(within(dialog).getByLabelText('Audit Log')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Edit')).toHaveValue('none')
+  })
+
+  it('reads everything except the audit log, which is asked for on its own', async () => {
+    mockMount([])
+    const sent = captureCreate()
+    const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
+    const dialog = await openCreate(user)
+
+    await user.type(within(dialog).getByLabelText('Name'), 'Reader')
+    await user.click(within(dialog).getByRole('button', { name: 'Read everything' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create Token' }))
+
+    await screen.findByDisplayValue('dum_brand-new-secret')
+    expect(sent.permissions).toEqual({ 'fleet.view': 'yes', 'flights.view': 'yes' })
+  })
+
+  it('keeps sensitive areas off until chosen', async () => {
+    mockMount([])
+    const sent = captureCreate()
+    const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
+    const dialog = await openCreate(user)
+
+    expect(within(dialog).getByLabelText('Users')).toHaveValue('none')
+    await user.type(within(dialog).getByLabelText('Name'), 'Roster')
+    await user.selectOptions(within(dialog).getByLabelText('Users'), 'view')
+    await user.click(within(dialog).getByRole('button', { name: 'Create Token' }))
+
+    await screen.findByDisplayValue('dum_brand-new-secret')
+    expect(sent.sensitive).toEqual({ users: 'view' })
+    expect(sent.permissions).toEqual({})
+  })
+
+  it('offers no value above the admin\'s own', async () => {
+    server.use(
+      http.get('/api/api-tokens', () => HttpResponse.json([])),
+      http.get('/api/api-tokens/options', () => HttpResponse.json({
+        ...OPTIONS,
+        features: [{ feature: 'Flights', keys: [key('flights.view', 'View', BOOL, { read: true }),
+          key('flights.edit', 'Edit', LEVEL, { requires: 'flights.view', max: 'own' })] }],
+      })),
+    )
+    const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
+    const dialog = await openCreate(user)
+
+    const choices = within(within(dialog).getByLabelText('Edit')).getAllByRole('option').map(o => o.value)
+    expect(choices).toEqual(['none', 'own'])
+  })
+
+  it('refuses to create a key with no permissions', async () => {
+    mockMount([])
+    let posted = false
+    server.use(http.post('/api/api-tokens', () => { posted = true; return HttpResponse.json({}) }))
+    const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
+    const dialog = await openCreate(user)
+
+    await user.type(within(dialog).getByLabelText('Name'), 'Empty')
+    await user.click(within(dialog).getByRole('button', { name: 'Create Token' }))
+
+    expect(await screen.findByText('Give the key at least one permission')).toBeInTheDocument()
+    expect(posted).toBe(false)
   })
 
   it('sends the chosen expiry when creating a token', async () => {
-    let captured = null
     mockMount([])
-    server.use(http.post('/api/api-tokens', async ({ request }) => {
-      captured = await request.json()
-      return HttpResponse.json({ token: 'dum_x', id: 9, name: 'n', token_prefix: 'dum_x', read_only: true, scopes: null })
-    }))
+    const sent = captureCreate()
     const { user } = renderWithProviders(<ApiTokensSection />, { role: 'admin' })
-    await screen.findByText('No API tokens yet')
-    await user.click(screen.getByRole('button', { name: /Create Token/ }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await openCreate(user)
+
     await user.type(within(dialog).getByLabelText('Name'), 'Temp')
+    await user.click(within(dialog).getByRole('button', { name: 'Read everything' }))
     await user.selectOptions(within(dialog).getByLabelText('Expires'), '90')
     await user.click(within(dialog).getByRole('button', { name: 'Create Token' }))
-    await screen.findByDisplayValue('dum_x')
-    expect(captured.expires_in_days).toBe(90)
+    await screen.findByDisplayValue('dum_brand-new-secret')
+    expect(sent.expires_in_days).toBe(90)
   })
 
   it('shows a lapsed token as expired and offers no status of active', async () => {

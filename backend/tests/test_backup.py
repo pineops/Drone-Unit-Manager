@@ -92,7 +92,7 @@ def test_export_includes_secrets_password_hashes_and_api_tokens(client, db, admi
     assert real_hash, "precondition: seeded user has a real bcrypt hash"
     raw_token = generate_token()
     db.add(ApiToken(name="integration", token_hash=hash_token(raw_token), token_prefix=raw_token[:12],
-                    user_id=extra.id, read_only=False, scopes='["flights"]'))
+                    user_id=extra.id, permissions='{"flights.view": "yes"}', sensitive='{"backup": "view"}'))
     db.commit()
 
     _seed_secret_settings(db)
@@ -107,11 +107,11 @@ def test_export_includes_secrets_password_hashes_and_api_tokens(client, db, admi
     assert hashes["exportuser"] == real_hash
     assert hashes["admin"] == admin_user.password_hash
 
-    # --- API tokens: exported with hash, scopes and flags ---
+    # --- API tokens: exported with hash and permissions ---
     (token_row,) = database["api_tokens"]
     assert token_row["token_hash"] == hash_token(raw_token)
-    assert token_row["scopes"] == '["flights"]'
-    assert token_row["read_only"] is False
+    assert token_row["permissions"] == '{"flights.view": "yes"}'
+    assert token_row["sensitive"] == '{"backup": "view"}'
     assert token_row["user_id"] == extra.id
 
     # --- Secret Setting rows: exported with their values ---

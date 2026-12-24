@@ -11,7 +11,6 @@ takes the install token; onto a live install, an admin and a typed confirmation.
 
 import hashlib
 import hmac
-import io
 import json
 import logging
 import os
@@ -23,9 +22,11 @@ import threading
 import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from sqlalchemy import func, inspect as sa_inspect, text
@@ -46,13 +47,13 @@ def _telemetry_session():
     """
     return database.TelemetrySessionLocal()
 from app.deps import DBSession, AdminUser
-from app.services import permissions
+from app.services import api_tokens, permissions
 from app.services import age_crypto
-from app.services import restore_snapshot
+from app.services import local_time, restore_snapshot
 from app.services import secrets as secrets_service
 from app.services.audit_capture import ACTOR_KEY, set_actor
 from app.services.sync_lock import restoring, sync_guard_http
-from app.models.user import User
+from app.models.user import User, email_key
 from app.models.user_session import UserSession
 from app.models.sign_in import (
     AuthThrottle, EmailChange, EmailCode, IpBlock, PasswordReset, RateLimit, SignInLink, TrustedAddress,
@@ -229,8 +230,11 @@ def build_backup_archive(db: Session, include_telemetry: bool = False) -> tuple[
     return spooled, manifest
 
 
-def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> dict:
+def write_backup_archive(db: Session, out, include_telemetry: bool = False, progress=None) -> dict:
     """Write a full backup ZIP to the file object ``out`` and return the manifest.
+
+    ``progress``, when given, is called with a dict naming the step
+    (database, telemetry, files) and, for the last two, ``done`` of ``total``.
 
     The ZIP contains manifest.json, database.json, optionally telemetry.json,
     and every uploaded file under 'uploads/...'. ``out`` need not be seekable:
@@ -238,6 +242,8 @@ def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> d
     be sent while it is being built. This is the reusable core shared by the
     download endpoint and the scheduled backup job.
     """
+    report = progress or (lambda _state: None)
+    report({"step": "database"})
     database, table_counts = _serialize_database(db)
     manifest = {
         "app_version": APP_VERSION,
@@ -263,16 +269,19 @@ def write_backup_archive(db: Session, out, include_telemetry: bool = False) -> d
         zf.writestr(DATABASE_FILE, json.dumps(database, cls=_BackupEncoder))
 
         if include_telemetry:
-            _write_telemetry(zf, telemetry_count)
+            _write_telemetry(zf, telemetry_count, report)
 
         # Add uploaded files
         upload_dir = str(app_settings.UPLOAD_DIR)
+        files = []
         if os.path.exists(upload_dir):
             for dirpath, _, filenames in os.walk(upload_dir):
-                for fname in filenames:
-                    full_path = os.path.join(dirpath, fname)
-                    arc_name = "uploads/" + os.path.relpath(full_path, upload_dir).replace("\\", "/")
-                    zf.write(full_path, arc_name)
+                files.extend(os.path.join(dirpath, fname) for fname in filenames)
+        report({"step": "files", "done": 0, "total": len(files)})
+        for done, full_path in enumerate(files, start=1):
+            arc_name = "uploads/" + os.path.relpath(full_path, upload_dir).replace("\\", "/")
+            zf.write(full_path, arc_name)
+            report({"step": "files", "done": done, "total": len(files)})
 
     return manifest
 
@@ -381,7 +390,7 @@ def _get_columns(model_class):
 TELEMETRY_BATCH = 5000
 
 
-def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
+def _write_telemetry(zf: zipfile.ZipFile, expected: int, report=None) -> int:
     """Write telemetry_points into the archive one row at a time.
 
     This used to load every row into memory as ORM objects, convert them into a
@@ -395,6 +404,8 @@ def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
     """
     columns = _get_columns(TelemetryPoint)
     written = 0
+    report = report or (lambda _state: None)
+    report({"step": "telemetry", "done": 0, "total": expected})
     tel_db = _telemetry_session()
     try:
         # force_zip64: writing to a stream means the size is not known when the
@@ -411,10 +422,13 @@ def _write_telemetry(zf: zipfile.ZipFile, expected: int) -> int:
                 record = {col: getattr(row, col) for col in columns}
                 handle.write(json.dumps(record, cls=_BackupEncoder).encode("utf-8"))
                 written += 1
+                if written % TELEMETRY_BATCH == 0:
+                    report({"step": "telemetry", "done": written, "total": expected})
                 # Without this the session keeps every row it has seen, which is
                 # the leak this function exists to remove.
                 tel_db.expunge(row)
             handle.write(b"]")
+        report({"step": "telemetry", "done": written, "total": expected})
     finally:
         tel_db.close()
     logger.info("  Exported telemetry_points: %d rows", written)
@@ -719,15 +733,9 @@ def _remove_uploads_not_in(upload_dir: str, keep: set[str]) -> None:
         logger.info("Removed %d uploads not in the backup", removed)
 
 
-@router.get("/export", responses=responses(409, 500))
-def export_backup(
-    db: DBSession,
-    admin: AdminUser,
-    include_telemetry: bool = False,
-):
-    """Export a full backup, encrypted with age to the backup public key (409
-    when none is set)."""
-    from app.services.audit import log_action
+def _export_recipient(db: Session) -> str:
+    """The backup public key an export encrypts to, after checking one is set
+    (409) and age is installed (500)."""
     from app.services.backup_jobs import get_backup_public_key
     recipient = get_backup_public_key(db)
     if not recipient:
@@ -738,6 +746,81 @@ def export_backup(
     except age_crypto.AgeError:
         logger.error("Backup export refused: %s", age_crypto.AGE_MISSING)
         raise HTTPException(500, "Backups cannot be encrypted on this server. Details are in the server log.")
+    return recipient
+
+
+class ExportJobRequest(BaseModel):
+    """Options for an export job."""
+    include_telemetry: bool = False
+
+
+@router.post("/export-jobs", responses=responses(409, 500))
+def start_export_job(data: ExportJobRequest, db: DBSession, admin: AdminUser):
+    """Start a backup export in the background and return its job id at once.
+    Poll /export-jobs/{id}, then download from /export-jobs/{id}/download."""
+    from app.services import backup_export
+    from app.services.audit import log_action
+    recipient = _export_recipient(db)
+    try:
+        job_id = backup_export.start(recipient, data.include_telemetry)
+    except backup_export.ExportRunning:
+        raise HTTPException(409, "A backup export is already running. Wait for it to finish.")
+    except backup_export.RestoreRunning:
+        raise HTTPException(409, "A restore is in progress. Export a backup after it finishes.")
+    logger.info("Backup export job started by user %s (include_telemetry=%s)",
+                admin.display_name, data.include_telemetry)
+    log_action(db, admin.id, admin.display_name, "export", "backup",
+               details=f"include_telemetry={data.include_telemetry}")
+    db.commit()
+    return {"job_id": job_id}
+
+
+@router.get("/export-jobs/current")
+def current_export_job(admin: AdminUser):
+    """The newest export job, running or finished, so a page opened later or
+    refreshed picks it up again. ``job`` is null when there is none."""
+    from app.services import backup_export
+    return {"job": backup_export.current()}
+
+
+@router.get("/export-jobs/{job_id}", responses=responses(404))
+def get_export_job(job_id: str, admin: AdminUser):
+    """An export job's status: running (with progress), done (with the file's
+    name and size) or failed."""
+    from app.services import backup_export
+    job = backup_export.get(job_id)
+    if not job:
+        raise HTTPException(404, "Export not found")
+    return job
+
+
+@router.get("/export-jobs/{job_id}/download", responses=responses(404, 409, 410))
+def download_export_job(job_id: str, admin: AdminUser):
+    """The finished, encrypted backup of an export job."""
+    from app.services import backup_export
+    job = backup_export.get(job_id)
+    if not job:
+        raise HTTPException(404, "Export not found")
+    if job["status"] != "done":
+        raise HTTPException(409, "This export has not finished." if job["status"] == "running"
+                            else "This export failed. Start a new one.")
+    path = backup_export.file_for(job_id)
+    if not path:
+        raise HTTPException(410, "This export was replaced by a newer one. Download that one, or start another.")
+    return FileResponse(path, media_type="application/octet-stream", filename=job["result"]["filename"])
+
+
+@router.get("/export", responses=responses(409, 500))
+def export_backup(
+    db: DBSession,
+    admin: AdminUser,
+    include_telemetry: bool = False,
+):
+    """Export a full backup, encrypted with age to the backup public key (409
+    when none is set), streamed as it is built. The Settings page uses the
+    export job below instead; this stays for scripts."""
+    from app.services.audit import log_action
+    recipient = _export_recipient(db)
     logger.info("Backup export started by user %s (include_telemetry=%s)", admin.display_name, include_telemetry)
     log_action(db, admin.id, admin.display_name, "export", "backup",
                details=f"include_telemetry={include_telemetry}")
@@ -811,7 +894,47 @@ def _plain_secrets(app_version) -> bool:
         return True
 
 
-def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False) -> list[dict]:
+def _version(app_version) -> tuple[int, int] | None:
+    """A manifest's app_version as (major, minor); None when it does not say."""
+    try:
+        major, minor = str(app_version).split(".")[:2]
+        return int(major), int(minor)
+    except ValueError:
+        return None
+
+
+def _legacy_plan_zone(app_version, db_tables: dict) -> ZoneInfo | None:
+    """The zone a backup from before 4.1.0 wrote its flight plan times in, or
+    None for a backup whose plan times are already UTC.
+
+    Before 4.1.0 a plan time was the unit's local wall-clock time with no
+    zone. It is converted as migration 0026 converts a live one: in the
+    backup's display time zone, else TZ, else Central."""
+    version = _version(app_version)
+    if version is not None and version >= (4, 1):
+        return None
+    name = next((r.get("value") for r in db_tables.get("settings", [])
+                 if r.get("key") == "display_timezone"), None)
+    try:
+        return ZoneInfo(name or os.environ.get("TZ", local_time.DEFAULT_TIMEZONE))
+    except Exception:
+        return ZoneInfo(local_time.DEFAULT_TIMEZONE)
+
+
+def _shared_emails(db_tables: dict) -> list[list]:
+    """Groups of user ids in a backup that share an email address, compared
+    as the unique index compares them. A backup from before 4.1.0 can hold
+    them; this release keeps one account per address."""
+    by_address: dict[str, list] = {}
+    for row in db_tables.get("users", []):
+        key = email_key(row.get("email"))
+        if key:
+            by_address.setdefault(key, []).append(row.get("id"))
+    return sorted((ids for ids in by_address.values() if len(ids) > 1), key=lambda ids: str(ids[0]))
+
+
+def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secrets: bool = False,
+                          plan_zone: ZoneInfo | None = None) -> list[dict]:
     """Adjust one table's backup rows before they are inserted.
 
     A restore brings back everything the backup holds, including password
@@ -832,11 +955,18 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secret
     - Secret settings from an older backup, stored as plain text there, are
       encrypted under SECRETS_KEY.
       ``plain_secrets`` says the backup is from before 4.0.0 (_plain_secrets).
+    - API keys from a backup made before 4.1.0 get permissions in place of
+      their read-only switch and areas, as migration 0028 converts a live key.
+    - Flight plan times from a backup made before 4.1.0 are local wall-clock
+      times; ``plan_zone`` is their zone, and they are stored as UTC
+      (_legacy_plan_zone).
     """
     if name == "role_permissions":
         rows, dropped = permissions.restorable_overrides(rows)
         if dropped:
             logger.warning("Dropped %d invalid role permission rows from the backup", dropped)
+    elif name == "api_tokens":
+        rows = [api_tokens.restorable_row(row) for row in rows]
     elif name == "audit_logs":
         cols = (AuditLog.created_at, AuditLog.action, AuditLog.entity_type,
                 AuditLog.entity_id, AuditLog.user_name)
@@ -857,6 +987,11 @@ def _prepare_restore_rows(db: Session, name: str, rows: list[dict], plain_secret
             if r.get("key") in SECRET_KEYS and r.get("value") and \
                     (plain_secrets or not secrets_service.is_encrypted(r["value"])):
                 r["value"] = secrets_service.encrypt(r["value"], r["key"])
+    elif name == "flight_plans" and plan_zone is not None:
+        for r in rows:
+            value = r.get("date_planned")
+            if isinstance(value, datetime) and value.tzinfo is None:
+                r["date_planned"] = value.replace(tzinfo=plan_zone).astimezone(timezone.utc).replace(tzinfo=None)
     elif name == "users":
         # The dormant lock counts from the restore, as it counts from the
         # upgrade: an old backup, or one from before the column existed,
@@ -1061,7 +1196,8 @@ def _create_audit_triggers(db: Session) -> None:
 def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | None = None,
                          principal: str = "system",
                          backup_date: str = "unknown", snapshot: str = "",
-                         plain_secrets: bool = False) -> tuple[int, int, int, AuditLog]:
+                         plain_secrets: bool = False,
+                         plan_zone: ZoneInfo | None = None) -> tuple[int, int, int, AuditLog]:
     """Replace the main-DB tables from the backup, in one atomic transaction.
 
     A restore makes the database match the backup, so each table is wiped and
@@ -1101,7 +1237,8 @@ def _restore_main_tables(db: Session, db_tables: dict, held_items: list[dict] | 
             if name != "audit_logs":
                 db.execute(model.__table__.delete())
         for name, model in EXPORT_ORDER:
-            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets)
+            rows = _prepare_restore_rows(db, name, _parse_rows(db_tables.get(name, []), model), plain_secrets,
+                                         plan_zone)
             if not rows:
                 continue
             db.execute(model.__table__.insert(), rows)
@@ -1244,16 +1381,19 @@ def _note_restore_steps(db, summary: AuditLog, outcome: str) -> None:
 
 RESTORE_KEY_NEEDED = ("This backup is encrypted. Give its backup secret key (AGE-SECRET-KEY-1...) with it; "
                       "it is used for this restore only and never stored.")
+RESTORE_PLAIN_REFUSED = ("This backup is not encrypted, so it is refused. A backup from before 4.0.0 "
+                         "must be encrypted with age to the backup public key before it can be "
+                         "restored (see docs/upgrading.md).")
 
 
 @contextmanager
 def _opened_backup(content: bytes, secret_key: str):
     """The backup as a readable ZIP file. An age file is decrypted with
-    secret_key into a temporary file that is gone when this ends; a plain ZIP
-    (a backup from before 4.0.0) is read as it is."""
+    secret_key into a temporary file that is gone when this ends. Anything
+    else is refused: an unencrypted archive could have been made or changed
+    by anyone who could write a file, not only by this install."""
     if not age_crypto.is_age_file(content[:len(age_crypto.AGE_HEADER)]):
-        yield io.BytesIO(content)
-        return
+        raise HTTPException(400, RESTORE_PLAIN_REFUSED)
     if not secret_key:
         raise HTTPException(400, RESTORE_KEY_NEEDED)
     try:
@@ -1325,6 +1465,14 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
         })
 
     db_tables = json.loads(zf.read(DATABASE_FILE))
+    shared = _shared_emails(db_tables)
+    if shared:
+        groups = "; ".join("users " + ", ".join(str(i) for i in ids) for ids in shared)
+        raise HTTPException(409, (
+            "Some accounts in this backup share an email address, and this release keeps one account "
+            f"per address, so nothing was restored. Accounts sharing one: {groups}. To restore it, "
+            "restore the backup on the release that made it, give each of these accounts its own "
+            "address on the Users page, take a new backup and restore that one here."))
     # Decided before the first delete: a restore that would remove or change a
     # legal hold needs the typed confirmation, and changes nothing without it.
     held_items = _held_items_affected(db, db_tables, zf)
@@ -1343,7 +1491,8 @@ def _restore_zip(db, zf: zipfile.ZipFile, principal: str, confirm_holds: str,
     backup_date = str(manifest.get("export_date") or "unknown")[:10]
     tables_imported, rows_imported, _, summary = _restore_main_tables(
         db, db_tables, held_items, principal, backup_date, snapshot,
-        plain_secrets=_plain_secrets(manifest.get("app_version")))
+        plain_secrets=_plain_secrets(manifest.get("app_version")),
+        plan_zone=_legacy_plan_zone(manifest.get("app_version"), db_tables))
 
     # The restored password hashes normally leave a usable login, and then the
     # install token has done its job and is retired. A backup made before hashes
@@ -1416,6 +1565,11 @@ async def import_backup(request: Request):
 
         # No sync or scheduled backup may run while tables are being replaced.
         with sync_guard_http(), restoring():
+            # An export reading the tables while they are replaced would hold
+            # a mix of old and new data.
+            from app.services import backup_export
+            if backup_export.is_running():
+                raise HTTPException(409, "A backup export is running. Restore after it finishes.")
             return await run_in_threadpool(_restore_archive, db, content, principal, confirm_holds,
                                            confirm_restore, secret_key)
     finally:

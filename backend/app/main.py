@@ -5,6 +5,7 @@ the React SPA in production.
 """
 
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -24,6 +25,8 @@ logging.basicConfig(
 )
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -204,6 +207,10 @@ async def lifespan(app: FastAPI):
     # to read out of container logs.
     from app.routers.backup import init_install_token
     init_install_token()
+    # Export jobs do not outlive the process, so their files from a run that
+    # has gone are removed.
+    from app.services.backup_export import clear_leftovers
+    clear_leftovers()
     start_scheduler()
     try:
         yield
@@ -280,6 +287,27 @@ async def add_request_id(request: Request, call_next):
     for header, value in SECURITY_HEADERS.items():
         response.headers.setdefault(header, value)
     return response
+
+
+def _finite_only(value):
+    """The value with every NaN or infinite float written as text, so it can be sent as JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _finite_only(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_finite_only(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    """The usual 422, safe when the bad input is a NaN or Infinity literal.
+
+    The reply echoes each error's input; a bare NaN there made writing the
+    reply fail, which turned the 422 into a 500.
+    """
+    return JSONResponse({"detail": _finite_only(jsonable_encoder(exc.errors()))}, status_code=422)
 
 
 @app.exception_handler(IntegrityError)

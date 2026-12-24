@@ -198,7 +198,8 @@ def test_session_from_before_a_restore_stops_working(client, db, admin_user):
 
 def test_api_token_with_expiry_is_refused_after_it_lapses(client, db, admin_user, admin_headers):
     created = client.post("/api/api-tokens", headers=admin_headers,
-                          json={"name": "short", "expires_in_days": 30}).json()
+                          json={"name": "short", "permissions": {"flights.view": "yes"},
+                                "expires_in_days": 30}).json()
     assert created["expires_at"] is not None
     assert client.get("/api/flights", headers=_bearer(created["token"])).status_code == 200
 
@@ -209,7 +210,7 @@ def test_api_token_with_expiry_is_refused_after_it_lapses(client, db, admin_user
 
 
 def test_api_token_without_expiry_never_lapses(client, admin_headers):
-    created = client.post("/api/api-tokens", headers=admin_headers, json={"name": "forever"}).json()
+    created = client.post("/api/api-tokens", headers=admin_headers, json={"name": "forever", "permissions": {"flights.view": "yes"}}).json()
     assert created["expires_at"] is None
 
 

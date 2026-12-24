@@ -30,6 +30,43 @@ pushed and the release build has finished. Check it on ghcr.io before changing
 production's Repository; an Apply to a missing tag removes the running container
 and then fails to pull.
 
+## Roll back to 4.0.0 (from 4.1.0)
+
+4.1.0 adds five migrations (0024 to 0028). 4.0.0 cannot undo them, so run
+the downgrade inside 4.1.0, before switching the image back.
+
+1. Take a backup in the app (Settings, General, Backup & Restore, Export
+   Backup, then Download), and copy the data folder as well. A 4.1.0 backup
+   restores only on 4.1.0 or later.
+2. With the 4.1.0 image still running, step the schema back to 4.0.0's last
+   revision in one command:
+
+        docker exec -w /app <container> alembic downgrade 0023_flight_soft_delete
+
+3. Check it reported each step, newest first, ending with
+   `Running downgrade 0024_repair_id_counters -> 0023_flight_soft_delete`.
+4. Switch the image to 4.0.0 (its row in the table above) and start it. Check
+   that Settings, General shows "Drone Unit Manager 4.0.0" at the bottom.
+
+What each downgrade does:
+
+- **0028 (API key permissions)** rebuilds each key's read-only switch and
+  areas from its permissions. A key with any permission in an area gets the
+  whole area back, which can be more than it had in 4.1.0. A key with only
+  sensitive areas or operating authorities reaches nothing. Review every key
+  on Settings, API Tokens after the switch, and revoke what is too wide.
+- **0027 (three themes)** changes nothing. 4.0.0 shows its default theme to
+  accounts on White Sandstone.
+- **0026 (flight plan times in UTC)** converts plan times back to the unit's
+  local time, using the display time zone in Settings. Do not change that
+  time zone between the upgrade and the downgrade.
+- **0025 (unique email addresses)** drops the unique index. Addresses stay
+  as they are.
+- **0024 (id counter repair)** changes nothing; the repaired counters are
+  correct for 4.0.0 too.
+
+The `backups/exports` folder 4.1.0 makes in the data folder can be deleted.
+
 ## Roll production back to 3.7.2 (from 4.0.0)
 
 4.0.0 adds five migrations (0019 to 0023) and moves every install behind

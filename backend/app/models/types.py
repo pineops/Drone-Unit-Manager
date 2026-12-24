@@ -13,7 +13,7 @@ class UTCDateTime(TypeDecorator):
     disk changes. Read back as UTC-aware, so every response carries the zone
     and a browser shows it in local time. Unmarked, the browser took the UTC
     clock time for local time and showed an 8:27 PM action at 1:27 AM the next
-    day. Times a person types in (a planned flight, a mission start) stay plain
+    day. Times a person types in (a mission start) stay plain
     DateTime: they are local wall-clock times, not UTC.
     """
 

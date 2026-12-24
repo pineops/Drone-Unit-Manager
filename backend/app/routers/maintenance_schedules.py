@@ -21,6 +21,7 @@ from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.responses import responses
 from app.services.audit import compute_changes, log_action
+from app.services.documents_filed import refuse_if_documents_filed
 from app.services.maintenance_due import dismiss_schedule_alerts
 
 router = APIRouter(prefix="/api/maintenance/schedules", tags=["maintenance-schedules"])
@@ -244,7 +245,7 @@ def update_schedule(
     return {"ok": True}
 
 
-@router.delete("/{schedule_id}", responses=responses(404))
+@router.delete("/{schedule_id}", responses=responses(404, 409))
 def delete_schedule(
     schedule_id: int,
     db: DBSession,
@@ -253,6 +254,7 @@ def delete_schedule(
     schedule = db.query(MaintenanceSchedule).filter(MaintenanceSchedule.id == schedule_id).first()
     if not schedule:
         raise HTTPException(404, SCHEDULE_NOT_FOUND)
+    refuse_if_documents_filed(db, "maintenance_schedule", schedule.id)
     log_action(db, user.id, user.display_name, "delete", "maintenance_schedule", schedule.id, schedule.name)
     db.delete(schedule)
     db.commit()

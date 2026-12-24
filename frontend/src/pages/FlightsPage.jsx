@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { api } from '@/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { changedFields, flightSavedMessage, formatDistance, formatDuration, normalizeDateValue, showPickerSafely, zonedInputToUtcIso } from '@/lib/utils'
+import { changedFields, flightSavedMessage, formatDistance, formatDuration, normalizeDateValue, showPickerSafely, fieldToUtcIso } from '@/lib/utils'
 import { ownsFlight } from '@/lib/ownership'
 import { sortByName, sortVehicles, sortPilotsActiveFirst, vehicleDisplayName, telemetryLabel } from '@/lib/formatters'
 import { Plus, Search, CheckCircle, ChevronUp, ChevronDown, Pencil, X, Check, Download, Loader2, Copy, Trash2, History } from 'lucide-react'
@@ -28,11 +28,17 @@ function ModalInput({ id, label, value, onChange, ...props }) {
   )
 }
 
-function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachments, onSave, onClose, initial }) {
+function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachments, onSave, onClose, initial, ownPilotId, canAssignAny }) {
+  // Below edit at All a user may only log flights for their own pilot record.
+  const choosable = canAssignAny ? pilots : pilots.filter(p => p.id === ownPilotId)
+  const toast = useToast()
+  const keepsInitialPilot = initial?.pilot_id && (canAssignAny || initial.pilot_id === ownPilotId)
+  const defaultPilot = canAssignAny ? null : ownPilotId
+  const startPilot = keepsInitialPilot ? initial.pilot_id : defaultPilot
   // When `initial` is provided (Duplicate), pre-fill the reusable fields and
   // leave the flight-specific ones (date, times, duration) blank.
   const [form, setForm] = useState(() => ({
-    pilot_id: initial?.pilot_id ? String(initial.pilot_id) : '',
+    pilot_id: startPilot ? String(startPilot) : '',
     vehicle_id: initial?.vehicle_id ? String(initial.vehicle_id) : '',
     date: '', takeoff_time: '', landing_time: '',
     duration_seconds: '',
@@ -78,8 +84,13 @@ function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachmen
     for (const k of FLIGHT_NUMBER_FIELDS) if (k in data) data[k] = Number.parseFloat(data[k])
     // The time inputs are wall clock in the display zone; the API stores UTC.
     // A missing date or duration is filled from the times by the API.
-    if (data.takeoff_time) data.takeoff_time = zonedInputToUtcIso(data.takeoff_time)
-    if (data.landing_time) data.landing_time = zonedInputToUtcIso(data.landing_time)
+    try {
+      if (data.takeoff_time) data.takeoff_time = fieldToUtcIso(data.takeoff_time, 'Takeoff Time')
+      if (data.landing_time) data.landing_time = fieldToUtcIso(data.landing_time, 'Landing Time')
+    } catch (err) {
+      toast.error(err.message) // a time the clocks skip
+      return
+    }
     setSaving(true)
     try { await onSave(data) } finally { setSaving(false) }
   }
@@ -93,7 +104,7 @@ function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachmen
               <select id="pilot" value={form.pilot_id} onChange={e => setForm({...form, pilot_id: e.target.value})}
                 className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
                 <option value="">Select pilot...</option>
-                {sortPilotsActiveFirst(pilots).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                {sortPilotsActiveFirst(choosable).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
               </select>
             </div>
             <div>
@@ -107,9 +118,9 @@ function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachmen
           </div>
           {preflightWarnings.length > 0 && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-              <p className="text-xs font-semibold text-amber-400 mb-1">Pre-flight warnings for this vehicle</p>
+              <p className="text-xs font-semibold text-warning mb-1">Pre-flight warnings for this vehicle</p>
               <ul className="list-disc list-inside space-y-0.5">
-                {preflightWarnings.map(w => <li key={w} className="text-xs text-amber-300">{w}</li>)}
+                {preflightWarnings.map(w => <li key={w} className="text-xs text-warning">{w}</li>)}
               </ul>
             </div>
           )}
@@ -551,7 +562,7 @@ export default function FlightsPage() {
 
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-4 mb-4">{error}</div>}
+      {error && <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-4 mb-4">{error}</div>}
       {/* Status filter toggle */}
       <div className="flex items-center gap-2">
         {['all', 'needs_review', 'reviewed'].map(s => (
@@ -606,7 +617,7 @@ export default function FlightsPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input type="text" placeholder="Search flights..." value={search} onChange={(e) => setSearch(e.target.value)}
+          <input aria-label="Search flights" type="text" placeholder="Search flights..." value={search} onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -625,7 +636,7 @@ export default function FlightsPage() {
           {needsReview.length > 0 && canReview && (
             <button
               onClick={() => setShowBulkApproveConfirm(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:opacity-90"
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-medium hover:opacity-90"
             >
               <CheckCircle className="w-4 h-4" /> Approve Page ({needsReview.length})
             </button>
@@ -656,7 +667,7 @@ export default function FlightsPage() {
             {sortByName(purposes, 'name').map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
           </select>}
           <button disabled={bulkControlsOff} title={bulkReason} onClick={confirmBulkReviewed}
-            className="px-3 py-1 bg-emerald-600 text-white rounded text-sm font-medium hover:opacity-90 disabled:opacity-50">Mark reviewed</button>
+            className="px-3 py-1 bg-emerald-700 text-white rounded text-sm font-medium hover:opacity-90 disabled:opacity-50">Mark reviewed</button>
           {canBulkDelete && <button disabled={bulkControlsOff || overDeleteCap} title={bulkReason}
             aria-describedby={overDeleteCap ? 'bulk-delete-cap' : undefined} onClick={() => setShowBulkDeleteConfirm(true)}
             className="px-3 py-1 bg-destructive text-destructive-foreground rounded text-sm font-medium hover:opacity-90 disabled:opacity-50">Delete</button>}
@@ -726,12 +737,12 @@ export default function FlightsPage() {
                 </td>
                 <td className="px-4 py-3 text-foreground">{f.date || '—'}</td>
                 <td className="px-4 py-3 text-foreground">
-                  {f.pilot_id ? <Link to={`/pilots/${f.pilot_id}`} className="text-primary hover:underline">{f.pilot_name}</Link> : (f.pilot_name || <span className="text-amber-400">Unassigned</span>)}
+                  {f.pilot_id ? <Link to={`/pilots/${f.pilot_id}`} className="text-primary hover:underline">{f.pilot_name}</Link> : (f.pilot_name || <span className="text-warning">Unassigned</span>)}
                 </td>
                 <td className="px-4 py-3 text-foreground hidden md:table-cell">
                   {f.vehicle_id ? <Link to={`/fleet/vehicles/${f.vehicle_id}`} className="text-primary hover:underline">{f.vehicle_name}</Link> : (f.vehicle_name || '—')}
                 </td>
-                <td className="px-4 py-3 text-foreground hidden md:table-cell">{f.purpose || <span className="text-amber-400">None</span>}</td>
+                <td className="px-4 py-3 text-foreground hidden md:table-cell">{f.purpose || <span className="text-warning">None</span>}</td>
                 <td className="px-4 py-3 text-right text-foreground">{formatDuration(f.duration_seconds)}</td>
                 <td className="px-4 py-3 text-right text-foreground whitespace-nowrap hidden lg:table-cell">{formatDistance(f.distance_m)}</td>
                 <td className="px-4 py-3 text-right text-foreground whitespace-nowrap hidden lg:table-cell"><OperatingCost flight={f} /></td>
@@ -740,7 +751,7 @@ export default function FlightsPage() {
                   <div className="flex flex-col gap-0.5 items-start">
                     {(() => {
                       const badgeCls = `inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                        f.review_status === 'needs_review' ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'
+                        f.review_status === 'needs_review' ? 'bg-warning-bg text-warning' : 'bg-success-bg text-success'
                       }`
                       const label = f.review_status === 'needs_review' ? 'Needs Review' : 'Reviewed'
                       if (canReview) {
@@ -756,7 +767,7 @@ export default function FlightsPage() {
                     {(() => {
                       const label = telemetryLabel(f)
                       if (!label) return null
-                      const cls = `text-[10px] leading-none ${f.has_telemetry ? 'text-emerald-400' : 'text-muted-foreground'}`
+                      const cls = `text-[10px] leading-none ${f.has_telemetry ? 'text-success' : 'text-muted-foreground'}`
                       return canReview
                         ? <button type="button" onClick={async (e) => { e.stopPropagation(); try { await api.patch(`/flights/${f.id}/telemetry-status`, { telemetry_synced: !f.telemetry_synced }); load() } catch (err) { toast.error(err.message) } }} className={`${cls} cursor-pointer hover:text-foreground`} title={f.telemetry_synced ? 'Click to let sync look for telemetry again' : 'Click to stop sync looking for telemetry'}>{label}</button>
                         : <span className={cls}>{label}</span>
@@ -806,7 +817,7 @@ export default function FlightsPage() {
         </div>
       </div>
 
-      {modal && <FlightModal initial={modal === true ? null : modal} pilots={pilots} vehicles={vehicles} purposes={purposes} batteries={batteries} sensors={sensors} attachments={attachments} onSave={handleSave} onClose={() => setModal(false)} />}
+      {modal && <FlightModal initial={modal === true ? null : modal} ownPilotId={user?.pilot_id ?? null} canAssignAny={level('flights.edit') === 'all'} pilots={pilots} vehicles={vehicles} purposes={purposes} batteries={batteries} sensors={sensors} attachments={attachments} onSave={handleSave} onClose={() => setModal(false)} />}
 
       <ConfirmDialog
         open={showBulkApproveConfirm}
@@ -900,24 +911,24 @@ function FlightEditRow({ f, editForm, setEditForm, pilots, purposes, onSave, onC
         <div className="flex flex-col gap-0.5 items-start">
           {canReview ? (
             <button type="button" onClick={() => setEditForm({...editForm, review_status: editForm.review_status === 'reviewed' ? 'needs_review' : 'reviewed'})}
-              className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium cursor-pointer ${
-                editForm.review_status === 'needs_review' ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'
+              className={`min-h-6 inline-flex px-2 py-0.5 rounded-full text-xs font-medium cursor-pointer ${
+                editForm.review_status === 'needs_review' ? 'bg-warning-bg text-warning' : 'bg-success-bg text-success'
               }`}>
               {editForm.review_status === 'needs_review' ? 'Needs Review' : 'Reviewed'}
             </button>
           ) : (
             <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-              f.review_status === 'needs_review' ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'
+              f.review_status === 'needs_review' ? 'bg-warning-bg text-warning' : 'bg-success-bg text-success'
             }`}>
               {f.review_status === 'needs_review' ? 'Needs Review' : 'Reviewed'}
             </span>
           )}
-          {telemetryLabel(f) && <span className={`text-[10px] leading-none ${f.has_telemetry ? 'text-emerald-400' : 'text-muted-foreground'}`}>{telemetryLabel(f)}</span>}
+          {telemetryLabel(f) && <span className={`text-[10px] leading-none ${f.has_telemetry ? 'text-success' : 'text-muted-foreground'}`}>{telemetryLabel(f)}</span>}
         </div>
       </td>
       <td className="px-4 py-2 text-right">
         <div className="flex items-center justify-end gap-1">
-          <button onClick={onSave} title="Save" className="p-1.5 text-emerald-400 hover:bg-emerald-500/15 rounded">
+          <button onClick={onSave} title="Save" className="p-1.5 text-success hover:bg-emerald-500/15 rounded">
             <Check className="w-4 h-4" />
           </button>
           <button onClick={onCancel} title="Cancel" className="p-1.5 text-muted-foreground hover:bg-accent/30 rounded">

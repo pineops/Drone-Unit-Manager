@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, Text, Integer, ForeignKey, DateTime, Date, Boolean, Float, func
+from sqlalchemy import String, Text, Integer, ForeignKey, Date, Boolean, Float, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 from app.models.types import UTCDateTime
@@ -10,7 +10,9 @@ class FlightPlan(Base):
     __tablename__ = "flight_plans"
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(300))
-    date_planned: Mapped[datetime] = mapped_column(DateTime)
+    # A UTC moment (migration 0026); a time sent without a zone is the unit's
+    # local wall-clock time (routers/flight_plans.py).
+    date_planned: Mapped[datetime] = mapped_column(UTCDateTime)
     pilot_id: Mapped[int] = mapped_column(ForeignKey("pilots.id"))
     vehicle_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vehicles.id"), nullable=True)
     location: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

@@ -2,6 +2,7 @@
 removal, weather and search (staging test 2026-11-08, Area 6)."""
 
 import httpx
+from tests.age_helpers import restore_upload
 
 BRIEFING_URL = "/api/weather/briefing"
 
@@ -136,9 +137,9 @@ def test_geofence_table_is_not_in_the_schema():
 
 
 def test_operations_token_scope_and_permissions_drop_geofences():
-    from app.services.api_tokens import SCOPE_PREFIXES
+    from app.services.api_tokens import RULES
     from app.services.permissions import _DEFAULT_GRID
-    assert "/api/geofences" not in SCOPE_PREFIXES["operations"]
+    assert not any("geofence" in prefix for prefix in RULES)
     assert not any("geofence" in title.lower() for title, _ in _DEFAULT_GRID)
 
 
@@ -213,7 +214,7 @@ def test_restore_of_an_old_backup_with_geofences_succeeds(client, db, telemetry_
         f.write(token)
 
     r = client.post("/api/backup/import", headers={"X-Install-Token": token},
-                    files={"file": ("backup.zip", out.getvalue(), "application/zip")})
+                    **restore_upload(out.getvalue()))
     assert r.status_code == 200, r.text
     db.expire_all()
     assert db.query(Pilot).filter_by(last_name="Restore").count() == 1

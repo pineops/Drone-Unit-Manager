@@ -298,6 +298,8 @@ export function utcIsoToZonedInput(iso, tz = getDisplayTimezone()) {
  * @param {string} wall - datetime-local value.
  * @param {string} [tz] - IANA zone; defaults to the configured display zone.
  * @returns {string|null} UTC ISO string, or null if empty.
+ * @throws {Error} When `wall` is a time the clocks skip in `tz` (the hour lost
+ *   to a daylight-saving change); the message says so, for the form to show.
  */
 export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
   if (!wall) return null
@@ -306,23 +308,53 @@ export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
     return Number.isNaN(d.getTime()) ? null : d.toISOString().replace('.000Z', 'Z')
   }
   if (!tz) return toLocal()
+  let utc
   try {
     const [datePart, timePart] = wall.split('T')
     const [y, mo, d] = datePart.split('-').map(Number)
     const [h, mi] = timePart.split(':').map(Number)
     const asUTC = Date.UTC(y, mo - 1, d, h, mi)
-    const parts = new Intl.DateTimeFormat('en-US', {
+    const format = new Intl.DateTimeFormat('en-US', {
       timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    }).formatToParts(new Date(asUTC))
-    const gp = t => Number(parts.find(p => p.type === t).value)
-    let hh = gp('hour'); if (hh === 24) hh = 0
-    const shown = Date.UTC(gp('year'), gp('month') - 1, gp('day'), hh, gp('minute'), gp('second'))
-    const offset = shown - asUTC
-    return new Date(asUTC - offset).toISOString().replace('.000Z', 'Z')
+    })
+    // The zone's offset from UTC at the moment `at`.
+    const offsetAt = (at) => {
+      const parts = format.formatToParts(new Date(at))
+      const gp = t => Number(parts.find(p => p.type === t).value)
+      let hh = gp('hour'); if (hh === 24) hh = 0
+      return Date.UTC(gp('year'), gp('month') - 1, gp('day'), hh, gp('minute'), gp('second')) - at
+    }
+    // The offset at the wall time read as UTC can be the other side of a
+    // daylight-saving change from the moment meant; take the offset again at
+    // the first guess, so the moment is the one the zone shows as `wall`.
+    const first = asUTC - offsetAt(asUTC)
+    utc = new Date(asUTC - offsetAt(first)).toISOString().replace('.000Z', 'Z')
   } catch {
     // Invalid IANA zone name (e.g. from a raw API write bypassing the UI dropdowns).
     return toLocal()
+  }
+  // A wall time the clocks skip has no moment the zone shows it at: refuse it
+  // rather than save the hour before or after.
+  if (utcIsoToZonedInput(utc, tz) !== wall.slice(0, 16)) {
+    throw new Error(`${wall.replace('T', ' ')} does not exist in ${tz} (the clocks skip it). Pick another time.`)
+  }
+  return utc
+}
+
+/**
+ * zonedInputToUtcIso in the display zone, for a form field: an error names the
+ * field, since a form can have more than one time.
+ * @param {string} wall - datetime-local value.
+ * @param {string} field - The field's visible label, e.g. 'Takeoff Time'.
+ * @returns {string|null} UTC ISO string, or null if empty.
+ * @throws {Error} As zonedInputToUtcIso, with the field's label in front.
+ */
+export function fieldToUtcIso(wall, field) {
+  try {
+    return zonedInputToUtcIso(wall)
+  } catch (err) {
+    throw new Error(`${field}: ${err.message}`)
   }
 }
 

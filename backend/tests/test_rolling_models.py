@@ -21,6 +21,7 @@ from app.models.pilot import Pilot
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.routers.backup import DATABASE_FILE, EXPORT_ORDER, build_backup_archive
+from tests.age_helpers import restore_upload
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 BEFORE = "0017_flight_requirements"
@@ -249,8 +250,7 @@ def test_360_backup_with_currency_tables_restores(client, db, admin_user, admin_
     monkeypatch.setattr(app_settings, "UPLOAD_DIR", tmp_path / "uploads")
     monkeypatch.setattr(app_settings, "DATA_DIR", tmp_path)
 
-    resp = client.post(IMPORT_URL, headers=admin_headers, data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    resp = client.post(IMPORT_URL, headers=admin_headers, **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
 
     assert resp.status_code == 200, resp.text
     db.expire_all()

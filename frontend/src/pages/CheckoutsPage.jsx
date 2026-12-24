@@ -186,7 +186,7 @@ export default function CheckoutsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-xl font-semibold text-foreground flex items-center gap-2"><PackageCheck className="w-5 h-5 text-primary" /> Equipment Checkouts</h1>
+        <h2 className="text-xl font-semibold text-foreground flex items-center gap-2"><PackageCheck className="w-5 h-5 text-primary" /> Equipment Checkouts</h2>
         {canUse && <Button onClick={openCheckout}><LogIn className="w-4 h-4 mr-1" /> Check Out</Button>}
       </div>
 
@@ -217,9 +217,9 @@ export default function CheckoutsPage() {
                   <td className="px-4 py-2 text-foreground">{r.entity_name || `${r.entity_type} #${r.entity_id}`}</td>
                   <td className="px-4 py-2 text-foreground">{r.checked_out_by_name || '—'}</td>
                   <td className="px-4 py-2 text-muted-foreground">{fmtDate(r.checked_out_at)}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{r.checked_in_at ? fmtDate(r.checked_in_at) : <span className="text-amber-500">Out</span>}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{r.checked_in_at ? fmtDate(r.checked_in_at) : <span className="text-warning">Out</span>}</td>
                   <td className="px-4 py-2 text-muted-foreground">{r.checked_in_by_name || '—'}</td>
-                  {canDelete && <td className="px-4 py-2 text-right"><button onClick={() => handleDelete(r)} className="text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></button></td>}
+                  {canDelete && <td className="px-4 py-2 text-right"><button aria-label="Delete checkout record" onClick={() => handleDelete(r)} className="text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></button></td>}
                 </tr>
               ))}
             </tbody>

@@ -150,20 +150,20 @@ function TrainingModal({ pilots, vehicles, onSave, onClose, initial }) {
             {pilotEntries.length === 0 && <p className="text-xs text-muted-foreground">No pilots added yet.</p>}
             {pilotEntries.map((pe, i) => (
               <div key={`pilot-${i}-${pe.pilot_id || 'empty'}`} className="flex items-center gap-2 mb-2">
-                <select value={pe.pilot_id} onChange={e => updatePilotEntry(i, 'pilot_id', e.target.value)}
+                <select aria-label="Pilot" value={pe.pilot_id} onChange={e => updatePilotEntry(i, 'pilot_id', e.target.value)}
                   className="flex-1 px-2 py-1.5 bg-secondary border border-border rounded-lg text-foreground text-sm">
                   <option value="">Select pilot...</option>
                   {sortPilotsActiveFirst(pilots).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
                 </select>
-                <select value={pe.role} onChange={e => updatePilotEntry(i, 'role', e.target.value)}
+                <select aria-label="Role" value={pe.role} onChange={e => updatePilotEntry(i, 'role', e.target.value)}
                   className="w-32 px-2 py-1.5 bg-secondary border border-border rounded-lg text-foreground text-sm">
                   <option value="">Role...</option>
                   {ROLE_OPTIONS.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
-                <input type="number" step="0.1" placeholder="Hrs" value={pe.hours}
+                <input aria-label="Hours" type="number" step="0.1" placeholder="Hrs" value={pe.hours}
                   onChange={e => updatePilotEntry(i, 'hours', e.target.value)}
                   className="w-20 px-2 py-1.5 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-                <button type="button" onClick={() => removePilotEntry(i)} className="text-muted-foreground hover:text-destructive p-1">
+                <button aria-label="Remove pilot" type="button" onClick={() => removePilotEntry(i)} className="text-muted-foreground hover:text-destructive p-1">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -264,26 +264,26 @@ export default function TrainingLogPage() {
 
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-4 mb-4">{error}</div>}
+      {error && <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-4 mb-4">{error}</div>}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input type="text" placeholder="Search training..." value={search} onChange={(e) => setSearch(e.target.value)}
+          <input aria-label="Search training" type="text" placeholder="Search training..." value={search} onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+          <input aria-label="From date" type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
             onBlur={e => { const n = normalizeDateValue(e.target.value); if (n !== e.target.value) { e.target.value = n; setDateFrom(n) } }}
             className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-          <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+          <input aria-label="To date" type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
             onBlur={e => { const n = normalizeDateValue(e.target.value); if (n !== e.target.value) { e.target.value = n; setDateTo(n) } }}
             className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" />
-          <select value={filterPilot} onChange={e => setFilterPilot(e.target.value)}
+          <select aria-label="Filter by pilot" value={filterPilot} onChange={e => setFilterPilot(e.target.value)}
             className="max-w-64 truncate px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
             <option value="">All Pilots</option>
             {sortPilotsActiveFirst(pilots).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
-          <select value={filterType} onChange={e => setFilterType(e.target.value)}
+          <select aria-label="Filter by type" value={filterType} onChange={e => setFilterType(e.target.value)}
             className="max-w-64 truncate px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
             <option value="">All Types</option>
             {TRAINING_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -332,7 +332,11 @@ export default function TrainingLogPage() {
                 <tr className="border-b border-border/50 hover:bg-accent/30 transition-colors cursor-pointer"
                   onClick={() => setExpanded(expanded === t.id ? null : t.id)}>
                   <td className="px-2 text-muted-foreground">
-                    {expanded === t.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    <button type="button" aria-expanded={expanded === t.id} aria-label={`Details for ${t.title}`}
+                      onClick={e => { e.stopPropagation(); setExpanded(expanded === t.id ? null : t.id) }}
+                      className="min-h-6 min-w-6 inline-flex items-center justify-center rounded hover:text-foreground">
+                      {expanded === t.id ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+                    </button>
                   </td>
                   <td className="px-4 py-3 text-foreground">{t.date}</td>
                   <td className="px-4 py-3 text-foreground font-medium">{t.title}</td>
@@ -348,14 +352,14 @@ export default function TrainingLogPage() {
                   </td>
                   <td className="px-4 py-3 text-right text-foreground hidden md:table-cell">{t.man_hours || 0}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${OUTCOME_COLORS[t.outcome] || 'bg-gray-500/15 text-gray-400'}`}>
+                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${OUTCOME_COLORS[t.outcome] || 'bg-gray-500/15 text-muted-foreground'}`}>
                       {t.outcome?.replaceAll(/\b\w/g, l => l.toUpperCase())}
                     </span>
                   </td>
                   {canEditSome && (
                     <td className="px-2" onClick={e => e.stopPropagation()}>
                       {canEditLog(t) && (
-                        <button onClick={() => handleDelete(t.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label="Delete">
+                        <button onClick={() => handleDelete(t.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label={`Delete training log ${t.date}, ${t.title}`}>
                           <Trash2 className="w-4 h-4" />
                         </button>
                       )}

@@ -191,7 +191,7 @@ function AssignCertModal({ pilots, certTypes, existingCert, defaults, onSave, on
             </div>
             <div className="flex gap-2 pt-2">
               <button type="button" onClick={handleRenew} disabled={saving || !renewForm.issue_date}
-                className="flex-1 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
+                className="flex-1 py-2 bg-emerald-700 text-white rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}{!saving && 'Renew Certification'}
               </button>
               <button type="button" onClick={() => setShowRenew(false)} className="px-4 py-2 bg-secondary text-secondary-foreground rounded-lg text-sm">Back</button>
@@ -259,7 +259,7 @@ function AssignCertModal({ pilots, certTypes, existingCert, defaults, onSave, on
             <div className="flex gap-2 pt-2">
               <button type="submit" disabled={saving} className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">{saving && <Loader2 className="w-4 h-4 animate-spin" />}{!saving && (isEditing ? 'Update' : 'Assign')}</button>
               {isEditing && hasExpiration && (
-                <button type="button" onClick={() => setShowRenew(true)} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:opacity-90">Renew</button>
+                <button type="button" onClick={() => setShowRenew(true)} className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-medium hover:opacity-90">Renew</button>
               )}
               {isEditing && onDelete && (
                 <button type="button" onClick={() => onDelete(existingCert.id)}
@@ -281,7 +281,7 @@ function AssignCertModal({ pilots, certTypes, existingCert, defaults, onSave, on
         {/* Renewal History */}
         {isEditing && history.length > 0 && !showRenew && (
           <div className="mt-4 border-t border-border pt-3">
-            <h3 className="text-sm font-medium text-muted-foreground mb-2">Renewal History</h3>
+            <h2 className="text-sm font-medium text-muted-foreground mb-2">Renewal History</h2>
             <div className="space-y-1">
               {history.map(h => (
                 <div key={h.id} className="flex items-center gap-3 text-xs text-muted-foreground bg-secondary/50 rounded-lg px-3 py-2">
@@ -469,7 +469,7 @@ export default function CertificationsPage() {
 
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-4 mb-4">{error}</div>}
+      {error && <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-4 mb-4">{error}</div>}
       {/* Tabs */}
       <div className="flex items-center gap-4 border-b border-border pb-2 overflow-x-auto">
         <TabButton active={tab === 'matrix'} onClick={() => changeTab('matrix')}>Certifications</TabButton>

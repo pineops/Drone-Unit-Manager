@@ -13,6 +13,74 @@ Behind a reverse proxy or tunnel, set `TRUSTED_PROXIES` before upgrading (see
 "Reverse Proxy" in the README). The login lock counts failures per address, so
 without it every visitor shares the proxy's address.
 
+## 4.1.0: what changes on upgrade
+
+- **Unencrypted backups no longer restore.** The restore refuses a plain
+  `.zip` backup (one made before 4.0.0) with a message saying so. To restore
+  one, encrypt it first to the backup public key, on a computer with
+  [age](https://age-encryption.org):
+  `age -r <backup public key> -o old-backup.zip.age old-backup.zip`. Then
+  restore `old-backup.zip.age` with the matching secret key as usual. Delete
+  the unencrypted copy afterwards.
+- **One account per email address.** Before upgrading, give every account
+  its own address on the Users page (addresses are compared without case,
+  for the letters A to Z). If two accounts still share one, the upgrade
+  stops at migration 0025 and the container does not start; the container
+  log names the user ids. Migration 0024 (the id counter repair) is already
+  applied by then and stays applied. To recover:
+  1. With the container stopped, run the 4.1.0 image once on the same data
+     folder and environment, in place of its normal start:
+     `docker run --rm --user <PUID>:<PGID> --env-file <env file> -v <data folder>:/app/data -w /app --entrypoint alembic <4.1.0 image> downgrade 0023_flight_soft_delete`
+     (use the volume and environment your container normally runs with).
+     Undoing 0024 changes no data.
+  2. Start 4.0.0 again, give each listed account its own address on the
+     Users page, then upgrade to 4.1.0 again.
+
+  Afterwards, an address another account has is refused when an admin
+  creates or edits a user. A backup whose accounts share an address does not
+  restore on 4.1.0; the restore names the user ids and changes nothing.
+  Restore it on 4.0.0, fix the addresses, and take a new backup.
+- **Flight plan times are stored in UTC.** Existing plan times are read as
+  the unit's local time (the display time zone in Settings) and converted.
+  They show the same on screen. An API client that sends a time with no
+  offset is taken as local time, as before. Plan times in a backup from
+  before 4.1.0 are converted the same way when it is restored, using the
+  backup's display time zone.
+- **A password reset revokes the account's API keys.** This covers the
+  emailed link and an admin's reset. Changing your own password keeps them.
+- **A maintenance record or schedule with documents filed under it cannot
+  be deleted.** Delete each of its documents, then have an administrator
+  purge them from Recently deleted. A document on legal hold cannot be
+  purged.
+- **API keys get their own permissions.** Each key now holds permissions
+  from the role list in place of its read-only switch and areas. The upgrade
+  gives every existing key what it reached before: each area it named (all
+  areas but the audit log, when it named none) becomes that area's
+  permissions, view permissions only for a read-only key. Some requests now
+  need a second permission they did not check before, because a key's value
+  counts on the route too: an export needs the view permission for what it
+  exports, generating a report needs the view permission for everything the
+  report draws on (a key that had only the Reports area gets neither), and
+  the audit log CSV needs **Export CSV** as well as the audit log's view. A read-only key loses pages that check a change permission,
+  such as recently deleted flights and documents. Search moved from the old
+  Operations area to Reports and exports, and weather, ADS-B and place search
+  now need the Flights or Flight plans view permission. Changing flight
+  purposes and refreshing a flight from Skydio now need the Settings area. Check each key on Settings, API Tokens after the upgrade. Users,
+  sign-in security, settings and backups are new opt-ins, off for every
+  existing key. A backup from before 4.1.0 restores its keys the same way.
+- **Export Backup runs in the background.** The page shows its progress and
+  a **Download** button when it is ready, and refreshing the page no longer
+  loses it. The finished file waits in `backups/exports` in the data folder
+  until the next export or a restart. Scripts can keep using
+  `GET /api/backup/export`, which still streams the backup.
+- **Sign in with a username or the account's email address.** Text with an
+  @ is taken as an email address (capitals do not matter) and never as a
+  username. The sign-in limits count against the account however it is
+  named. A new username cannot contain @. An existing account whose username
+  has an @ signs in with its email address.
+- **A completed password reset clears the account's failed sign-in counts**,
+  so the new password is not refused for failures made with the old one.
+
 ## 4.0.0: what changes on upgrade
 
 4.0.0 is a security release. Sign-in, sessions, email, backups, stored secrets
@@ -168,7 +236,8 @@ log. Fix email from Settings once signed in.
   `dum-backup-*.zip.age` (scheduled) and `drone_unit_manager_backup_*.zip.age`
   (downloads).
 - **Existing backups.** Unencrypted `.zip` backups made before the upgrade
-  still restore. Scheduled ones stay in `/app/data/backups/app` and are no
+  still restore on 4.0.0 (from 4.1.0 they must be encrypted first; see
+  4.1.0 above). Scheduled ones stay in `/app/data/backups/app` and are no
   longer counted or rotated: once encrypted backups are running, delete the
   old `.zip` files, since they hold every setting and password hash in the
   clear. Downloaded `.zip` backups elsewhere should be deleted or kept

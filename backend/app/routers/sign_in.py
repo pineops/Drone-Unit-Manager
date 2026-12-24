@@ -84,7 +84,7 @@ def reset_password(data: ResetPasswordRequest, request: Request, db: DBSession):
         db.rollback()
         raise HTTPException(400, LINK_EXPIRED)
     db.commit()
-    policy.clear_password_counts(user.username)
+    policy.clear_counts_after_reset(user.username)
     return {"ok": True, "message": "Your password is changed. Sign in with it now."}
 
 

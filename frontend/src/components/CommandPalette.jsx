@@ -9,6 +9,7 @@ import { api } from '@/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { canViewEntry, REPORT_KEYS } from '@/lib/sidebarNav'
 import { Search, CornerDownLeft } from 'lucide-react'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 
 /** Static navigation targets (mirror the sidebar). */
 const NAV = [
@@ -24,7 +25,7 @@ const NAV = [
   { label: 'Fleet Health', url: '/fleet-health', view: 'fleet.view' },
   { label: 'Certifications', url: '/certifications', view: 'certifications.view' },
   { label: 'Maintenance', url: '/maintenance', view: 'maintenance.view' },
-  { label: 'Photo Gallery', url: '/media', view: 'files.view' },
+  { label: 'Media', url: '/media', view: 'files.view' },
   { label: 'Documents', url: '/documents', view: 'files.view' },
   { label: 'Reports', url: '/reports', view: REPORT_KEYS },
   { label: 'Compliance', url: '/compliance' },
@@ -44,10 +45,10 @@ function navEntryFor(url) {
 }
 
 const TYPE_STYLES = {
-  pilot: 'bg-blue-500/15 text-blue-400',
-  vehicle: 'bg-amber-500/15 text-amber-400',
-  flight: 'bg-emerald-500/15 text-emerald-400',
-  page: 'bg-indigo-500/15 text-indigo-400',
+  pilot: 'bg-info-bg text-info',
+  vehicle: 'bg-warning-bg text-warning',
+  flight: 'bg-success-bg text-success',
+  page: 'bg-indigo-500/15 text-info',
   recent: 'bg-muted text-muted-foreground',
 }
 
@@ -79,6 +80,7 @@ export function CommandPalette() {
   const [active, setActive] = useState(0)
   const [recents, setRecents] = useState(loadRecents)
   const inputRef = useRef(null)
+  const dialogRef = useRef(null)
   const navigate = useNavigate()
   const { can } = useAuth()
 
@@ -102,6 +104,9 @@ export function CommandPalette() {
       globalThis.removeEventListener('open-command-palette', onOpen)
     }
   }, [])
+
+  // Before the input takes focus, so closing gives focus back to the opener.
+  useFocusTrap(dialogRef, open)
 
   // Focus the input as soon as it mounts (layout effect, before the browser
   // handles the next key), so the first keys typed after opening land in it
@@ -197,11 +202,11 @@ export function CommandPalette() {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[12vh] px-4">
-      <button className="absolute inset-0 bg-black/50 backdrop-blur-sm cursor-default" onClick={close} aria-label="Close search" />
-      <div className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
+      <button tabIndex={-1} className="absolute inset-0 bg-black/50 backdrop-blur-sm cursor-default" onClick={close} aria-label="Close search" />
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Search" className="relative w-full max-w-xl bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
         <div className="flex items-center gap-3 px-4 border-b border-border">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-          <input
+          <input aria-label="Search"
             ref={inputRef}
             value={query}
             onChange={e => { setQuery(e.target.value); setActive(0) }}
@@ -234,7 +239,7 @@ export function CommandPalette() {
                     key={f.label}
                     type="button"
                     onClick={() => { setTypeFilter(f.value); setActive(0) }}
-                    className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${isActive ? 'bg-accent border-border text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                    className={`min-h-6 text-[11px] px-2 py-0.5 rounded-full border transition-colors ${isActive ? 'bg-accent border-border text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
                   >
                     {f.label}
                   </button>

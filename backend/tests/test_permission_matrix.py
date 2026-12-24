@@ -169,6 +169,14 @@ def _pilot(env, **fields):
     return env.add(Pilot(first_name="Some", last_name=env.unique("Pilot"), **fields))
 
 
+def _own_pilot(env, role):
+    """A pilot record linked to the role's user: a pilot may plan only for themself."""
+    pilot = _pilot(env)
+    env.db.get(User, env.user_ids[role]).pilot_id = pilot.id
+    env.db.commit()
+    return pilot
+
+
 def _vehicle(env):
     return env.add(Vehicle(serial_number=env.unique("V"), manufacturer="Skydio", model="X10"))
 
@@ -258,7 +266,7 @@ BOOL_CASES: dict[str, Builder] = {
                                                {"review_status": "reviewed"}),
     "flight_plans.view": lambda env, role: _get(f"{PLANS_URL}/{_plan(env, env.other_user_id).id}"),
     "flight_plans.create": lambda env, role: _post(PLANS_URL, {"title": "Plan", "date_planned": f"{DAY}T10:00:00",
-                                                               "pilot_id": _pilot(env).id}),
+                                                               "pilot_id": _own_pilot(env, role).id}),
     "flight_plans.approve": lambda env, role: _post(f"{PLANS_URL}/{_plan(env, env.other_user_id).id}/approve", {}),
     "incidents.view": lambda env, role: _get(f"{INCIDENTS_URL}/{_incident(env, None).id}"),
     "incidents.create": lambda env, role: _post(INCIDENTS_URL, {"date": DAY, "title": "Hard landing",

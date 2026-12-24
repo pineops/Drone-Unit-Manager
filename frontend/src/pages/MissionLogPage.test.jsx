@@ -98,7 +98,7 @@ describe('MissionLogPage', () => {
     ])))
     renderWithProviders(<MissionLogPage />, { user: { id: 3, username: 'p', role: 'pilot', pilot_id: 5 } })
     await screen.findByText('Mine')
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Delete mission log/ }).map(b => b.getAttribute('aria-label'))).toEqual(['Delete mission log 2026-01-01, Mine'])
     expect(screen.queryByRole('button', { name: /Import/ })).toBeNull()
   })
 

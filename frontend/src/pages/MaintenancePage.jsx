@@ -218,7 +218,7 @@ function MaintenanceModal({ record, onSave, onClose, entityLists, pilots }) {
             className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm h-20 resize-none"
           />
         </div>
-        {submitError && <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-2">{submitError}</div>}
+        {submitError && <div className="text-sm text-danger bg-red-500/10 border border-red-500/30 rounded-lg p-2">{submitError}</div>}
         <div className="flex gap-2 pt-2">
           <button type="submit" disabled={submitting} className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50">
             {submitting ? 'Saving...' : submitLabel}
@@ -387,7 +387,7 @@ function ScheduleModal({ schedule, onSave, onClose, entityLists }) {
             className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm h-20 resize-none"
           />
         </div>
-        {submitError && <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-2">{submitError}</div>}
+        {submitError && <div className="text-sm text-danger bg-red-500/10 border border-red-500/30 rounded-lg p-2">{submitError}</div>}
         <div className="flex gap-2 pt-2">
           <button type="submit" disabled={submitting} className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50">
             {submitting ? 'Saving...' : submitLabel}
@@ -578,9 +578,9 @@ export default function MaintenancePage() {
   const displayedUpcoming = showAllUpcoming ? filteredUpcoming : filteredUpcoming.slice(0, 10)
 
   const TYPE_COLORS = {
-    scheduled: 'bg-blue-500/15 text-blue-400',
-    unscheduled: 'bg-amber-500/15 text-amber-400',
-    inspection: 'bg-emerald-500/15 text-emerald-400',
+    scheduled: 'bg-info-bg text-info',
+    unscheduled: 'bg-warning-bg text-warning',
+    inspection: 'bg-success-bg text-success',
   }
 
   if (loading) {
@@ -590,10 +590,10 @@ export default function MaintenancePage() {
   return (
     <div className="space-y-6">
       {/* Top Controls */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input
+          <input aria-label="Search maintenance"
             type="text"
             placeholder="Search maintenance..."
             value={search}
@@ -632,7 +632,7 @@ export default function MaintenancePage() {
         <div className="px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CalendarClock className="w-4 h-4 text-primary" />
-            <h3 className="font-semibold text-foreground">Upcoming</h3>
+            <h2 className="font-semibold text-foreground">Upcoming</h2>
             <span className="text-xs text-muted-foreground">({filteredUpcoming.length})</span>
           </div>
         </div>
@@ -643,9 +643,9 @@ export default function MaintenancePage() {
                 const days = daysUntil(r.next_due_date)
                 const urgencyColor = (() => {
                   if (days === null) return 'text-muted-foreground'
-                  if (days < 0) return 'text-red-400'
-                  if (days <= 7) return 'text-amber-400'
-                  return 'text-emerald-400'
+                  if (days < 0) return 'text-danger'
+                  if (days <= 7) return 'text-warning'
+                  return 'text-success'
                 })()
 
                 return (
@@ -656,14 +656,14 @@ export default function MaintenancePage() {
                         <h4 className="font-medium text-foreground text-sm">{r.description || 'Maintenance'}</h4>
                       </div>
                       {canEditRecord(r) && (
-                        <button onClick={() => handleDelete(r.id)} className="p-1 text-muted-foreground hover:text-destructive">
+                        <button aria-label="Delete maintenance record" onClick={() => handleDelete(r.id)} className="p-1 text-muted-foreground hover:text-destructive">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
                     <div className="mt-2 space-y-1 text-xs text-muted-foreground">
                       <p>Entity: <EntityRef entityType={r.entity_type} entityId={r.entity_id} entityLists={entityLists} /></p>
-                      <p>Type: <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_COLORS[r.maintenance_type] || 'bg-zinc-500/15 text-zinc-400'}`}>{r.maintenance_type}</span></p>
+                      <p>Type: <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_COLORS[r.maintenance_type] || 'bg-zinc-500/15 text-muted-foreground'}`}>{r.maintenance_type}</span></p>
                       <p>Next Due: <span className={`font-medium ${urgencyColor}`}>{r.next_due_date || 'N/A'}</span>
                         {days !== null && <span className={`ml-1 ${urgencyColor}`}>({dueLabel(days)})</span>}
                       </p>
@@ -698,7 +698,7 @@ export default function MaintenancePage() {
         <div className="px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-primary" />
-            <h3 className="font-semibold text-foreground">Schedules & Tasks</h3>
+            <h2 className="font-semibold text-foreground">Schedules & Tasks</h2>
             <span className="text-xs text-muted-foreground">({filteredSchedules.length})</span>
           </div>
         </div>
@@ -722,9 +722,9 @@ export default function MaintenancePage() {
                 const days = s.is_active ? daysUntil(s.next_due) : null
                 const urgencyColor = (() => {
                   if (days === null) return 'text-muted-foreground'
-                  if (days < 0) return 'text-red-400'
-                  if (days <= 7) return 'text-amber-400'
-                  return 'text-emerald-400'
+                  if (days < 0) return 'text-danger'
+                  if (days <= 7) return 'text-warning'
+                  return 'text-success'
                 })()
 
                 return (
@@ -734,7 +734,7 @@ export default function MaintenancePage() {
                       <EntityRef entityType={s.entity_type} entityId={s.entity_id} entityLists={entityLists} />
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${FREQUENCY_COLORS[s.frequency] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${FREQUENCY_COLORS[s.frequency] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                         {FREQUENCY_LABELS[s.frequency] || s.frequency}
                       </span>
                     </td>
@@ -749,7 +749,7 @@ export default function MaintenancePage() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${s.is_active ? 'bg-emerald-500/15 text-emerald-400' : 'bg-zinc-500/15 text-zinc-400'}`}>
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${s.is_active ? 'bg-success-bg text-success' : 'bg-zinc-500/15 text-muted-foreground'}`}>
                         {(() => {
                           if (s.is_active) return 'Active'
                           return s.frequency === 'one_time' && s.last_completed ? 'Done' : 'Inactive'
@@ -771,7 +771,7 @@ export default function MaintenancePage() {
                             onClick={() => handleScheduleComplete(s.id)}
                             title="Mark Complete"
                             aria-label="Mark Complete"
-                            className="p-1.5 text-muted-foreground hover:text-emerald-400 rounded-lg hover:bg-emerald-500/10"
+                            className="p-1.5 text-muted-foreground hover:text-success rounded-lg hover:bg-emerald-500/10"
                           >
                             <CheckCircle className="w-4 h-4" />
                           </button>
@@ -814,7 +814,7 @@ export default function MaintenancePage() {
         <div className="px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-primary" />
-            <h3 className="font-semibold text-foreground">History</h3>
+            <h2 className="font-semibold text-foreground">History</h2>
             <span className="text-xs text-muted-foreground">({filteredHistory.length})</span>
           </div>
         </div>
@@ -838,7 +838,7 @@ export default function MaintenancePage() {
                     <EntityRef entityType={r.entity_type} entityId={r.entity_id} entityLists={entityLists} />
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_COLORS[r.maintenance_type] || 'bg-zinc-500/15 text-zinc-400'}`}>
+                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_COLORS[r.maintenance_type] || 'bg-zinc-500/15 text-muted-foreground'}`}>
                       {r.maintenance_type}
                     </span>
                   </td>

@@ -33,6 +33,35 @@ beforeEach(() => {
 })
 
 describe('CommandPalette', () => {
+  it('gives focus back to the control that opened it when Escape closes it', async () => {
+    const { user } = renderWithProviders(
+      <>
+        <button type="button">Opener</button>
+        <CommandPalette />
+      </>,
+      { role: 'admin' },
+    )
+    const opener = await screen.findByRole('button', { name: 'Opener' })
+    opener.focus()
+    await user.keyboard('{Control>}k{/Control}')
+    expect(await screen.findByPlaceholderText(/Search pilots/)).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByPlaceholderText(/Search pilots/)).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
+  it('keeps Shift+Tab inside the dialog, off the backdrop', async () => {
+    const { user } = renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await screen.findByPlaceholderText(/Search pilots/)
+
+    await user.tab({ shift: true })
+
+    expect(screen.getByRole('dialog', { name: 'Search' })).toContainElement(document.activeElement)
+  })
+
   it('opens on Ctrl+K', async () => {
     const { user } = renderPalette()
     // Closed initially: returns null, so the search input is absent.

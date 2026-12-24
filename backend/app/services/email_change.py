@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models.notification_preference import NotificationPreference
 from app.models.sign_in import EmailChange, PasswordReset
-from app.models.user import User
+from app.models.user import User, email_key
 from app.services import email_codes, sessions as sessions_service, trusted_devices
 from app.services.audit import log_action
 from app.services.one_time import new_token, token_hash, usable, use_up
@@ -58,16 +58,20 @@ def pending_email(db: Session, user_id: int, now: datetime | None = None) -> str
     return row.new_email
 
 
-def address_taken(db: Session, email: str, user_id: int) -> bool:
-    """Whether another account already has this address confirmed (compared
-    without case), so a reset by address could not tell the two apart."""
+def address_taken(db: Session, email: str, user_id: int | None) -> bool:
+    """Whether another account already has this address, confirmed or not
+    (compared without case): one account per address (users.ux_users_email).
+    A blank address is never taken."""
+    address = email_key(email)
+    if not address:
+        return False
     return db.query(User.id).filter(
-        func.lower(User.email) == email.strip().lower(), User.email_confirmed_at.isnot(None), User.id != user_id,
+        func.lower(User.email) == address, User.id != (user_id or 0),
     ).first() is not None
 
 
 class AddressInUse(Exception):
-    """Another account holds, confirmed, the address a link would confirm."""
+    """Another account holds the address a link would confirm."""
 
 
 def find(db: Session, raw: str | None, now: datetime | None = None) -> EmailChange | None:

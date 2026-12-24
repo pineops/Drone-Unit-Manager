@@ -9,6 +9,7 @@ from app.models.document import Document
 from app.models.role_permission import RolePermission
 from app.routers.backup import DATABASE_FILE, build_backup_archive
 from app.services import permissions
+from tests.age_helpers import restore_upload
 
 IMPORT_URL = "/api/backup/import"
 
@@ -39,8 +40,7 @@ def _restore(client, headers, archive, tmp_path, monkeypatch):
     upload_dir.mkdir(exist_ok=True)
     monkeypatch.setattr(app_settings, "UPLOAD_DIR", upload_dir)
     monkeypatch.setattr(app_settings, "DATA_DIR", tmp_path)
-    resp = client.post(IMPORT_URL, headers=headers, data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("b.zip", archive, "application/zip")})
+    resp = client.post(IMPORT_URL, headers=headers, **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
     assert resp.status_code == 200, resp.text
 
 

@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useConfirm } from '@/hooks/useConfirm'
 import { ownsRecord } from '@/lib/ownership'
 import { sortVehicles, sortPilotsActiveFirst, vehicleDisplayName } from '@/lib/formatters'
-import { changedFields } from '@/lib/utils'
+import { changedFields, formatDateTime, utcIsoToZonedInput, fieldToUtcIso } from '@/lib/utils'
 import {
   ClipboardCheck, Plus, Filter, X, Loader2, Check, Ban, Clock,
   ChevronDown, ChevronUp, Cloud, Download, Pencil, RotateCcw,
@@ -14,11 +14,11 @@ import {
 import { Modal } from '@/components/ui/Modal'
 
 const STATUS_COLORS = {
-  pending: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  approved: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-  denied: 'bg-red-500/15 text-red-400 border-red-500/30',
-  cancelled: 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30',
-  completed: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+  pending: 'bg-warning-bg text-warning border-amber-500/30',
+  approved: 'bg-success-bg text-success border-emerald-500/30',
+  denied: 'bg-danger-bg text-danger border-red-500/30',
+  cancelled: 'bg-zinc-500/15 text-muted-foreground border-zinc-500/30',
+  completed: 'bg-info-bg text-info border-blue-500/30',
 }
 
 const STATUSES = ['pending', 'approved', 'denied', 'cancelled', 'completed']
@@ -28,7 +28,7 @@ function planForm(plan, autoFillPilotId) {
   const text = (v) => (v == null ? '' : String(v))
   return {
     title: text(plan?.title),
-    date_planned: plan?.date_planned ? String(plan.date_planned).slice(0, 16) : '',
+    date_planned: plan?.date_planned ? utcIsoToZonedInput(plan.date_planned) : '',
     pilot_id: plan ? text(plan.pilot_id) : (autoFillPilotId ? String(autoFillPilotId) : ''),
     vehicle_id: text(plan?.vehicle_id),
     location: text(plan?.location),
@@ -56,14 +56,17 @@ function planPayload(fields, editing) {
     if (value === '') {
       if (editing) data[key] = null
       else delete data[key]
-    } else if (PLAN_INT_FIELDS.includes(key)) data[key] = Number.parseInt(value, 10)
+    } else if (key === 'date_planned') data[key] = fieldToUtcIso(value, 'Planned Date/Time') // the unit's wall clock to UTC
+    else if (PLAN_INT_FIELDS.includes(key)) data[key] = Number.parseInt(value, 10)
     else if (PLAN_FLOAT_FIELDS.includes(key)) data[key] = Number.parseFloat(value)
   }
   return data
 }
 
 /** Submit a new plan, or edit `plan` (only the changed fields are sent). */
-function PlanModal({ plan, pilots, vehicles, currentUser, onSave, onClose }) {
+function PlanModal({ plan, pilots, vehicles, currentUser, canAssignAny, onSave, onClose }) {
+  // Below edit at All a user may only plan for their own pilot record (or keep the plan's current one).
+  const choosable = canAssignAny ? pilots : pilots.filter(p => p.id === currentUser?.pilot_id || p.id === plan?.pilot_id)
   const toast = useToast()
   const editing = Boolean(plan)
   const [initial] = useState(() => planForm(plan, currentUser?.pilot_id))
@@ -81,7 +84,11 @@ function PlanModal({ plan, pilots, vehicles, currentUser, onSave, onClose }) {
         return
       }
     }
-    const data = planPayload(editing ? changedFields(initial, form) : form, editing)
+    let data
+    try { data = planPayload(editing ? changedFields(initial, form) : form, editing) } catch (err) {
+      toast.error(err.message) // a planned time the clocks skip
+      return
+    }
     if (editing && Object.keys(data).length === 0) { onClose(); return }
     setSaving(true)
     try { await onSave(data) } finally { setSaving(false) }
@@ -106,7 +113,7 @@ function PlanModal({ plan, pilots, vehicles, currentUser, onSave, onClose }) {
             <select id="pilot" value={form.pilot_id} onChange={e => setForm({ ...form, pilot_id: e.target.value })}
               className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm" required>
               <option value="">Select pilot...</option>
-              {sortPilotsActiveFirst(pilots).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+              {sortPilotsActiveFirst(choosable).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
             </select>
           </div>
         </div>
@@ -247,8 +254,9 @@ export default function FlightPlansPage() {
   const [expandedId, setExpandedId] = useState(null)
   const [viewMode, setViewMode] = useState('all') // 'all' or 'mine'
   const [statusFilter, setStatusFilter] = useState('')
-  const { user, isAdmin, can, canRecord } = useAuth()
+  const { user, isAdmin, can, level, canRecord } = useAuth()
   const canApprove = can('flight_plans.approve')
+  const canAssignAny = level('flight_plans.edit') === 'all'
   const toast = useToast()
   const [confirmProps, requestConfirm] = useConfirm()
 
@@ -382,15 +390,7 @@ export default function FlightPlansPage() {
     })
   }
 
-  const formatDT = (dt) => {
-    if (!dt) return '—'
-    try {
-      return new Date(dt).toLocaleString(undefined, {
-        month: 'short', day: 'numeric', year: 'numeric',
-        hour: '2-digit', minute: '2-digit',
-      })
-    } catch { return dt }
-  }
+  const formatDT = formatDateTime
 
   if (loading && plans.length === 0) {
     return <div className="flex items-center justify-center h-64"><div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
@@ -414,14 +414,14 @@ export default function FlightPlansPage() {
           </div>
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-muted-foreground" />
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
+            <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
               className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
               <option value="">All Statuses</option>
               {STATUSES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
             </select>
           </div>
           {pendingCount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-500/15 text-amber-400 rounded-full text-xs font-medium border border-amber-500/30">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-warning-bg text-warning rounded-full text-xs font-medium border border-amber-500/30">
               <Clock className="w-3 h-3" /> {pendingCount} Pending
             </span>
           )}
@@ -464,7 +464,13 @@ export default function FlightPlansPage() {
                   <tr className="border-b border-border hover:bg-secondary/30 cursor-pointer"
                     onClick={() => setExpandedId(expandedId === plan.id ? null : plan.id)}>
                     <td className="px-4 py-3 text-foreground whitespace-nowrap">{formatDT(plan.date_planned)}</td>
-                    <td className="px-4 py-3 text-foreground font-medium">{plan.title}</td>
+                    <td className="px-4 py-3 text-foreground font-medium">
+                      <button type="button" aria-expanded={expandedId === plan.id}
+                        onClick={e => { e.stopPropagation(); setExpandedId(expandedId === plan.id ? null : plan.id) }}
+                        className="text-left font-medium hover:underline focus-visible:underline">
+                        {plan.title}
+                      </button>
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground">{plan.pilot_name || '—'}</td>
                     <td className="px-4 py-3 text-muted-foreground">{plan.vehicle_name || '—'}</td>
                     <td className="px-4 py-3 text-muted-foreground">{plan.location || '—'}</td>
@@ -484,18 +490,18 @@ export default function FlightPlansPage() {
                         {canApprove && plan.status === 'pending' && plan.submitted_by_id !== user?.id && (
                           <>
                             <button onClick={() => handleApprove(plan.id)}
-                              className="p-1.5 text-muted-foreground hover:text-emerald-400 rounded-lg hover:bg-emerald-500/10" title="Approve">
+                              className="p-1.5 text-muted-foreground hover:text-success rounded-lg hover:bg-emerald-500/10" title="Approve">
                               <Check className="w-4 h-4" />
                             </button>
                             <button onClick={() => setDenyTarget(plan)}
-                              className="p-1.5 text-muted-foreground hover:text-red-400 rounded-lg hover:bg-red-500/10" title="Deny">
+                              className="p-1.5 text-muted-foreground hover:text-danger rounded-lg hover:bg-red-500/10" title="Deny">
                               <Ban className="w-4 h-4" />
                             </button>
                           </>
                         )}
                         {canRecord('flight_plans.edit', ownsRecord(user, plan.submitted_by_id)) && (plan.status === 'pending' || plan.status === 'approved') && (
                           <button onClick={() => handleCancel(plan.id)}
-                            className="p-1.5 text-muted-foreground hover:text-amber-400 rounded-lg hover:bg-amber-500/10" title="Cancel">
+                            className="p-1.5 text-muted-foreground hover:text-warning rounded-lg hover:bg-amber-500/10" title="Cancel">
                             <X className="w-4 h-4" />
                           </button>
                         )}
@@ -544,7 +550,7 @@ export default function FlightPlansPage() {
                             )}
                             <p className="text-muted-foreground mt-1">
                               <span className="text-foreground font-medium">Checklist:</span><span> </span>
-                              {plan.checklist_completed ? <span className="text-emerald-400">Completed</span> : <span className="text-amber-400">Not completed</span>}
+                              {plan.checklist_completed ? <span className="text-success">Completed</span> : <span className="text-warning">Not completed</span>}
                             </p>
                             {plan.location && (
                               <a
@@ -568,7 +574,7 @@ export default function FlightPlansPage() {
                             )}
                             {plan.denial_reason && (
                               <div className="mb-3">
-                                <h4 className="font-medium text-red-400 mb-1">Denial Reason</h4>
+                                <h4 className="font-medium text-danger mb-1">Denial Reason</h4>
                                 <p className="text-muted-foreground whitespace-pre-wrap">{plan.denial_reason}</p>
                               </div>
                             )}
@@ -603,11 +609,11 @@ export default function FlightPlansPage() {
       </div>
 
       {showAdd && (
-        <PlanModal pilots={pilots} vehicles={vehicles} currentUser={user}
+        <PlanModal pilots={pilots} vehicles={vehicles} currentUser={user} canAssignAny={canAssignAny}
           onSave={handleCreate} onClose={() => setShowAdd(false)} />
       )}
       {editTarget && (
-        <PlanModal plan={editTarget} pilots={pilots} vehicles={vehicles} currentUser={user}
+        <PlanModal plan={editTarget} pilots={pilots} vehicles={vehicles} currentUser={user} canAssignAny={canAssignAny}
           onSave={handleEdit} onClose={() => setEditTarget(null)} />
       )}
       {denyTarget && (

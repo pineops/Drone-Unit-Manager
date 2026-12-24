@@ -212,7 +212,7 @@ function ProviderCard({ provider, settings }) {
               <span className="px-2 py-0.5 text-xs rounded-full bg-muted text-muted-foreground">Coming Soon</span>
             )}
             {provider.available && isConnected && (
-              <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-500/15 text-emerald-400 flex items-center gap-1">
+              <span className="px-2 py-0.5 text-xs rounded-full bg-success-bg text-success flex items-center gap-1">
                 <CheckCircle className="w-3 h-3" /> Connected
               </span>
             )}
@@ -261,7 +261,7 @@ function ProviderCard({ provider, settings }) {
               {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />} Test Connection
             </button>
             {tokenConfigured && (
-              <button onClick={handleDisconnect} className="px-3 py-1.5 bg-red-500/15 text-red-400 rounded-lg text-sm hover:bg-red-500/25 flex items-center gap-1.5">
+              <button onClick={handleDisconnect} className="px-3 py-1.5 bg-danger-bg text-danger rounded-lg text-sm hover:bg-red-500/25 flex items-center gap-1.5">
                 <XCircle className="w-3.5 h-3.5" /> Disconnect
               </button>
             )}
@@ -440,7 +440,7 @@ function SyncStatusBlock({ syncedLabel = 'Last synced', live = null, lastTime = 
               {runSummary}
             </span>
             {firstError && (
-              <span className="block text-red-400">
+              <span className="block text-danger">
                 {firstError}{moreErrors > 0 ? ` (+${moreErrors} more)` : ''}
               </span>
             )}
@@ -542,14 +542,14 @@ function SmtpCard({ settings }) {
   return (
     <div className="bg-card border border-border rounded-xl overflow-hidden">
       <button onClick={() => setExpanded(!expanded)} className="w-full flex items-center gap-4 p-4 text-left hover:bg-muted/30 transition-colors">
-        <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400 shrink-0">
+        <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info shrink-0">
           <Mail className="w-5 h-5" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">Email (SMTP)</h3>
             {isConfigured ? (
-              <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-500/15 text-emerald-400 flex items-center gap-1">
+              <span className="px-2 py-0.5 text-xs rounded-full bg-success-bg text-success flex items-center gap-1">
                 <CheckCircle className="w-3 h-3" /> {form.smtp_enabled === 'true' ? 'Active' : 'Configured'}
               </span>
             ) : (
@@ -565,7 +565,7 @@ function SmtpCard({ settings }) {
         <div className="px-4 pb-4 space-y-3 border-t border-border pt-3">
           <div className="flex items-center gap-3 mb-2">
             <span className="text-sm text-foreground">Enable Email Notifications</span>
-            <button
+            <button type="button" role="switch" aria-checked={form.smtp_enabled === 'true'} aria-label="Enable Email Notifications"
               onClick={() => setForm({ ...form, smtp_enabled: form.smtp_enabled === 'true' ? 'false' : 'true' })}
               className={`w-10 h-5 rounded-full transition-colors ${form.smtp_enabled === 'true' ? 'bg-primary' : 'bg-muted'}`}
             >
@@ -653,7 +653,7 @@ function ImportNotices({ result }) {
   if (!unmatched.length && !warnings.length && !errors.length && !notes.length) return null
 
   return (
-    <div className="text-xs mt-2 pt-2 border-t border-emerald-500/20 space-y-1 text-amber-400">
+    <div className="text-xs mt-2 pt-2 border-t border-emerald-500/20 space-y-1 text-warning">
       {warnings.map(w => <div key={w}>{w}</div>)}
       {unmatched.length > 0 && (
         <div>
@@ -773,7 +773,7 @@ function FlightLogImport() {
   return (
     <div className="bg-card border border-border rounded-xl p-4 space-y-3">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-400 shrink-0">
+        <div className="w-10 h-10 rounded-xl bg-warning-bg flex items-center justify-center text-warning shrink-0">
           <Upload className="w-5 h-5" />
         </div>
         <div>
@@ -822,31 +822,31 @@ function FlightLogImport() {
       </div>
 
       {progress && (
-        <div className="bg-blue-500/10 border border-blue-500/30 text-blue-400 rounded-lg p-3 text-sm flex items-center gap-2">
+        <div className="bg-blue-500/10 border border-blue-500/30 text-info rounded-lg p-3 text-sm flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
           {progress}
         </div>
       )}
 
-      <p className="text-xs text-amber-400/80">After importing, add email addresses to pilot profiles for API sync matching.</p>
+      <p className="text-xs text-warning">After importing, add email addresses to pilot profiles for API sync matching.</p>
 
       {result && !result.error && result.total !== undefined && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg p-3 text-sm space-y-1">
+        <div className="bg-emerald-500/10 border border-emerald-500/30 text-success rounded-lg p-3 text-sm space-y-1">
           <div>Bulk import complete: {result.imported} imported, {result.skipped} skipped, {result.total} total files</div>
           {result.errors?.length > 0 && (
-            <div className="text-amber-400 text-xs mt-1">
+            <div className="text-warning text-xs mt-1">
               {result.errors.map((e) => <div key={e}>{e}</div>)}
             </div>
           )}
         </div>
       )}
       {result && !result.error && result.total === undefined && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg p-3 text-sm">
+        <div className="bg-emerald-500/10 border border-emerald-500/30 text-success rounded-lg p-3 text-sm">
           <ImportSuccess result={result} />
         </div>
       )}
       {result?.error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg p-3 text-sm">
+        <div className="bg-red-500/10 border border-red-500/30 text-danger rounded-lg p-3 text-sm">
           {result.error}
         </div>
       )}
@@ -872,7 +872,7 @@ function ImportSuccess({ result }) {
     <>
       Imported {imported} flight{imported === 1 ? '' : 's'} ({result.format_detected})
       {created ? (
-        <div className="text-xs mt-1 text-emerald-400/80">
+        <div className="text-xs mt-1 text-success">
           {result.pilots_created || 0} pilot(s) and {result.vehicles_created || 0} vehicle(s) created
           {result.flights_skipped ? `, ${result.flights_skipped} duplicate(s) skipped` : ''}
         </div>
@@ -906,7 +906,7 @@ export default function IntegrationsPage() {
           <Plug className="w-5 h-5" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Integrations</h1>
+          <h2 className="text-2xl font-bold text-foreground">Integrations</h2>
           <p className="text-sm text-muted-foreground">Connect drone APIs, email, and import flight data.</p>
         </div>
       </div>

@@ -92,13 +92,18 @@ export function Layout() {
 
   return (
     <div className="min-h-screen bg-background">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-card focus:text-foreground focus:border focus:border-border">
+        Skip to main content
+      </a>
       <CommandPalette />
       {/* Mobile top bar */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-card border-b border-border flex items-center px-4 z-40">
-        <button onClick={() => setMobileOpen(!mobileOpen)} aria-label="Open menu" className="p-1">
-          <Menu className="w-5 h-5 text-foreground" />
+        <button onClick={() => setMobileOpen(!mobileOpen)} aria-label="Open menu" aria-expanded={mobileOpen} className="p-1 min-h-6 min-w-6">
+          <Menu className="w-5 h-5 text-foreground" aria-hidden="true" />
         </button>
-        <span className="ml-3 font-semibold text-foreground">Drone Unit Manager</span>
+        {/* The page's h1 at phone width; the top bar's takes over from lg up
+            (only one is ever displayed, so only one is in the accessibility tree). */}
+        <h1 className="ml-3 font-semibold text-foreground truncate">{title}</h1>
       </div>
 
       {/* Mobile overlay backdrop */}
@@ -111,7 +116,7 @@ export function Layout() {
         <div className="hidden lg:block sticky top-0 z-40">
           <TopBar title={title} />
         </div>
-        <main className="p-4 md:p-6 pt-18 lg:pt-6">
+        <main id="main-content" tabIndex={-1} className="p-4 md:p-6 pt-18 lg:pt-6 focus:outline-none">
           <PageErrorBoundary key={location.pathname}>
             <div className="page-enter">
               <Outlet />

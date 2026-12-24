@@ -225,3 +225,57 @@ def test_audit_ids_stay_unused_across_the_append_only_migration(tmp_path, monkey
             assert _audit(conn) == after_upgrade + 1
     finally:
         engine.dispose()
+
+
+def test_lowered_vehicle_and_user_counters_are_raised_past_every_id_seen(tmp_path, monkeypatch):
+    """0024 repairs counters an earlier rebuild lowered: the next vehicle and
+    user ids come after any id the table or the audit log has named."""
+    from sqlalchemy.orm import Session
+    from app.models.user import User
+    from app.models.vehicle import Vehicle
+
+    url = f"sqlite:///{tmp_path / 'counters.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _config(url)
+    command.upgrade(cfg, "0023_flight_soft_delete")
+    engine = create_engine(url)
+    try:
+        with Session(engine) as session:
+            session.add(Vehicle(serial_number="V-1", manufacturer="Example", model="M1"))
+            session.add(User(username="kept", password_hash="x", display_name="Kept", role="viewer"))
+            session.commit()
+        with engine.begin() as conn:
+            # Records 7 (vehicle) and 9 (user) were deleted for good; only the
+            # audit log still names them, and a rebuild lowered both counters.
+            conn.exec_driver_sql("INSERT INTO audit_logs (user_name, action, entity_type, entity_id, created_at) "
+                                 "VALUES ('Tester', 'delete', 'vehicle', 7, '2026-01-01 00:00:00')")
+            conn.exec_driver_sql("INSERT INTO audit_logs (user_id, user_name, action, entity_type, entity_id, "
+                                 "created_at) VALUES (9, 'Gone', 'update', 'pilot', 1, '2026-01-01 00:00:00')")
+            conn.exec_driver_sql("UPDATE sqlite_sequence SET seq = 1 WHERE name IN ('vehicles', 'users')")
+        command.upgrade(cfg, "0024_repair_id_counters")
+        with Session(engine) as session:
+            vehicle = Vehicle(serial_number="V-2", manufacturer="Example", model="M1")
+            user = User(username="new", password_hash="x", display_name="New", role="viewer")
+            session.add_all([vehicle, user])
+            session.commit()
+            assert vehicle.id == 8
+            assert user.id == 10
+    finally:
+        engine.dispose()
+
+
+def test_the_counter_repair_never_lowers_a_counter(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'high.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = _config(url)
+    command.upgrade(cfg, "0023_flight_soft_delete")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            if conn.exec_driver_sql("UPDATE sqlite_sequence SET seq = 50 WHERE name = 'vehicles'").rowcount == 0:
+                conn.exec_driver_sql("INSERT INTO sqlite_sequence (name, seq) VALUES ('vehicles', 50)")
+        command.upgrade(cfg, "0024_repair_id_counters")
+        with engine.begin() as conn:
+            assert conn.exec_driver_sql("SELECT seq FROM sqlite_sequence WHERE name = 'vehicles'").scalar() == 50
+    finally:
+        engine.dispose()

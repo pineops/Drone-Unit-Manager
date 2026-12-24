@@ -118,6 +118,7 @@ ALLOWED_WRITES = {
     ("services/rate_limits.py", "prune"): SIGN_IN,
     ("services/sign_in_policy.py", "take_attempt_in"): SIGN_IN,
     ("services/sign_in_policy.py", "clear_attempts"): SIGN_IN,
+    ("services/sign_in_policy.py", "clear_counts_after_reset"): SIGN_IN,
     ("services/sign_in_policy.py", "prune_throttle"): SIGN_IN,
     ("services/sign_in_policy.py", "count_password_failure"): FORCED_CODE,
     ("services/sign_in_policy.py", "check_dormant"): DORMANT_LOCK,

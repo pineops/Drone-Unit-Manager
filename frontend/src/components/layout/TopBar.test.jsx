@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/server'
 import { renderWithProviders } from '@/test/render'
@@ -12,6 +12,19 @@ beforeEach(() => {
 })
 
 describe('TopBar', () => {
+  it('Escape from inside the theme menu gives focus back to its button', async () => {
+    const { user } = renderWithProviders(<TopBar title="Dashboard" />)
+    const trigger = screen.getByRole('button', { name: 'Theme: Sandstone' })
+    await user.click(trigger)
+    await user.tab()
+    expect(screen.getByRole('list', { name: 'Themes' })).toContainElement(document.activeElement)
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('list', { name: 'Themes' })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
   it('renders the page title', () => {
     renderWithProviders(<TopBar title="Fleet Management" />)
     expect(screen.getByRole('heading', { name: 'Fleet Management' })).toBeInTheDocument()
@@ -32,16 +45,30 @@ describe('TopBar', () => {
   it('opens the theme menu and switches the active theme', async () => {
     const { user } = renderWithProviders(<TopBar title="Dashboard" />)
 
-    // Default theme is "Sandstone"; its name shows on the trigger.
-    const trigger = screen.getByRole('button', { name: /Sandstone/ })
+    // Default theme is "Sandstone"; the trigger names it.
+    const trigger = screen.getByRole('button', { name: 'Theme: Sandstone' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
 
-    // Theme options appear in the dropdown.
-    const lightOption = screen.getByRole('button', { name: 'Light' })
-    await user.click(lightOption)
+    // The three themes appear; the current one is marked pressed.
+    expect(screen.getByRole('button', { name: 'Sandstone', pressed: true })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Carbon Amber' }))
 
     // Selecting a theme persists it and updates the document attribute.
-    expect(localStorage.getItem('theme')).toBe('light')
-    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(localStorage.getItem('theme')).toBe('carbon-amber')
+    expect(document.documentElement.dataset.theme).toBe('carbon-amber')
+    expect(screen.getByRole('button', { name: 'Theme: Carbon Amber' })).toBeInTheDocument()
+  })
+
+  it('offers exactly the three themes and closes on Escape', async () => {
+    const { user } = renderWithProviders(<TopBar title="Dashboard" />)
+    await user.click(screen.getByRole('button', { name: 'Theme: Sandstone' }))
+    const menu = screen.getByRole('list', { name: 'Themes' })
+    expect(within(menu).getAllByRole('button').map(b => b.textContent))
+      .toEqual(['Sandstone', 'White Sandstone', 'Carbon Amber'])
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('list', { name: 'Themes' })).not.toBeInTheDocument()
   })
 })

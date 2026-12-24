@@ -11,18 +11,18 @@ export const LINK_INCOMPLETE = 'This link is not complete. Open the link from th
  *  heading for this step, and a card. */
 export function AuthCard({ title, children }) {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/15 mb-4">
-            <QuadcopterIcon className="w-8 h-8 text-primary" />
+            <QuadcopterIcon className="w-8 h-8 text-primary" aria-hidden="true" />
           </div>
           <p className="text-2xl font-bold text-foreground">Drone Unit Manager</p>
           <h1 className="text-muted-foreground mt-1">{title}</h1>
         </div>
         <div className="bg-card border border-border rounded-xl p-6 shadow-lg">{children}</div>
       </div>
-    </div>
+    </main>
   )
 }
 

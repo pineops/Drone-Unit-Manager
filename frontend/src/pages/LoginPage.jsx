@@ -24,17 +24,17 @@ function PasswordStep({ username, setUsername, password, setPassword, error, loa
   return (
     <form onSubmit={onSubmit}>
       <div className="mb-4">
-        <label htmlFor="username" className={LABEL_CLASS}>Username</label>
+        <label htmlFor="username" className={LABEL_CLASS}>Username or email</label>
         <input id="username" ref={usernameRef} type="text" autoComplete="username" value={username}
           onChange={(e) => setUsername(e.target.value)} aria-describedby={errorId}
-          className={INPUT_CLASS} placeholder="Enter username" required />
+          className={INPUT_CLASS} placeholder="Enter username or email" required />
       </div>
       <div className="mb-6">
         <label htmlFor="password" className={LABEL_CLASS}>Password</label>
         <input id="password" type="password" autoComplete="current-password" value={password}
           onChange={(e) => setPassword(e.target.value)} aria-describedby={errorId}
           className={INPUT_CLASS} placeholder="••••••••" required />
-        <p className="text-xs text-muted-foreground mt-2">Username and password are case-sensitive.</p>
+        <p className="text-xs text-muted-foreground mt-2">Username and password are case-sensitive; an email address is not.</p>
       </div>
       <button type="submit" disabled={loading} className={BUTTON_CLASS}>
         {loading ? 'Signing in...' : 'Sign In'}

@@ -538,7 +538,8 @@ class SkydioProvider(DroneProvider):
                 "model": b.get("model") or b.get("battery_type"),
                 "vehicle_model": b.get("vehicle_model"),
                 "cycle_count": b.get("cycles", b.get("cycle_count", 0)),
-                "health_pct": b.get("health_pct") or b.get("state_of_health"),
+                # 0 is a reading, so only a missing value falls back.
+                "health_pct": b["health_pct"] if b.get("health_pct") is not None else b.get("state_of_health"),
                 "skydio_battery_serial": raw_serial or serial,
                 "api_provider": "skydio",
             })

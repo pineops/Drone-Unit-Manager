@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, String, ForeignKey, func
+from sqlalchemy import JSON, Index, String, ForeignKey, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -17,7 +17,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), default="viewer")  # "admin", "supervisor", "pilot", or "viewer"
     is_active: Mapped[bool] = mapped_column(default=True)
-    theme: Mapped[str] = mapped_column(String(30), default="dark")
+    theme: Mapped[str] = mapped_column(String(30), default="sandstone")
     email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     pilot_id: Mapped[Optional[int]] = mapped_column(ForeignKey("pilots.id"), nullable=True)
     # Carried in every login token. Bumping it (password change or reset, role
@@ -44,3 +44,18 @@ class User(Base):
     analytics_layout: Mapped[Optional[dict | list]] = mapped_column(JSON, nullable=True)
 
     pilot = relationship("Pilot", back_populates="user", foreign_keys=[pilot_id])
+
+
+# One account per address, compared without case; a blank address is none
+# (migration 0025).
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def email_key(email: str | None) -> str:
+    """An address as the unique index compares it: SQLite's lower() folds only
+    A to Z, so every check in Python folds the same letters and no others."""
+    return (email or "").strip().translate(_ASCII_LOWER)
+
+
+Index("ux_users_email", func.lower(User.email), unique=True,
+      sqlite_where=text("email IS NOT NULL AND email <> ''"))

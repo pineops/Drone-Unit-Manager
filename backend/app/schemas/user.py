@@ -25,6 +25,14 @@ def _validate_required_email(value: str) -> str:
     return _validate_optional_email(value)
 
 
+def _validate_username(value: str) -> str:
+    """No @: sign-in reads text with an @ as an email address, so a username
+    with one could never sign in by name."""
+    if "@" in value:
+        raise ValueError("cannot contain @, since sign-in reads text with @ as an email address")
+    return value
+
+
 def _validate_display_name(value: Optional[str]) -> Optional[str]:
     """Trimmed; a blank name would show as nothing in lists and the audit log."""
     if value is None:
@@ -40,11 +48,7 @@ def _validate_display_name(value: Optional[str]) -> Optional[str]:
 Role = Literal["admin", "supervisor", "pilot", "viewer"]
 
 # The theme ids the app offers (frontend ThemeContext THEMES).
-Theme = Literal[
-    "dark", "light", "glass", "grafana", "blue", "high-contrast", "midnight-slate",
-    "ranger-green", "navy-brass", "arctic", "carbon-amber", "night-vision", "sandstone",
-    "field-sage",
-]
+Theme = Literal["sandstone", "white-sandstone", "carbon-amber"]
 
 
 class UserCreate(BaseModel):
@@ -55,6 +59,7 @@ class UserCreate(BaseModel):
     pilot_id: Optional[int] = None
     email: str = Field(max_length=255)
 
+    _validate_username = field_validator("username")(_validate_username)
     _validate_email = field_validator("email")(_validate_required_email)
     _validate_name = field_validator("display_name")(_validate_display_name)
 
@@ -143,6 +148,7 @@ class SetupRequest(BaseModel):
     email: str = Field(default="", max_length=255)
     timezone: str = Field(default="America/Chicago", max_length=64)
 
+    _validate_username = field_validator("username")(_validate_username)
     _validate_email = field_validator("email")(_validate_optional_email)
 
 

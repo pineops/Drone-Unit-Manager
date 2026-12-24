@@ -11,6 +11,7 @@ import EmailReadinessCard from '@/components/settings/EmailReadinessCard'
 import SignedInDevicesCard from '@/components/settings/SignedInDevicesCard'
 import SignInSecurityCard from '@/components/settings/SignInSecurityCard'
 import OutsideServicesCard from '@/components/settings/OutsideServicesCard'
+import BackupExport from '@/components/settings/BackupExport'
 import { ADDRESS_LOOKUP, OFF_MESSAGES } from '@/lib/outsideServices'
 import { useConfirm } from '@/hooks/useConfirm'
 import { sortPilotsActiveFirst } from '@/lib/formatters'
@@ -74,7 +75,7 @@ function NoLinkedPilotBadge({ user }) {
   if (user.role !== 'pilot' || user.pilot_id) return null
   return (
     <span title="Link this login to its pilot record so Own permissions cover that pilot's flights and profile"
-      className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
+      className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-warning-bg text-warning">
       No linked pilot
     </span>
   )
@@ -120,13 +121,13 @@ function SignInBadges({ user }) {
     <>
       {user.locked_at && (
         <span title="Not signed in for the set number of days. A password reset unlocks it."
-          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-400">
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-danger-bg text-danger">
           Locked: not used
         </span>
       )}
       {user.email && !user.email_confirmed_at && (
         <span title="Confirmed by the first sign-in code entered, or a confirmation link"
-          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
+          className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full text-xs font-medium bg-warning-bg text-warning">
           Email not confirmed
         </span>
       )}
@@ -155,9 +156,6 @@ function SettingsTabs() {
   // nothing typed early is wiped when the loaded value replaces it.
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [exporting, setExporting] = useState(false)
-  const [exportedBytes, setExportedBytes] = useState(0)
-  const [includeTelemetry, setIncludeTelemetry] = useState(false)
 
   // Automated backup state
   const [backupStatus, setBackupStatus] = useState(null)
@@ -565,9 +563,10 @@ function SettingsTabs() {
     })
   }
 
-  const handleToggleActive = async (u) => {
+  const handleSetActive = async (u, isActive) => {
+    if (isActive === u.is_active) return
     try {
-      const updated = await api.patch(`/auth/users/${u.id}`, { is_active: !u.is_active })
+      const updated = await api.patch(`/auth/users/${u.id}`, { is_active: isActive })
       setUsers(users.map(x => x.id === u.id ? updated : x))
     } catch (err) { toast.error(err.message) }
   }
@@ -697,7 +696,7 @@ function SettingsTabs() {
         <div className="max-w-2xl space-y-6">
           {/* User Management */}
           <div className="bg-card border border-border rounded-xl p-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
                 <Shield className="w-5 h-5" /> User Management
               </h3>
@@ -795,7 +794,7 @@ function SettingsTabs() {
                         <SignInBadges user={u} />
                       </td>
                       <td className="px-3 py-2">
-                        <select value={u.role} onChange={e => handleChangeRole(u, e.target.value)}
+                        <select aria-label={`Role for ${u.username}`} value={u.role} onChange={e => handleChangeRole(u, e.target.value)}
                           disabled={u.id === currentUser?.id}
                           className="px-2 py-1 bg-secondary border border-border rounded text-xs text-foreground disabled:opacity-50">
                           <option value="admin">Admin</option>
@@ -805,16 +804,19 @@ function SettingsTabs() {
                         </select>
                       </td>
                       <td className="px-3 py-2">
-                        <button onClick={() => handleToggleActive(u)} disabled={u.id === currentUser?.id}
-                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${u.is_active ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'} disabled:opacity-50`}>
-                          {u.is_active ? 'Active' : 'Disabled'}
-                        </button>
+                        {/* A select, not a toggle, so both choices are visible before picking. */}
+                        <select aria-label={`Status for ${u.username}`} value={u.is_active ? 'active' : 'inactive'}
+                          onChange={e => handleSetActive(u, e.target.value === 'active')} disabled={u.id === currentUser?.id}
+                          className="px-2 py-1 bg-secondary border border-border rounded text-xs text-foreground disabled:opacity-50">
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {resetUserId === u.id ? (
                             <div className="flex items-center gap-1">
-                              <input type="password" placeholder="New password" value={resetPw} onChange={e => setResetPw(e.target.value)}
+                              <input aria-label={`New password for ${u.username}`} type="password" placeholder="New password" value={resetPw} onChange={e => setResetPw(e.target.value)}
                                 className="w-28 px-2 py-1 bg-secondary border border-border rounded text-xs text-foreground" />
                               <button onClick={() => handleResetPassword(u.id)} className="px-2 py-1 bg-primary text-primary-foreground rounded text-xs">Set</button>
                               <button onClick={() => { setResetUserId(null); setResetPw('') }} className="px-2 py-1 bg-secondary text-secondary-foreground rounded text-xs">Cancel</button>
@@ -861,7 +863,7 @@ function SettingsTabs() {
             {['not_issued', 'pending', 'complete', 'active', 'expired', 'not_eligible'].map(status => (
               <div key={status} className="flex items-center gap-3">
                 <span className="text-sm text-muted-foreground w-28 shrink-0">{status.replaceAll('_', ' ')}</span>
-                <input
+                <input aria-label={`Label for ${status.replaceAll('_', ' ')}`}
                   type="text"
                   defaultValue={certLabels[status] || ''}
                   placeholder={status.replaceAll('_', ' ')}
@@ -998,7 +1000,7 @@ function SettingsTabs() {
             {purposeRows.length === 0 && <p className="text-sm text-muted-foreground">No purposes configured.</p>}
           </div>
           <div className="flex gap-2">
-            <input
+            <input aria-label="New purpose"
               type="text"
               value={newPurpose}
               onChange={e => setNewPurpose(e.target.value)}
@@ -1033,7 +1035,7 @@ function SettingsTabs() {
                   value={pl.value}
                   onChange={(e) => setDronePlaces(dronePlaces.map(x => x.id === pl.id ? { ...x, value: e.target.value } : x))}
                 />
-                <button type="button" className="px-3 py-2 text-sm text-red-400 hover:bg-red-500/10 rounded-lg"
+                <button type="button" className="px-3 py-2 text-sm text-danger hover:bg-red-500/10 rounded-lg"
                   onClick={() => setDronePlaces(dronePlaces.filter(x => x.id !== pl.id))}>Remove</button>
               </div>
             ))}
@@ -1162,36 +1164,7 @@ function SettingsTabs() {
               <p id="backup-public-key-error" role="alert" className="text-xs text-destructive mt-1">{backupKeyError}</p>
             )}
           </div>
-          <label className="flex items-center gap-2 mb-4 cursor-pointer">
-            <input type="checkbox" checked={includeTelemetry} onChange={e => setIncludeTelemetry(e.target.checked)} className="rounded border-border" />
-            <span className="text-sm text-foreground">Include telemetry data</span>
-            <span className="text-xs text-muted-foreground">(flight GPS/altitude/speed — can be very large)</span>
-          </label>
-          <button
-            onClick={async () => {
-              setExporting(true)
-              setExportedBytes(0)
-              try {
-                // No timeout: a full backup with telemetry runs for minutes,
-                // so the 30s default aborted any sizeable backup. The archive
-                // streams while it is built, so show how much has arrived.
-                // The restore path in SetupPage does the same for the same reason.
-                await api.download(`/backup/export?include_telemetry=${includeTelemetry}`,
-                  { timeout: 0, onProgress: setExportedBytes })
-                toast.success('Backup exported successfully')
-              } catch (err) { toast.error(err.message) }
-              finally { setExporting(false) }
-            }}
-            disabled={exporting || !backupStatus?.public_key}
-            aria-describedby={backupStatus?.public_key ? undefined : 'backup-export-needs-key'}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50"
-          >
-            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-            {exporting ? `Exporting... ${(exportedBytes / (1024 * 1024)).toFixed(1)} MB` : 'Export Backup'}
-          </button>
-          {backupStatus && !backupStatus.public_key && (
-            <p id="backup-export-needs-key" className="text-xs text-muted-foreground mt-2">Set and save the backup public key first.</p>
-          )}
+          <BackupExport hasKey={Boolean(backupStatus?.public_key)} />
         </div>
     )
   }
@@ -1287,7 +1260,7 @@ function SettingsTabs() {
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             Save Settings
           </button>
-          {hasUnsavedChanges && <span className="text-xs text-amber-500">Unsaved changes</span>}
+          {hasUnsavedChanges && <span className="text-xs text-warning">Unsaved changes</span>}
         </div>
     )
   }
@@ -1320,7 +1293,7 @@ function SettingsTabs() {
             Change Password
           </button>
           {pwMsg && (
-            <p className={`text-sm ${pwMsg.ok ? 'text-emerald-400' : 'text-destructive'}`}>{pwMsg.message}</p>
+            <p className={`text-sm ${pwMsg.ok ? 'text-success' : 'text-destructive'}`}>{pwMsg.message}</p>
           )}
         </div>
       </form>
@@ -1508,10 +1481,10 @@ function SettingsTabs() {
       >
         <GripVertical className="w-4 h-4 text-muted-foreground cursor-grab shrink-0" />
         <div className="flex flex-col gap-0.5">
-          <button onClick={onUp} disabled={upDisabled} className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
+          <button aria-label={`Move ${item.label} up`} onClick={onUp} disabled={upDisabled} className="min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
-          <button onClick={onDown} disabled={downDisabled} className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
+          <button aria-label={`Move ${item.label} down`} onClick={onDown} disabled={downDisabled} className="min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1553,7 +1526,7 @@ function SettingsTabs() {
           if (entries.length === 0) return null
           return (
             <div key={group}>
-              <div className="px-1 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground/70 font-semibold">{group}</div>
+              <div className="px-1 pb-1 text-xs uppercase tracking-wider text-muted-foreground font-semibold">{group}</div>
               <div className="space-y-1">
                 {entries.map((e, pos) => row(e.it, e.i, {
                   upDisabled: pos === 0,

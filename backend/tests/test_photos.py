@@ -536,9 +536,9 @@ def test_purge_removes_a_thumbnail_the_record_never_named(client, db, upload_dir
 
 # 4. API tokens on the file routes (D-24) -----------------------------------
 
-def _api_token(client, admin_headers, **overrides):
+def _api_token(client, admin_headers, permissions=None):
     resp = client.post("/api/api-tokens", headers=admin_headers,
-                       json={"name": "Reader", "read_only": True, **overrides})
+                       json={"name": "Reader", "permissions": permissions or {"files.view": "yes"}})
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['token']}"}
 
@@ -555,7 +555,7 @@ def test_api_token_fetches_photo_files(client, db, admin_headers, upload_dir, ac
 def test_api_token_out_of_scope_is_refused(client, db, admin_headers, upload_dir):
     photo, _ = _photo_on_disk(db, upload_dir)
 
-    resp = client.get(f"/api/photos/{photo.id}/view", headers=_api_token(client, admin_headers, scopes=["flights"]))
+    resp = client.get(f"/api/photos/{photo.id}/view", headers=_api_token(client, admin_headers, {"flights.view": "yes"}))
 
     assert resp.status_code == 403
 

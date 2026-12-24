@@ -14,9 +14,9 @@ import RequirementsSetup from '@/components/requirements/RequirementsSetup'
 import ThisPeriodTile from '@/components/requirements/ThisPeriodTile'
 
 function getScoreTheme(score) {
-  if (score > 80) return { color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' }
-  if (score > 60) return { color: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/30' }
-  return { color: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/30' }
+  if (score > 80) return { color: 'text-success', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' }
+  if (score > 60) return { color: 'text-warning', bg: 'bg-amber-500/10', border: 'border-amber-500/30' }
+  return { color: 'text-danger', bg: 'bg-red-500/10', border: 'border-red-500/30' }
 }
 
 function ScoreCircle({ score }) {
@@ -48,11 +48,11 @@ function ScoreCircle({ score }) {
 
 function StatCard({ icon: Icon, label, value, color, onClick }) {
   const colorMap = {
-    red: 'bg-red-500/10 border-red-500/30 text-red-400',
-    amber: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
-    emerald: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
-    blue: 'bg-blue-500/10 border-blue-500/30 text-blue-400',
-    purple: 'bg-purple-500/10 border-purple-500/30 text-purple-400',
+    red: 'bg-red-500/10 border-red-500/30 text-danger',
+    amber: 'bg-amber-500/10 border-amber-500/30 text-warning',
+    emerald: 'bg-emerald-500/10 border-emerald-500/30 text-success',
+    blue: 'bg-blue-500/10 border-blue-500/30 text-info',
+    purple: 'bg-purple-500/10 border-purple-500/30 text-foreground',
   }
   const classes = colorMap[color] || colorMap.blue
 
@@ -231,10 +231,10 @@ function ComplianceOverview({ reloadKey }) {
     // Filled rather than outlined: a grounded unit is not the same class of
     // problem as one pilot's lapsed certificate.
     grounding: 'bg-red-600 text-white border-red-500',
-    critical: 'bg-red-500/15 text-red-400 border-red-500/30',
-    high: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-    medium: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-    low: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+    critical: 'bg-danger-bg text-danger border-red-500/30',
+    high: 'bg-orange-500/15 text-warning border-orange-500/30',
+    medium: 'bg-warning-bg text-warning border-amber-500/30',
+    low: 'bg-info-bg text-info border-blue-500/30',
   }
 
   return (
@@ -246,7 +246,7 @@ function ComplianceOverview({ reloadKey }) {
           <ScoreCircle score={data.compliance_score} />
           <span className="text-sm font-medium text-muted-foreground">Compliance Score</span>
           {data.score_cap_reason && (
-            <span className="text-xs text-red-400 text-center max-w-[12rem] leading-snug">
+            <span className="text-xs text-danger text-center max-w-[12rem] leading-snug">
               {data.score_cap_reason}
             </span>
           )}
@@ -352,7 +352,7 @@ function ComplianceOverview({ reloadKey }) {
         </div>
         {attentionItems.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground">
-            <ShieldCheck className="w-10 h-10 mx-auto mb-3 text-emerald-400" />
+            <ShieldCheck className="w-10 h-10 mx-auto mb-3 text-success" />
             <p className="font-medium text-foreground">All Clear</p>
             <p className="text-sm mt-1">No compliance issues found. Great job!</p>
           </div>
@@ -483,7 +483,7 @@ export default function CompliancePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ShieldCheck className="w-7 h-7 text-primary" />
-          <h1 className="text-2xl font-bold text-foreground">Compliance</h1>
+          <h2 className="text-2xl font-bold text-foreground">Compliance</h2>
         </div>
         {active === 'overview' && <OverviewActions onRefresh={() => setReloadKey(k => k + 1)} />}
       </div>

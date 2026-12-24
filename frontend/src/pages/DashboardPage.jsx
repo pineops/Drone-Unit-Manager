@@ -24,9 +24,9 @@ import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip as RTooltip }
 
 // Every countdown badge on this page shares one three-tier palette: red once
 // the deadline has passed, amber as it approaches, blue otherwise.
-const TONE_PAST = 'bg-red-500/15 text-red-400 border-red-500/30'
-const TONE_SOON = 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-const TONE_OK = 'bg-blue-500/15 text-blue-400 border-blue-500/30'
+const TONE_PAST = 'bg-danger-bg text-danger border-red-500/30'
+const TONE_SOON = 'bg-warning-bg text-warning border-amber-500/30'
+const TONE_OK = 'bg-info-bg text-info border-blue-500/30'
 
 function countdownTone(past, soon) {
   if (past) return TONE_PAST
@@ -62,15 +62,15 @@ function DeltaArrow({ pct }) {
   const d = formatDelta(pct)
   if (!d) return null
   if (d.sign === 0) return <span className="inline-flex items-center text-xs text-muted-foreground"><Minus className="w-3 h-3 mr-0.5" />{d.text}</span>
-  if (d.sign > 0) return <span className="inline-flex items-center text-xs text-emerald-400"><TrendingUp className="w-3 h-3 mr-0.5" />{d.text}</span>
-  return <span className="inline-flex items-center text-xs text-amber-400"><TrendingDown className="w-3 h-3 mr-0.5" />{d.text}</span>
+  if (d.sign > 0) return <span className="inline-flex items-center text-xs text-success"><TrendingUp className="w-3 h-3 mr-0.5" />{d.text}</span>
+  return <span className="inline-flex items-center text-xs text-warning"><TrendingDown className="w-3 h-3 mr-0.5" />{d.text}</span>
 }
 
 function getScoreTheme(score) {
   if (score == null) return { color: 'text-muted-foreground', bg: 'bg-card' }
-  if (score >= 80) return { color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' }
-  if (score >= 60) return { color: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/30' }
-  return { color: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/30' }
+  if (score >= 80) return { color: 'text-success', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' }
+  if (score >= 60) return { color: 'text-warning', bg: 'bg-amber-500/10', border: 'border-amber-500/30' }
+  return { color: 'text-danger', bg: 'bg-red-500/10', border: 'border-red-500/30' }
 }
 
 /* ───────────────────── tile components ───────────────────── */
@@ -126,7 +126,7 @@ function HeroTile({ user, compliance }) {
           ) : 'Loading…'}
         </p>
         {compliance?.score_cap_reason && (
-          <p className="text-xs text-red-400 mt-1">{compliance.score_cap_reason}</p>
+          <p className="text-xs text-danger mt-1">{compliance.score_cap_reason}</p>
         )}
         <Link to="/compliance" className="inline-flex items-center gap-1 text-xs text-primary hover:underline mt-2">
           Open compliance dashboard <ArrowRight className="w-3 h-3" />
@@ -466,7 +466,7 @@ export default function DashboardPage() {
           renderItem={() => (
             <li key="rev" className="px-4 py-3">
               <div className="flex items-center justify-between">
-                <span className="text-3xl font-bold text-amber-400">{reviewCount}</span>
+                <span className="text-3xl font-bold text-warning">{reviewCount}</span>
                 <button onClick={() => navigate('/flights?review_status=needs_review')} className="text-xs text-primary hover:underline">Review →</button>
               </div>
               <p className="text-xs text-muted-foreground mt-1">flights awaiting supervisor review</p>

@@ -432,8 +432,9 @@ describe('FlightsPage', () => {
   it("fills the flight form's pilot picker from the options endpoint with pilots.view off", async () => {
     mockMount()
     server.use(http.get('/api/pilots', () => HttpResponse.json({ detail: 'no' }, { status: 403 })))
+    // A pilot picks only themself (F1), so this pilot is Bob Roy's account.
     const { user } = renderWithProviders(<FlightsPage />, {
-      role: 'pilot',
+      user: { id: 8, username: 'bob', role: 'pilot', pilot_id: 6 },
       permissions: { 'pilots.view': 'no' },
     })
     await screen.findByRole('link', { name: 'Jane Doe' })

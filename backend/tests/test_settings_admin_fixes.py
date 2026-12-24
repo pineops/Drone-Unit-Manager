@@ -222,15 +222,16 @@ def test_org_name_refuses_blank(client, db, admin_headers, value):
 
 # --- F-09: theme ids ----------------------------------------------------------------
 
-@pytest.mark.parametrize("theme", ["zztest-<b>bogus</b>", "", "Dark"])
+@pytest.mark.parametrize("theme", ["zztest-<b>bogus</b>", "", "Sandstone", "dark", "high-contrast"])
 def test_theme_refuses_unknown_ids(client, db, pilot_user, pilot_headers, theme):
+    """Unknown ids, and the themes removed in 4.1.0, are refused."""
     resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": theme})
     assert resp.status_code == 422, resp.text
     db.refresh(pilot_user)
-    assert pilot_user.theme == "dark"
+    assert pilot_user.theme == "sandstone"
 
 
-@pytest.mark.parametrize("theme", ["sandstone", "high-contrast", "field-sage"])
+@pytest.mark.parametrize("theme", ["sandstone", "white-sandstone", "carbon-amber"])
 def test_theme_accepts_known_ids(client, db, pilot_headers, theme):
     resp = client.patch("/api/auth/me", headers=pilot_headers, json={"theme": theme})
     assert resp.status_code == 200, resp.text
@@ -426,3 +427,34 @@ def test_requirements_emails_enabled_accepts_boolean(client, db, admin_headers, 
     resp = client.put(BULK_URL, headers=admin_headers, json=[{"key": "requirements_emails_enabled", "value": value}])
     assert resp.status_code == 200, resp.text
     assert _stored(db, "requirements_emails_enabled") == value
+
+
+def test_accounts_on_a_removed_theme_move_to_sandstone(tmp_path, monkeypatch):
+    """Migration 0027: only the three kept themes survive."""
+    from pathlib import Path
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine
+    import app.config
+
+    url = f"sqlite:///{tmp_path / 'themes.db'}"
+    monkeypatch.setattr(app.config.settings, "DATABASE_URL", url)
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parent.parent / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0026_flight_plan_times_utc")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            for name, theme in (("a", "dark"), ("b", "high-contrast"), ("c", "carbon-amber"),
+                                ("d", "white-sandstone"), ("e", "sandstone"), ("f", "field-sage")):
+                conn.exec_driver_sql(
+                    "INSERT INTO users (username, password_hash, display_name, role, is_active, theme, token_version) "
+                    "VALUES (?, 'x', ?, 'viewer', 1, ?, 0)", (name, name, theme))
+        command.upgrade(cfg, "0027_three_themes")
+        with engine.begin() as conn:
+            got = dict(conn.exec_driver_sql("SELECT username, theme FROM users").all())
+        assert got == {"a": "sandstone", "b": "sandstone", "c": "carbon-amber", "d": "white-sandstone",
+                       "e": "sandstone", "f": "sandstone"}
+    finally:
+        engine.dispose()

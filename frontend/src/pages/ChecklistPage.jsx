@@ -132,7 +132,7 @@ function TemplateModal({ template, vehicles, onSave, onClose }) {
                       <ChevronDown className="w-3 h-3" />
                     </button>
                   </div>
-                  <input
+                  <input aria-label={`Item ${idx + 1}`}
                     type="text"
                     value={item.label}
                     onChange={e => updateItem(idx, 'label', e.target.value)}
@@ -148,7 +148,7 @@ function TemplateModal({ template, vehicles, onSave, onClose }) {
                     />{' '}
                     Required
                   </label>
-                  <button type="button" onClick={() => removeItem(idx)} aria-label="Remove item" className="text-muted-foreground hover:text-red-400 p-1">
+                  <button type="button" onClick={() => removeItem(idx)} aria-label="Remove item" className="text-muted-foreground hover:text-danger p-1">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
@@ -157,7 +157,7 @@ function TemplateModal({ template, vehicles, onSave, onClose }) {
             <button
               type="button"
               onClick={addItem}
-              className="mt-2 flex items-center gap-1 text-sm text-primary hover:text-primary/80"
+              className="mt-2 flex items-center gap-1 text-sm text-primary hover:underline"
             >
               <Plus className="w-4 h-4" /> Add Item
             </button>
@@ -309,7 +309,7 @@ function CompleteModal({ templates, pilots, vehicles, onSave, onClose }) {
                         aria-label={`${resp.checked ? 'Untick' : 'Tick'} ${resp.label}`}
                         className={`mt-0.5 shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
                           resp.checked
-                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            ? 'bg-emerald-700 border-emerald-500 text-white'
                             : 'border-border hover:border-primary'
                         }`}
                       >
@@ -318,9 +318,9 @@ function CompleteModal({ templates, pilots, vehicles, onSave, onClose }) {
                       <div className="flex-1">
                         <span className="text-sm text-foreground">
                           {resp.label}
-                          {resp.required && <span className="text-red-400 ml-1">*</span>}
+                          {resp.required && <span className="text-danger ml-1">*</span>}
                         </span>
-                        <input
+                        <input aria-label="Notes"
                           type="text"
                           value={resp.notes}
                           onChange={e => updateResponseNote(idx, e.target.value)}
@@ -334,7 +334,7 @@ function CompleteModal({ templates, pilots, vehicles, onSave, onClose }) {
               </div>
 
               {!allRequiredChecked && (
-                <div className="flex items-center gap-2 text-amber-400 text-sm bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                <div className="flex items-center gap-2 text-warning text-sm bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
                   <XCircle className="w-4 h-4 shrink-0" />
                   Some required items are not checked
                 </div>
@@ -407,8 +407,8 @@ function ViewCompletionModal({ completion, onClose, onDelete }) {
 
           <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
             completion.all_passed
-              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-              : 'bg-red-500/15 text-red-400 border-red-500/30'
+              ? 'bg-success-bg text-success border-emerald-500/30'
+              : 'bg-danger-bg text-danger border-red-500/30'
           }`}>
             {completion.all_passed ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
             {completion.all_passed ? 'All Passed' : 'Items Failed'}
@@ -418,8 +418,8 @@ function ViewCompletionModal({ completion, onClose, onDelete }) {
             {(completion.responses || []).map((r) => (
               <div key={r.label} className={`flex items-start gap-2 p-2 rounded-lg ${r.checked ? 'bg-emerald-500/5' : 'bg-red-500/5'}`}>
                 {r.checked
-                  ? <CheckCircle className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
-                  : <XCircle className="w-4 h-4 text-red-400 mt-0.5 shrink-0" />
+                  ? <CheckCircle className="w-4 h-4 text-success mt-0.5 shrink-0" />
+                  : <XCircle className="w-4 h-4 text-danger mt-0.5 shrink-0" />
                 }
                 <div>
                   <span className="text-foreground">{r.label}</span>
@@ -439,7 +439,7 @@ function ViewCompletionModal({ completion, onClose, onDelete }) {
 
         <div className="flex justify-end gap-2 mt-4">
           {onDelete && (
-            <button onClick={() => onDelete(completion.id)} className="px-4 py-2 text-sm border border-red-500/30 rounded-lg text-red-400 hover:bg-red-500/10">
+            <button onClick={() => onDelete(completion.id)} className="px-4 py-2 text-sm border border-red-500/30 rounded-lg text-danger hover:bg-red-500/10">
               Delete
             </button>
           )}
@@ -559,7 +559,7 @@ export default function ChecklistPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <ClipboardList className="w-7 h-7 text-primary" />
-          <h1 className="text-2xl font-bold text-foreground">Pre-Flight Checklists</h1>
+          <h2 className="text-2xl font-bold text-foreground">Pre-Flight Checklists</h2>
         </div>
         <div className="flex items-center gap-2">
           {can('reports.export') && (
@@ -650,7 +650,7 @@ export default function ChecklistPage() {
                         </button>
                         <button
                           onClick={() => handleDeleteTemplate(t.id)}
-                          className="p-1.5 text-muted-foreground hover:text-red-400"
+                          className="p-1.5 text-muted-foreground hover:text-danger"
                           aria-label="Delete"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -664,7 +664,7 @@ export default function ChecklistPage() {
                   <div className="flex items-center gap-2 mt-3 text-xs text-muted-foreground">
                     <span className="bg-secondary px-2 py-0.5 rounded">{(t.items || []).length} items</span>
                     {!t.is_active && (
-                      <span className="bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded">Inactive</span>
+                      <span className="bg-warning-bg text-warning px-2 py-0.5 rounded">Inactive</span>
                     )}
                   </div>
                 </div>
@@ -706,11 +706,11 @@ export default function ChecklistPage() {
                       <td className="px-4 py-3 text-foreground">{c.template_name || '-'}</td>
                       <td className="px-4 py-3 text-center">
                         {c.all_passed ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                          <span className="inline-flex items-center gap-1 text-success">
                             <CheckCircle className="w-4 h-4" />
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-red-400">
+                          <span className="inline-flex items-center gap-1 text-danger">
                             <XCircle className="w-4 h-4" />
                           </span>
                         )}

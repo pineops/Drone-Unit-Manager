@@ -23,8 +23,8 @@ describe('Badge', () => {
       classes[v] = screen.getByText(v).className
       unmount()
     }
-    expect(classes.success).toContain('text-green-600')
-    expect(classes.warning).toContain('text-yellow-600')
+    expect(classes.success).toContain('text-success')
+    expect(classes.warning).toContain('text-warning')
     expect(classes.destructive).toContain('bg-destructive')
     expect(classes.outline).toContain('border')
   })

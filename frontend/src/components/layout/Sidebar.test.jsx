@@ -131,12 +131,13 @@ describe('Sidebar active route', () => {
 
     const pilots = await screen.findByRole('link', { name: /Pilots/ })
     // NavLink applies the active classes when its route matches.
-    expect(pilots.className).toMatch(/border-primary/)
-    expect(pilots).toHaveClass('text-primary')
+    expect(pilots).toHaveAttribute('aria-current', 'page')
+    expect(pilots).toHaveClass('border-primary', 'text-sidebar-foreground')
 
     // A non-active link does not carry the active treatment.
     const dashboard = screen.getByRole('link', { name: /Dashboard/ })
-    expect(dashboard).not.toHaveClass('text-primary')
+    expect(dashboard).not.toHaveAttribute('aria-current')
+    expect(dashboard).not.toHaveClass('border-primary')
   })
 })
 

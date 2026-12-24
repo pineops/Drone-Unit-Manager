@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 const buttonVariants = {
   default: 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm hover:shadow-[0_0_12px_rgba(124,58,237,0.25)]',
   secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-  destructive: 'bg-destructive text-white hover:bg-destructive/90 shadow-sm',
+  destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm',
   outline: 'border border-border bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground',
   ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground',
 }

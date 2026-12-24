@@ -17,6 +17,7 @@ import { changedFields,
   formatTime,
   utcIsoToZonedInput,
   zonedInputToUtcIso,
+  fieldToUtcIso,
   TIMEZONES,
   todayLocal,
   localDateOf,
@@ -238,6 +239,28 @@ describe('timezone-aware formatting (America/Chicago)', () => {
 
   it('utcIsoToZonedInput yields a datetime-local wall value in the zone', () => {
     expect(utcIsoToZonedInput('2026-06-24T16:26:00Z', 'America/Chicago')).toBe('2026-06-24T11:26')
+  })
+
+  it('zonedInputToUtcIso uses the offset in force after a daylight-saving change', () => {
+    // 03:30 on the spring change day in New York is EDT (UTC-4), not EST.
+    expect(zonedInputToUtcIso('2026-03-08T03:30', 'America/New_York')).toBe('2026-03-08T07:30:00Z')
+    // In autumn, 23:30 the evening before the change is still EDT.
+    expect(zonedInputToUtcIso('2026-10-31T23:30', 'America/New_York')).toBe('2026-11-01T03:30:00Z')
+    expect(zonedInputToUtcIso('2026-11-01T12:00', 'America/New_York')).toBe('2026-11-01T17:00:00Z')
+  })
+
+  it('zonedInputToUtcIso refuses a wall time the clocks skip', () => {
+    expect(() => zonedInputToUtcIso('2026-03-08T02:30', 'America/Chicago')).toThrow(/does not exist in America\/Chicago/)
+    // The hour after the gap still converts.
+    expect(zonedInputToUtcIso('2026-03-08T03:30', 'America/Chicago')).toBe('2026-03-08T08:30:00Z')
+  })
+
+  it('fieldToUtcIso names the field when the time is skipped', () => {
+    setDisplayTimezone('America/Chicago')
+    expect(() => fieldToUtcIso('2026-03-08T02:30', 'Landing Time'))
+      .toThrow('Landing Time: 2026-03-08 02:30 does not exist in America/Chicago (the clocks skip it). Pick another time.')
+    expect(fieldToUtcIso('2026-03-08T03:30', 'Landing Time')).toBe('2026-03-08T08:30:00Z')
+    expect(fieldToUtcIso('', 'Landing Time')).toBeNull()
   })
 
   it('zonedInputToUtcIso round-trips a zoned wall value back to UTC Z', () => {

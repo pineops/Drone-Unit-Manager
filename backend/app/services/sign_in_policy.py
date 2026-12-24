@@ -149,6 +149,18 @@ def clear_password_counts(username: str, password_ip_key: str | None = None) -> 
         clear_attempts("password_ip", password_ip_key)
 
 
+def clear_counts_after_reset(username: str) -> None:
+    """A completed password reset proves the mailbox, so failures made with the
+    old password stop counting: the account's count and its per-address counts
+    from every address are cleared, and the new password is not refused for
+    them."""
+    key = username_key(username)
+    clear_attempts("password", key)
+    with key_lock("password_ip", key) as conn:
+        conn.execute(delete(AuthThrottle).where(AuthThrottle.kind == "password_ip",
+                                                AuthThrottle.key.startswith(f"{key}|", autoescape=True)))
+
+
 def password_ip_key(username: str, address: str) -> str:
     """The username with the address it is tried from; an IPv6 address counts
     as its /64, so moving inside one connection gains no fresh count."""

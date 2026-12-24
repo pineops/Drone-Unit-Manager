@@ -26,7 +26,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' })
     expect(screen.getByRole('heading', { name: 'Sign in to your account' })).toBeInTheDocument()
     expect(screen.getByText('Drone Unit Manager')).toBeInTheDocument()
-    expect(screen.getByLabelText('Username')).toBeInTheDocument()
+    expect(screen.getByLabelText('Username or email')).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
   })
@@ -42,7 +42,7 @@ describe('LoginPage', () => {
     }))
 
     const { user } = renderWithProviders(<LoginPage />, { route: '/login' })
-    await user.type(screen.getByLabelText('Username'), 'admin')
+    await user.type(screen.getByLabelText('Username or email'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'hunter2pass')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
 
@@ -55,7 +55,7 @@ describe('LoginPage', () => {
     server.use(http.post('/api/auth/login', () =>
       HttpResponse.json({ detail: 'This app is set up for https://dum.example.gov; open it there.' }, { status: 400 })))
     const { user } = renderWithProviders(<LoginPage />, { route: '/login' })
-    await user.type(screen.getByLabelText('Username'), 'admin')
+    await user.type(screen.getByLabelText('Username or email'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'hunter2pass')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(await screen.findByText('This app is set up for https://dum.example.gov; open it there.')).toBeInTheDocument()
@@ -71,7 +71,7 @@ describe('LoginPage', () => {
     vi.stubGlobal('location', { href: 'http://localhost/login', origin: 'http://localhost' })
 
     const { user } = renderWithProviders(<LoginPage />, { route: '/login' })
-    await user.type(screen.getByLabelText('Username'), 'admin')
+    await user.type(screen.getByLabelText('Username or email'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'wrongpass')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
 
@@ -105,7 +105,7 @@ describe('LoginPage', () => {
         }),
       )
       const view = renderWithProviders(<LoginPage />, { route: '/login' })
-      await view.user.type(screen.getByLabelText('Username'), 'admin')
+      await view.user.type(screen.getByLabelText('Username or email'), 'admin')
       await view.user.type(screen.getByLabelText('Password'), 'hunter2pass')
       await view.user.click(screen.getByRole('button', { name: 'Sign In' }))
       await screen.findByLabelText('Sign-in code')
@@ -157,7 +157,7 @@ describe('LoginPage', () => {
     it('goes back to the password step and focuses the username', async () => {
       const { user } = await reachCodeStep()
       await user.click(screen.getByRole('button', { name: 'Start over' }))
-      await waitFor(() => expect(screen.getByLabelText('Username')).toHaveFocus())
+      await waitFor(() => expect(screen.getByLabelText('Username or email')).toHaveFocus())
     })
   })
 })

@@ -277,9 +277,9 @@ export default function DocumentStoragePage() {
 
   const getFileIcon = (mime) => {
     if (!mime) return <File className="w-5 h-5 text-muted-foreground" />
-    if (mime.includes('pdf')) return <FileText className="w-5 h-5 text-red-400" />
-    if (mime.includes('image')) return <FileImage className="w-5 h-5 text-blue-400" />
-    if (mime.includes('spreadsheet') || mime.includes('excel')) return <FileSpreadsheet className="w-5 h-5 text-green-400" />
+    if (mime.includes('pdf')) return <FileText className="w-5 h-5 text-danger" />
+    if (mime.includes('image')) return <FileImage className="w-5 h-5 text-info" />
+    if (mime.includes('spreadsheet') || mime.includes('excel')) return <FileSpreadsheet className="w-5 h-5 text-success" />
     return <FileText className="w-5 h-5 text-muted-foreground" />
   }
 
@@ -322,30 +322,30 @@ export default function DocumentStoragePage() {
           }}
         >
           {hasChildren ? (
-            <button
+            <button aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${folder.name}`} aria-expanded={isExpanded}
               onClick={(e) => { e.stopPropagation(); toggleExpand(folder.id) }}
-              className="p-0.5 shrink-0"
+              className="min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 shrink-0"
             >
               {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             </button>
           ) : (
             <span className="w-4.5 shrink-0" />
           )}
-          <FolderOpen className={`w-4 h-4 shrink-0 ${isSelected ? 'text-primary' : 'text-yellow-500'}`} />
+          <FolderOpen className={`w-4 h-4 shrink-0 ${isSelected ? 'text-primary' : 'text-warning'}`} />
           <span className="text-sm truncate flex-1">{folder.name}</span>
           <span className="text-xs text-muted-foreground shrink-0">{folder.document_count}</span>
           {canManageFolders && !folder.is_system && (
             <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
               <button
                 onClick={(e) => { e.stopPropagation(); setEditingFolder(folder.id); setEditName(folder.name) }}
-                className="p-0.5 text-muted-foreground hover:text-primary"
+                className="min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 text-muted-foreground hover:text-primary"
                 aria-label="Edit"
               >
                 <Edit2 className="w-3 h-3" />
               </button>
               <button
                 onClick={(e) => { e.stopPropagation(); setConfirmDeleteFolder(folder.id) }}
-                className="p-0.5 text-muted-foreground hover:text-destructive"
+                className="min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 text-muted-foreground hover:text-destructive"
                 aria-label="Delete folder"
               >
                 <Trash2 className="w-3 h-3" />
@@ -404,7 +404,7 @@ export default function DocumentStoragePage() {
         {/* Create folder inline */}
         {showCreateFolder && (
           <div className="p-3 border-t border-border space-y-2">
-            <input
+            <input aria-label="Folder name"
               ref={focusOnMount}
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
@@ -433,7 +433,7 @@ export default function DocumentStoragePage() {
         {editingFolder && (
           <div className="p-3 border-t border-border space-y-2">
             <p className="text-xs text-muted-foreground">Rename folder</p>
-            <input
+            <input aria-label="Folder name"
               ref={focusOnMount}
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
@@ -497,7 +497,7 @@ export default function DocumentStoragePage() {
             {selectedFolder && (
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                <input
+                <input aria-label="Search documents"
                   type="text"
                   placeholder="Search..."
                   value={search}
@@ -583,7 +583,7 @@ export default function DocumentStoragePage() {
                         {getFileIcon(doc.mime_type)}
                         {editingDoc === doc.id ? (
                           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                            <input
+                            <input aria-label="Document title"
                               ref={focusOnMount}
                               type="text"
                               value={editDocTitle}
@@ -591,8 +591,8 @@ export default function DocumentStoragePage() {
                               onKeyDown={(e) => { if (e.key === 'Enter') { void handleRenameDocument(doc.id) } if (e.key === 'Escape') { setEditingDoc(null) } }}
                               className="flex-1 px-2 py-1 bg-secondary border border-border rounded text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                             />
-                            <button onClick={() => handleRenameDocument(doc.id)} className="p-1 text-primary hover:opacity-80"><Save className="w-3.5 h-3.5" /></button>
-                            <button onClick={() => setEditingDoc(null)} className="p-1 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
+                            <button aria-label="Save name" onClick={() => handleRenameDocument(doc.id)} className="p-1 text-primary hover:opacity-80"><Save className="w-3.5 h-3.5" /></button>
+                            <button aria-label="Cancel renaming" onClick={() => setEditingDoc(null)} className="p-1 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
                           </div>
                         ) : (
                           <div className="min-w-0">
@@ -601,7 +601,7 @@ export default function DocumentStoragePage() {
                               <p className="text-xs text-muted-foreground truncate">{doc.filename}</p>
                             )}
                             {doc.legal_hold && (
-                              <p className="flex items-center gap-1 text-xs text-amber-500"><Lock className="w-3 h-3" /> Legal hold</p>
+                              <p className="flex items-center gap-1 text-xs text-warning"><Lock className="w-3 h-3" /> Legal hold</p>
                             )}
                           </div>
                         )}
@@ -636,7 +636,7 @@ export default function DocumentStoragePage() {
                         {canCustody && (!doc.legal_hold || isAdmin) && (
                           <button
                             onClick={() => toggleHold(doc)}
-                            className={`p-1 rounded hover:bg-amber-500/10 ${doc.legal_hold ? 'text-amber-500' : 'text-muted-foreground hover:text-amber-500'}`}
+                            className={`p-1 rounded hover:bg-amber-500/10 ${doc.legal_hold ? 'text-warning' : 'text-muted-foreground hover:text-warning'}`}
                             title={doc.legal_hold ? 'Release legal hold' : 'Place on legal hold'}
                             aria-label={doc.legal_hold ? 'Release legal hold' : 'Place on legal hold'}
                           >

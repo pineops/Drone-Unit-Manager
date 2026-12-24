@@ -249,3 +249,27 @@ def test_annual_report_lists_authorities_held_during_the_period(client, db, admi
     assert resp.status_code == 200, resp.text
     section = next(s for s in resp.json()["sections"] if s["title"] == "Operating Authorities")
     assert [r["title"] for r in section["rows"]] == ["Held during 2026"]
+
+
+def test_an_api_key_cannot_delete_an_authority_with_documents(client, db, admin_headers, tmp_path, monkeypatch):
+    """A key runs as its admin owner, but deleting an authority purges its
+    documents for good, which stays with an admin signed in to the app."""
+    from app.config import settings
+    from app.models.document import Document
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
+    a = _seed_authority(db)
+    stored = tmp_path / "coa.pdf"
+    stored.write_bytes(b"%PDF-1.4 test")
+    db.add(Document(
+        entity_type="operating_authority", entity_id=a.id, document_type="faa_authorization",
+        title="COA", filename="coa.pdf", file_path=str(stored),
+        mime_type="application/pdf", file_size_bytes=stored.stat().st_size,
+    ))
+    db.commit()
+    token = client.post("/api/api-tokens", headers=admin_headers, json={
+        "name": "authorities", "permissions": {"authority.view": "yes", "authority.manage": "yes"}}).json()["token"]
+
+    resp = client.delete(f"/api/operating-authorities/{a.id}", headers={"Authorization": f"Bearer {token}"})
+
+    assert resp.status_code == 403
+    assert stored.exists()

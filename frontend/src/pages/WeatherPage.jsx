@@ -24,10 +24,10 @@ const WEATHER_CODES = {
 }
 
 const STATUS_CONFIG = {
-  go: { label: 'GO', color: 'bg-emerald-500', textColor: 'text-emerald-400', bgColor: 'bg-emerald-500/15', icon: CheckCircle },
-  caution: { label: 'CAUTION', color: 'bg-amber-500', textColor: 'text-amber-400', bgColor: 'bg-amber-500/15', icon: AlertTriangle },
-  no_go: { label: 'NO-GO', color: 'bg-red-500', textColor: 'text-red-400', bgColor: 'bg-red-500/15', icon: XCircle },
-  unknown: { label: 'UNKNOWN', color: 'bg-zinc-500', textColor: 'text-zinc-400', bgColor: 'bg-zinc-500/15', icon: Cloud },
+  go: { label: 'GO', color: 'bg-emerald-500', textColor: 'text-success', bgColor: 'bg-success-bg', icon: CheckCircle },
+  caution: { label: 'CAUTION', color: 'bg-amber-500', textColor: 'text-warning', bgColor: 'bg-warning-bg', icon: AlertTriangle },
+  no_go: { label: 'NO-GO', color: 'bg-red-500', textColor: 'text-danger', bgColor: 'bg-danger-bg', icon: XCircle },
+  unknown: { label: 'UNKNOWN', color: 'bg-zinc-500', textColor: 'text-muted-foreground', bgColor: 'bg-zinc-500/15', icon: Cloud },
 }
 
 function windDirection(deg) {
@@ -180,7 +180,7 @@ export default function WeatherPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <CloudSun className="w-7 h-7 text-primary" />
-        <h1 className="text-2xl font-bold text-foreground">Pre-Flight Weather Briefing</h1>
+        <h2 className="text-2xl font-bold text-foreground">Pre-Flight Weather Briefing</h2>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -357,7 +357,7 @@ export default function WeatherPage() {
                 <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                   {/* Wind */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400">
+                    <div className="w-10 h-10 rounded-xl bg-info-bg flex items-center justify-center text-info">
                       <Wind className="w-5 h-5" />
                     </div>
                     <div>
@@ -372,7 +372,7 @@ export default function WeatherPage() {
 
                   {/* Gusts */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-orange-500/15 flex items-center justify-center text-orange-400">
+                    <div className="w-10 h-10 rounded-xl bg-orange-500/15 flex items-center justify-center text-warning">
                       <Gauge className="w-5 h-5" />
                     </div>
                     <div>
@@ -385,7 +385,7 @@ export default function WeatherPage() {
 
                   {/* Temperature */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center text-red-400">
+                    <div className="w-10 h-10 rounded-xl bg-danger-bg flex items-center justify-center text-danger">
                       <Thermometer className="w-5 h-5" />
                     </div>
                     <div>
@@ -398,7 +398,7 @@ export default function WeatherPage() {
 
                   {/* Humidity */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/15 flex items-center justify-center text-cyan-400">
+                    <div className="w-10 h-10 rounded-xl bg-cyan-500/15 flex items-center justify-center text-info">
                       <Droplets className="w-5 h-5" />
                     </div>
                     <div>
@@ -411,7 +411,7 @@ export default function WeatherPage() {
 
                   {/* Visibility */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-purple-500/15 flex items-center justify-center text-purple-400">
+                    <div className="w-10 h-10 rounded-xl bg-purple-500/15 flex items-center justify-center text-foreground">
                       <Eye className="w-5 h-5" />
                     </div>
                     <div>
@@ -424,7 +424,7 @@ export default function WeatherPage() {
 
                   {/* Ceiling */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 flex items-center justify-center text-indigo-400">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 flex items-center justify-center text-info">
                       <Cloud className="w-5 h-5" />
                     </div>
                     <div>
@@ -437,12 +437,12 @@ export default function WeatherPage() {
 
                   {/* Flight Category */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400">
+                    <div className="w-10 h-10 rounded-xl bg-success-bg flex items-center justify-center text-success">
                       <CheckCircle className="w-5 h-5" />
                     </div>
                     <div>
                       <p className={`text-lg font-bold ${
-                        { VFR: 'text-emerald-400', MVFR: 'text-blue-400', IFR: 'text-red-400', LIFR: 'text-fuchsia-400' }[briefing.metar?.flight_category] || 'text-foreground'
+                        { VFR: 'text-success', MVFR: 'text-info', IFR: 'text-danger', LIFR: 'text-fuchsia-400' }[briefing.metar?.flight_category] || 'text-foreground'
                       }`}>
                         {briefing.metar?.flight_category ?? '--'}
                       </p>
@@ -452,7 +452,7 @@ export default function WeatherPage() {
 
                   {/* Precipitation */}
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center text-info">
                       <Droplets className="w-5 h-5" />
                     </div>
                     <div>

@@ -28,9 +28,9 @@ const RECORD_STATUSES = [
 ]
 
 const STATUS_BADGES = {
-  active: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-  expiring: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  expired: 'bg-red-500/15 text-red-400 border-red-500/30',
+  active: 'bg-success-bg text-success border-emerald-500/30',
+  expiring: 'bg-warning-bg text-warning border-amber-500/30',
+  expired: 'bg-danger-bg text-danger border-red-500/30',
   retired: 'bg-secondary text-muted-foreground border-border',
 }
 
@@ -169,9 +169,9 @@ export default function OperatingAuthorityPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-foreground flex items-center gap-2">
+          <h2 className="text-xl font-semibold text-foreground flex items-center gap-2">
             <Stamp className="w-5 h-5 text-primary" /> Operating Authority
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground mt-1">
             The unit&apos;s COAs and Part 107 waivers. An expired authority the unit
             depends on caps the compliance score.
@@ -238,7 +238,7 @@ export default function OperatingAuthorityPage() {
                             <Paperclip className="w-3.5 h-3.5" /> {row.document_count}
                           </span>
                         ) : (
-                          <span className="text-xs text-amber-400">None attached</span>
+                          <span className="text-xs text-warning">None attached</span>
                         )}
                       </td>
                       <td className="px-4 py-2">

@@ -34,7 +34,7 @@ describe('MediaPage', () => {
   it('renders without crashing', async () => {
     mockMount()
     renderWithProviders(<MediaPage />, { role: 'admin' })
-    expect(await screen.findByText('Photo Gallery')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Media', level: 2 })).toBeInTheDocument()
   })
 
   it('renders photo cards from a populated payload', async () => {
@@ -74,7 +74,7 @@ describe('MediaPage', () => {
     mockMount()
     const { user } = renderWithProviders(<MediaPage />, { role: 'admin' })
 
-    await screen.findByText('Photo Gallery')
+    await screen.findByRole('heading', { name: 'Media', level: 2 })
     await user.click(screen.getByRole('button', { name: 'Upload' }))
 
     const chip = await screen.findByRole('button', { name: 'Jane Doe' })

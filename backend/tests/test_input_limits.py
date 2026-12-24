@@ -56,6 +56,7 @@ from app.services.file_validation import (
     LOGO_MAX_PIXELS, PHOTO_MAX_PIXELS, enable_decompression_bomb_errors, exceeds_pixel_limit,
 )
 from tests.conftest import ADMIN_PASSWORD
+from tests.age_helpers import restore_upload
 
 LOGIN_URL = "/api/auth/login"
 CHANGE_PASSWORD_URL = "/api/auth/change-password"
@@ -347,8 +348,8 @@ def test_failed_telemetry_restore_is_a_fixed_error(client, db, admin_headers, tm
     archive = spooled.read()
     monkeypatch.setattr(backup, "_restore_telemetry", _raise_secret)
 
-    resp = client.post("/api/backup/import", headers=admin_headers, data={"confirm_restore": "REPLACE ALL DATA"},
-                       files={"file": ("backup.zip", archive, "application/zip")})
+    resp = client.post("/api/backup/import", headers=admin_headers,
+                       **restore_upload(archive, confirm_restore="REPLACE ALL DATA"))
 
     assert resp.status_code == 500
     assert SECRET not in resp.text

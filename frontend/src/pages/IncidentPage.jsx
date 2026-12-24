@@ -16,17 +16,17 @@ import {
 } from 'lucide-react'
 
 const SEVERITY_COLORS = {
-  minor: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
-  moderate: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  major: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-  critical: 'bg-red-500/15 text-red-400 border-red-500/30',
+  minor: 'bg-info-bg text-info border-blue-500/30',
+  moderate: 'bg-warning-bg text-warning border-amber-500/30',
+  major: 'bg-orange-500/15 text-warning border-orange-500/30',
+  critical: 'bg-danger-bg text-danger border-red-500/30',
 }
 
 const STATUS_COLORS = {
-  open: 'bg-red-500/15 text-red-400 border-red-500/30',
-  investigating: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  resolved: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-  closed: 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30',
+  open: 'bg-danger-bg text-danger border-red-500/30',
+  investigating: 'bg-warning-bg text-warning border-amber-500/30',
+  resolved: 'bg-success-bg text-success border-emerald-500/30',
+  closed: 'bg-zinc-500/15 text-muted-foreground border-zinc-500/30',
 }
 
 const CATEGORIES = [
@@ -101,11 +101,11 @@ function IncidentModal({ pilots, vehicles, flights, onSave, onClose }) {
           {/* Report Type Toggle */}
           <div className="flex items-center bg-secondary rounded-lg border border-border w-fit">
             <button type="button" onClick={() => setForm({ ...form, report_type: 'incident', category: 'other', severity: 'minor' })}
-              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${form.report_type === 'incident' ? 'bg-red-500/20 text-red-400 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${form.report_type === 'incident' ? 'bg-danger-bg text-danger font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
               Incident
             </button>
             <button type="button" onClick={() => setForm({ ...form, report_type: 'success', category: 'other_success', severity: 'minor' })}
-              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${form.report_type === 'success' ? 'bg-emerald-500/20 text-emerald-400 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${form.report_type === 'success' ? 'bg-success-bg text-success font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
               Success
             </button>
           </div>
@@ -221,7 +221,7 @@ function IncidentModal({ pilots, vehicles, flights, onSave, onClose }) {
           </div>
           <div className="flex gap-2 pt-2">
             <button type="submit" disabled={saving}
-              className={`flex-1 py-2 rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 ${form.report_type === 'success' ? 'bg-emerald-600 text-white' : 'bg-primary text-primary-foreground'}`}>
+              className={`flex-1 py-2 rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 ${form.report_type === 'success' ? 'bg-emerald-700 text-white' : 'bg-primary text-primary-foreground'}`}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               {!saving && (form.report_type === 'success' ? 'Report Success' : 'Report Incident')}
             </button>
@@ -389,15 +389,15 @@ export default function IncidentPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-xs text-muted-foreground uppercase tracking-wider">Open</p>
-          <p className="text-2xl font-bold text-red-400 mt-1">{openCount}</p>
+          <p className="text-2xl font-bold text-danger mt-1">{openCount}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-xs text-muted-foreground uppercase tracking-wider">Investigating</p>
-          <p className="text-2xl font-bold text-amber-400 mt-1">{investigatingCount}</p>
+          <p className="text-2xl font-bold text-warning mt-1">{investigatingCount}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-xs text-muted-foreground uppercase tracking-wider">Resolved</p>
-          <p className="text-2xl font-bold text-emerald-400 mt-1">{resolvedCount}</p>
+          <p className="text-2xl font-bold text-success mt-1">{resolvedCount}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-xs text-muted-foreground uppercase tracking-wider">Total</p>
@@ -413,11 +413,11 @@ export default function IncidentPage() {
             All
           </button>
           <button onClick={() => setFilters({ ...filters, report_type: 'incident' })}
-            className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${filters.report_type === 'incident' ? 'bg-red-500/20 text-red-400 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+            className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${filters.report_type === 'incident' ? 'bg-danger-bg text-danger font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
             Incidents
           </button>
           <button onClick={() => setFilters({ ...filters, report_type: 'success' })}
-            className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${filters.report_type === 'success' ? 'bg-emerald-500/20 text-emerald-400 font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
+            className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${filters.report_type === 'success' ? 'bg-success-bg text-success font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
             Successes
           </button>
         </div>
@@ -428,18 +428,18 @@ export default function IncidentPage() {
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-muted-foreground" />
-            <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}
+            <select aria-label="Filter by status" value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}
               className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
               <option value="">All Statuses</option>
               {STATUSES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
             </select>
           </div>
-          <select value={filters.severity} onChange={e => setFilters({ ...filters, severity: e.target.value })}
+          <select aria-label="Filter by severity" value={filters.severity} onChange={e => setFilters({ ...filters, severity: e.target.value })}
             className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
             <option value="">All Severities</option>
             {SEVERITIES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
           </select>
-          <select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}
+          <select aria-label="Filter by category" value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}
             className="px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm">
             <option value="">All Categories</option>
             {CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
@@ -488,7 +488,7 @@ export default function IncidentPage() {
                     <td className="px-4 py-3 text-foreground font-medium">{inc.title}</td>
                     <td className="px-4 py-3">
                       {inc.report_type === 'success' ? (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-400 border-emerald-500/30">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium border bg-success-bg text-success border-emerald-500/30">
                           success
                         </span>
                       ) : (
@@ -513,7 +513,7 @@ export default function IncidentPage() {
                         </button>
                         {can('incidents.resolve') && canRecord('incidents.edit', ownsRecord(user, inc.reported_by_id)) && inc.status !== 'closed' && (
                           <button onClick={() => setResolveTarget(inc)}
-                            className="p-1.5 text-muted-foreground hover:text-emerald-400 rounded-lg hover:bg-emerald-500/10" title="Resolve">
+                            className="p-1.5 text-muted-foreground hover:text-success rounded-lg hover:bg-emerald-500/10" title="Resolve">
                             <CheckCircle className="w-4 h-4" />
                           </button>
                         )}
@@ -546,7 +546,7 @@ export default function IncidentPage() {
                               <p className="text-muted-foreground mt-2"><span className="text-foreground font-medium">Est. Cost:</span> ${inc.estimated_cost.toLocaleString()}</p>
                             )}
                             {inc.equipment_grounded && (
-                              <p className="text-orange-400 mt-2 font-medium flex items-center gap-1">
+                              <p className="text-warning mt-2 font-medium flex items-center gap-1">
                                 <Shield className="w-4 h-4" /> Equipment Grounded
                               </p>
                             )}

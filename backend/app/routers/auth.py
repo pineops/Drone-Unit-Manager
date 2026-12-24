@@ -14,6 +14,7 @@ from typing import Annotated
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,7 @@ from app.services import sessions as sessions_service
 from app.services.audit_capture import set_actor
 from app.database import get_db
 from app.models.sign_in import EmailChange
-from app.models.user import User
+from app.models.user import User, email_key
 from app.schemas.user import (
     AdminResetPasswordRequest, ChangePasswordRequest, CodeRequest, EmailChangeRequest, LoginRequest, LoginResponse,
     ProfileUpdate, SetupRequest, TokenRequest, UserCreate, UserOut, UserUpdate,
@@ -156,7 +157,7 @@ def get_current_user(
 
     A request with a bearer token is signed in by that token alone: it must be
     an API token ("dum_..."), which acts as its owning user and is checked
-    against its read-only flag and area scopes. The session cookie is never
+    against its own permissions. The session cookie is never
     read then, which is what lets the cross-site check exempt such requests.
     Without one, the session cookie signs the browser in.
 
@@ -170,7 +171,8 @@ def get_current_user(
 
     Raises:
         HTTPException: 401 if the token or session is missing, invalid or
-        ended, or the user is inactive; 403 if an API token is out of scope.
+        ended, or the user is inactive; 403 if an API token's permissions do not
+        reach the request.
     """
     if credentials:
         if credentials.credentials.startswith(api_tokens_service.TOKEN_PREFIX):
@@ -180,7 +182,11 @@ def get_current_user(
             request.state.api_token = True
             return user
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    return user_from_session_cookie(request, db)
+    user = user_from_session_cookie(request, db)
+    # A signed-in session holds the role's values: no API key's caps, even on a
+    # user object an earlier key request in the same database session loaded.
+    user._token_caps = None
+    return user
 
 
 def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -202,6 +208,21 @@ def refuse_api_token(request: Request) -> None:
     """
     if getattr(request.state, "api_token", False):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NEEDS_SESSION)
+
+
+KEY_ON_ADMIN_ACCOUNT = ("An API key cannot create, change, sign out or remove an admin account. "
+                        "Sign in to do it.")
+KEY_RESETS_PASSWORD = "An API key cannot reset a password. Sign in to do it."
+
+
+def refuse_key_on_admin_account(request: Request, *roles: str | None) -> None:
+    """Refuse an API key acting on an admin account (any of ``roles`` is admin).
+
+    Whatever its Users area allows, a key may never make, change or remove an
+    admin: whoever held it could then sign in as an admin with no key's limits.
+    """
+    if getattr(request.state, "api_token", False) and "admin" in roles:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_ON_ADMIN_ACCOUNT)
 
 
 def require_session_admin(request: Request, user: Annotated[User, Depends(require_admin)]) -> User:
@@ -651,10 +672,23 @@ def send_sign_in_code(db: Session, request: Request, response: Response, user: U
     return LoginResponse(status="code_sent")
 
 
+def _account_named(db: Session, typed: str) -> tuple[str, User | None]:
+    """The account the sign-in text names, and the name its limits count under.
+    Text with an @ is an email address, matched as the unique index compares
+    addresses and never as a username; other text is the username, exactly.
+    The limits count under the account's username however it was named, so
+    naming it by address gains no extra tries."""
+    if "@" in typed:
+        user = db.query(User).filter(func.lower(User.email) == email_key(typed)).first()
+        return (user.username if user else typed), user
+    return typed, db.query(User).filter(User.username == typed).first()
+
+
 @router.post("/login", response_model=LoginResponse, responses=responses(400, 401, 403, 429, 503),
              dependencies=[Depends(rate_limits.ceiling("sign-in"))])
 def login(req: LoginRequest, request: Request, response: Response, db: DBSession):
-    """Check a username and password, then sign in or email a code.
+    """Check a username (or the account's email address) and password, then
+    sign in or email a code.
 
     Answers "signed_in" (the session cookie is set) or "code_sent" (the code
     went to the account's address and the next step is /login/code). Who needs
@@ -671,17 +705,17 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     check_sign_in_origin(request)
     client_ip = _client_ip(request)
     ip_blocks.refuse_if_blocked(db, client_ip)
-    attempt = policy.take_attempt("password_ip", policy.password_ip_key(req.username, client_ip))
+    name, user = _account_named(db, req.username)
+    attempt = policy.take_attempt("password_ip", policy.password_ip_key(name, client_ip))
     if not attempt.ok:
         _refuse(attempt.retry_after, "Too many sign-in attempts for this account from this network.")
     from app.services.audit import log_action
-    user = db.query(User).filter(User.username == req.username).first()
     if not user or not verify_password(req.password, user.password_hash):
         # On the missing-user path run a bcrypt verify against a dummy hash so
         # both branches cost one bcrypt op (mitigates username enumeration).
         if not user:
             verify_password(req.password, _DUMMY_HASH)
-        policy.count_password_failure(req.username)
+        policy.count_password_failure(name)
         ip_blocks.count_ip_failure(client_ip)
         log_action(db, None, req.username, "login_failed", "auth",
                    ip_address=client_ip,
@@ -742,7 +776,7 @@ def verify_code(req: CodeRequest, request: Request, response: Response, db: DBSe
     if user.email_confirmed_at is None and code_email and code_email == user.email \
             and not email_change.address_taken(db, code_email, user.id):
         # The code reached the address, which proves it, unless another
-        # account already holds it confirmed: then it stays unconfirmed.
+        # account holds it (users.ux_users_email rules that out).
         user.email_confirmed_at = policy.now_utc()
     trusted_until = None
     days = policy.trusted_device_days(db)
@@ -921,7 +955,7 @@ def confirm_email_change(data: TokenRequest, request: Request, db: DBSession):
 
 
 @router.post("/users", response_model=UserOut, responses=responses(409))
-def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+def create_user(data: UserCreate, request: Request, admin: Annotated[User, Depends(require_admin)], db: DBSession):
     """Create a new user account. Admin only.
 
     Args:
@@ -933,9 +967,12 @@ def create_user(data: UserCreate, admin: Annotated[User, Depends(require_admin)]
         The newly created user profile.
     """
     from app.services.audit import log_action
+    refuse_key_on_admin_account(request, data.role)
     _validate_password(data.password)
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
+    if email_change.address_taken(db, data.email, None):
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN)
     user = User(
         username=data.username,
         password_hash=hash_password(data.password),
@@ -1091,6 +1128,7 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    refuse_key_on_admin_account(request, target.role, data.role)
     # The Users page does not offer it either: an admin demoting or disabling
     # themselves locks themselves out mid-session.
     if target.id == admin.id and (
@@ -1109,6 +1147,9 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
     _apply_user_change(target, changes, "is_active", data.is_active)
     _apply_pilot_link(target, changes, data, db)
     confirmed_change = _admin_email_change(target, changes, data.email)
+    for address in (target.email if "email" in changes else None, confirmed_change):
+        if address and email_change.address_taken(db, address, target.id):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN)
     _end_access_after_change(db, target, changes, current_session_id(request) if target.id == admin.id else None)
     if changes:
         log_action(db, admin.id, admin.display_name, "update", "user", target.id,
@@ -1124,9 +1165,13 @@ def update_user(user_id: int, data: UserUpdate, request: Request, admin: Annotat
 
 
 @router.post("/users/{user_id}/reset-password", responses=responses(404))
-def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: Annotated[User, Depends(require_admin)], db: DBSession):
-    """Reset another user's password without requiring the old one. Admin only."""
+def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, request: Request,
+                         admin: Annotated[User, Depends(require_admin)], db: DBSession):
+    """Reset another user's password without requiring the old one. Admin only,
+    signed in: an API key never sets a password someone could then sign in with."""
     from app.services.audit import log_action
+    if getattr(request.state, "api_token", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_RESETS_PASSWORD)
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
@@ -1134,6 +1179,8 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
     target.password_hash = hash_password(req.new_password)
     # Every session ends, no device stays trusted, and a dormant lock clears.
     password_reset_service.after_password_set(db, target)
+    # The old password may be known to someone else; its API keys go too.
+    api_tokens_service.revoke_owner_tokens(db, target, admin, "password reset")
     log_action(db, admin.id, admin.display_name, "password_reset", "user", target.id,
                target.username, details=f"Password reset by {admin.username} for {target.username}")
     db.commit()
@@ -1141,12 +1188,13 @@ def admin_reset_password(user_id: int, req: AdminResetPasswordRequest, admin: An
 
 
 @router.post("/users/{user_id}/end-sessions", responses=responses(404))
-def admin_end_sessions(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+def admin_end_sessions(user_id: int, request: Request, admin: Annotated[User, Depends(require_admin)], db: DBSession):
     """Sign a user out of every device and forget its trusted devices. Admin only, audited."""
     from app.services.audit import log_action
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    refuse_key_on_admin_account(request, target.role)
     ended = sessions_service.end_sessions(db, target.id)
     # A device that stayed trusted would skip the code at the next sign-in.
     trusted_devices.forget(db, target.id)
@@ -1157,13 +1205,14 @@ def admin_end_sessions(user_id: int, admin: Annotated[User, Depends(require_admi
 
 
 @router.post("/users/{user_id}/confirm-link", response_model=UserOut, responses=responses(400, 404, 503))
-def send_confirm_link(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+def send_confirm_link(user_id: int, request: Request, admin: Annotated[User, Depends(require_admin)], db: DBSession):
     """Email a confirmation link to a user's address that is not confirmed
     yet. Admin only, audited. Opening it confirms the address; nothing else
     changes."""
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    refuse_key_on_admin_account(request, target.role)
     if not (target.email or "").strip():
         raise HTTPException(status_code=400, detail="This user has no email address. Add one first.")
     if target.email_confirmed_at is not None:
@@ -1177,12 +1226,13 @@ USER_HAS_HISTORY = "This user has history in the system and cannot be deleted. D
 
 
 @router.delete("/users/{user_id}", responses=responses(400, 404, 409))
-def delete_user(user_id: int, admin: Annotated[User, Depends(require_admin)], db: DBSession):
+def delete_user(user_id: int, request: Request, admin: Annotated[User, Depends(require_admin)], db: DBSession):
     """Permanently delete a user account. Admin only. Cannot delete self."""
     from app.services.audit import log_action
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    refuse_key_on_admin_account(request, target.role)
     if target.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
     target_name = target.display_name

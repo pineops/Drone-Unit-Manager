@@ -103,13 +103,13 @@ describe('CompliancePage', () => {
   it('renders without crashing', async () => {
     mockMount()
     renderWithProviders(<CompliancePage />, { role: 'admin' })
-    expect(await screen.findByRole('heading', { name: 'Compliance', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Compliance', level: 2 })).toBeInTheDocument()
   })
 
   it('renders the compliance score and stat cards from a populated payload', async () => {
     mockMount()
     renderWithProviders(<CompliancePage />, { role: 'admin' })
-    expect(await screen.findByRole('heading', { name: 'Compliance', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Compliance', level: 2 })).toBeInTheDocument()
     expect(await screen.findByText('72')).toBeInTheDocument()   // score circle
     expect(screen.getByText('Expired Certs')).toBeInTheDocument()
     // attention item built from expired certs

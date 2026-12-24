@@ -83,19 +83,25 @@ def test_all_level_edit_can_reassign_pilot(client, db, supervisor_headers, linke
     assert resp.status_code == 200
 
 
-def test_create_for_other_pilot_is_allowed_and_needs_review(client, pilot_headers, pilot_user, db, linked_pilot):
+def test_create_for_other_pilot_is_refused(client, pilot_headers, db, linked_pilot):
     other = _other_pilot(db)
     resp = client.post(FLIGHTS_URL, headers=pilot_headers, json={"pilot_id": other.id, "date": "2026-02-01"})
+    assert resp.status_code == 403
+    assert db.query(Flight).filter(Flight.pilot_id == other.id).count() == 0
+
+
+def test_own_flight_needs_review_and_records_its_creator(client, pilot_headers, pilot_user, db, linked_pilot):
+    resp = client.post(FLIGHTS_URL, headers=pilot_headers, json={"pilot_id": linked_pilot.id, "date": "2026-02-01"})
     assert resp.status_code == 200
     assert resp.json()["review_status"] == NEEDS_REVIEW
     flight = db.query(Flight).filter(Flight.id == resp.json()["id"]).one()
     assert flight.created_by_id == pilot_user.id
 
 
-def test_creator_can_edit_flight_logged_for_other(client, db, pilot_headers, linked_pilot):
-    other = _other_pilot(db)
-    created = client.post(FLIGHTS_URL, headers=pilot_headers, json={"pilot_id": other.id}).json()
-    resp = client.patch(f"{FLIGHTS_URL}/{created['id']}", headers=pilot_headers, json={"purpose": "Training"})
+def test_creator_can_edit_flight_logged_for_other(client, db, pilot_headers, pilot_user, linked_pilot):
+    # Logged before 4.1.0, when a pilot could still log a flight for someone else.
+    flight = _flight(db, pilot_id=_other_pilot(db).id, created_by_id=pilot_user.id)
+    resp = client.patch(f"{FLIGHTS_URL}/{flight.id}", headers=pilot_headers, json={"purpose": "Training"})
     assert resp.status_code == 200
 
 

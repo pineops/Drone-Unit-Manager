@@ -5,7 +5,7 @@
   one, raise an admin alert and say so on the health page.
 * A restore takes the encrypted file and its secret key in one request. The
   key is used for that request only: never stored, never logged. A wrong key
-  changes nothing. A plain ZIP from before 4.0.0 still restores.
+  changes nothing. A plain ZIP (from before 4.0.0) is refused.
 * Before anything is replaced, a snapshot of both databases and the upload
   folder is written; the newest three are kept, and a restore whose snapshot
   fails replaces nothing.
@@ -28,7 +28,7 @@ from app.models.setting import Setting
 from app.routers import backup as backup_router
 from app.routers.backup import CONFIRM_RESTORE_TEXT, build_backup_archive
 from app.services import age_crypto, backup_jobs, restore_snapshot
-from tests.age_helpers import decrypt
+from tests.age_helpers import decrypt, restore_upload
 
 IMPORT_URL = "/api/backup/import"
 EXPORT_URL = "/api/backup/export"
@@ -53,7 +53,10 @@ def _encrypted_backup(db, public_key) -> bytes:
 
 
 def _restore(client, headers, content, **form):
+    """Restore content: an age file as it is, a plain ZIP sealed first."""
     form.setdefault("confirm_restore", CONFIRM_RESTORE_TEXT)
+    if not age_crypto.is_age_file(content[:len(age_crypto.AGE_HEADER)]):
+        return client.post(IMPORT_URL, headers=headers, **restore_upload(content, **form))
     return client.post(IMPORT_URL, headers=headers, data=form,
                        files={"file": ("b.zip.age", content, "application/octet-stream")})
 
@@ -230,16 +233,19 @@ def test_a_wrong_key_changes_nothing(client, db, admin_headers, backup_key, tmp_
     assert not (tmp_path / "restore-snapshots").exists()
 
 
-def test_a_plain_zip_from_an_older_version_still_restores(client, db, admin_headers, tmp_path, monkeypatch):
+def test_a_plain_zip_is_refused_and_changes_nothing(client, db, admin_headers, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
-    db.add(Pilot(first_name="Old", last_name="Format", status="active"))
-    db.commit()
     plain = build_backup_archive(db, include_telemetry=False)[0].read()
+    db.add(Pilot(first_name="Added", last_name="Later", status="active"))
+    db.commit()
 
-    resp = _restore(client, admin_headers, plain)
+    resp = client.post(IMPORT_URL, headers=admin_headers, data={"confirm_restore": CONFIRM_RESTORE_TEXT},
+                       files={"file": ("b.zip", plain, "application/zip")})
 
-    assert resp.status_code == 200, resp.text
-    assert _pilots(db) == ["Format"]
+    assert resp.status_code == 400
+    assert "not encrypted" in resp.json()["detail"]
+    assert _pilots(db) == ["Later"]
+    assert not (tmp_path / "restore-snapshots").exists()
 
 
 # Snapshot --------------------------------------------------------------------------

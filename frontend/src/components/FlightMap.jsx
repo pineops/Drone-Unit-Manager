@@ -181,13 +181,19 @@ export function FlightLocationsMap({ flights = [], height = '400px' }) {
   const bounds = markers.length > 1 ? markers.map(m => [m.takeoff_lat, m.takeoff_lon]) : null
 
   return (
-    <div style={{ height }} className="rounded-xl overflow-hidden border border-border relative z-0">
+    <div style={{ height }} role="region" aria-label="Map of flight takeoff locations"
+      aria-describedby="flight-locations-map-note" className="rounded-xl overflow-hidden border border-border relative z-0">
+      {/* Markers stay out of the Tab order: with hundreds of them a keyboard user
+          could not get past the map. The same flights are on the Flights page. */}
+      <p id="flight-locations-map-note" className="sr-only">
+        {markers.length} takeoff locations. The same flights are listed, with their details, on the Flights page.
+      </p>
       <MapContainer center={center} zoom={10} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
         <MapTiles attribution="&copy; OpenStreetMap" />
         {markers.map(f => (
-          <Marker key={f.id} position={[f.takeoff_lat, f.takeoff_lon]}>
+          <Marker key={f.id} position={[f.takeoff_lat, f.takeoff_lon]} keyboard={false}>
             <Popup>
-              <Link to={`/flights/${f.id}`} style={{ color: '#818cf8' }}>{f.date || 'No date'}</Link>
+              <Link to={`/flights/${f.id}`} style={{ color: '#3730a3', textDecoration: 'underline' }}>{f.date || 'No date'}</Link>
               <br />{f.pilot_name || 'Unknown pilot'}
               <br />Purpose: {f.purpose || 'None'}
             </Popup>

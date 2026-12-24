@@ -24,11 +24,13 @@ fields are compared as whole numbers whatever type they are stored as, so "7"
 cannot pass for something other than 7; text fields are compared as stored.
 """
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 import sys
-from collections import Counter
 from datetime import datetime, timezone
 
 DIFFERENCES = 3
@@ -70,6 +72,7 @@ HELD = (
 # text and compared as stored, so "007" and "7" stay two titles.
 NUMERIC_FIELDS = {"legal_hold", "file_size", "file_size_bytes"}
 LINKS = (("photo_flights", "flight_id", "flights"), ("photo_incidents", "incident_id", "incidents"))
+_MULTISET_MODULUS = 1 << 256
 
 
 def _norm(value):
@@ -176,15 +179,35 @@ def _point_columns(conn) -> set[str]:
     return {r[1] for r in conn.execute(_POINT_COLUMNS)}
 
 
-def _points(conn, flights: set, columns: list[str]) -> dict:
-    """Each watched flight's points as a multiset over the given columns."""
-    points = {f: Counter() for f in flights}
+class _PointTally:
+    """A flight's points as a count and a keyed multiset hash, as the in-app
+    restore compares them (routers/backup.py): the sum of each point's HMAC,
+    so order does not matter, a point that appears twice counts twice, and
+    memory stays the same however many points there are."""
+
+    def __init__(self, key: bytes):
+        self.key, self.count, self.total = key, 0, 0
+
+    def add(self, point: tuple) -> None:
+        digest = hmac.new(self.key, repr(point).encode(), hashlib.sha256).digest()
+        self.count += 1
+        self.total = (self.total + int.from_bytes(digest, "big")) % _MULTISET_MODULUS
+
+    def __eq__(self, other) -> bool:
+        return (self.count, self.total) == (other.count, other.total)
+
+    __hash__ = None
+
+
+def _points(conn, flights: set, columns: list[str], key: bytes) -> dict:
+    """Each watched flight's points, over the given columns, as a _PointTally."""
+    points = {f: _PointTally(key) for f in flights}
     if conn is None or "telemetry_points" not in _tables(conn):
         return points
     for r in conn.execute(_POINTS, (json.dumps(sorted(flights)),)):
         flight = _norm(r["flight_id"])
         if flight in points:
-            points[flight][tuple(_norm(r[c]) for c in columns)] += 1
+            points[flight].add(tuple(_norm(r[c]) for c in columns))
     return points
 
 
@@ -194,7 +217,8 @@ def _flights_with_different_points(live_t, new_t, flights: set) -> set:
     mine_cols, their_cols = _point_columns(live_t), _point_columns(new_t)
     shared = (mine_cols & their_cols) if mine_cols and their_cols else (mine_cols | their_cols)
     columns = sorted(shared - {"id", "flight_id"})
-    mine, theirs = _points(live_t, flights, columns), _points(new_t, flights, columns)
+    key = secrets.token_bytes(32)  # new for each run, so no file can be built to match
+    mine, theirs = _points(live_t, flights, columns, key), _points(new_t, flights, columns, key)
     return {f for f in flights if mine[f] != theirs[f]}
 
 

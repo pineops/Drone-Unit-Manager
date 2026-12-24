@@ -57,12 +57,14 @@ def digest_address(db: Session, user: User, pref: NotificationPreference) -> str
 
 def _build_pending_approvals(db: Session) -> list[dict] | None:
     from app.models.flight_approval import FlightPlan
+    from app.services.local_time import display_zone
     pending = db.query(FlightPlan).filter(FlightPlan.status == "pending").all()
     if not pending:
         return None
+    zone = display_zone(db)
     return [
-        {"id": p.id, "title": p.title or f"Flight Plan #{p.id}",
-         "submitted_by_id": p.submitted_by_id, "date": str(p.date_planned) if p.date_planned else "TBD"}
+        {"id": p.id, "title": p.title or f"Flight Plan #{p.id}", "submitted_by_id": p.submitted_by_id,
+         "date": p.date_planned.astimezone(zone).strftime("%Y-%m-%d %H:%M") if p.date_planned else "TBD"}
         for p in pending
     ]
 

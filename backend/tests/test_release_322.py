@@ -74,7 +74,7 @@ def test_api_token_expiry_still_works(client, db, admin_headers):
     """Expiry compares an aware "now" with the stored time; both must be UTC."""
     from app.models.api_token import ApiToken
 
-    created = client.post("/api/api-tokens", json={"name": "t", "read_only": True, "expires_in_days": 1},
+    created = client.post("/api/api-tokens", json={"name": "t", "permissions": {"fleet.view": "yes"}, "expires_in_days": 1},
                           headers=admin_headers)
     assert created.status_code == 200, created.text
     assert _parse(created.json()["expires_at"]).tzinfo is not None

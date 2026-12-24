@@ -252,7 +252,7 @@ def test_own_email_change_ends_the_other_sessions_only(client, db, pilot_user, m
 def test_theme_change_keeps_every_session(client, pilot_user):
     here = session_cookie(pilot_user)
     elsewhere = session_cookie(pilot_user)
-    client.patch(ME, headers=cookie_headers(here), json={"theme": "dark"})
+    client.patch(ME, headers=cookie_headers(here), json={"theme": "carbon-amber"})
     assert client.get(ME, headers=cookie_headers(elsewhere)).status_code == 200
 
 
