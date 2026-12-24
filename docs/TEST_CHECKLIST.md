@@ -187,7 +187,7 @@ Test from a completely clean database. Check each item as you go.
 - [ ] Download/view document
 - [ ] File type restriction enforced (no .exe, etc.)
 
-## 27. Photo Gallery
+## 27. Media
 - [ ] Upload a photo — file accepted
 - [ ] Thumbnail displays in grid (not broken image)
 - [ ] Click photo — lightbox shows full image (not just filename text)
@@ -345,7 +345,7 @@ Setup: create one login each for Supervisor, Pilot and Viewer (for example `<sup
 | 24. Compliance | | |
 | 25. Reports | | |
 | 26. Documents | | |
-| 27. Photo Gallery | | |
+| 27. Media | | |
 | 28. Email Digest | | |
 | 29. Audit Log | | |
 | 30. Cross-References | | |

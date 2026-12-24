@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useConfirm } from '@/hooks/useConfirm'
 import { ownsRecord } from '@/lib/ownership'
 import { sortVehicles, sortPilotsActiveFirst, vehicleDisplayName } from '@/lib/formatters'
-import { changedFields, formatDateTime, utcIsoToZonedInput, zonedInputToUtcIso } from '@/lib/utils'
+import { changedFields, formatDateTime, utcIsoToZonedInput, fieldToUtcIso } from '@/lib/utils'
 import {
   ClipboardCheck, Plus, Filter, X, Loader2, Check, Ban, Clock,
   ChevronDown, ChevronUp, Cloud, Download, Pencil, RotateCcw,
@@ -56,7 +56,7 @@ function planPayload(fields, editing) {
     if (value === '') {
       if (editing) data[key] = null
       else delete data[key]
-    } else if (key === 'date_planned') data[key] = zonedInputToUtcIso(value) // the unit's wall clock to UTC
+    } else if (key === 'date_planned') data[key] = fieldToUtcIso(value, 'Planned Date/Time') // the unit's wall clock to UTC
     else if (PLAN_INT_FIELDS.includes(key)) data[key] = Number.parseInt(value, 10)
     else if (PLAN_FLOAT_FIELDS.includes(key)) data[key] = Number.parseFloat(value)
   }

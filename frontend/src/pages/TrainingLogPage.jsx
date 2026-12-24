@@ -359,7 +359,7 @@ export default function TrainingLogPage() {
                   {canEditSome && (
                     <td className="px-2" onClick={e => e.stopPropagation()}>
                       {canEditLog(t) && (
-                        <button onClick={() => handleDelete(t.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label="Delete">
+                        <button onClick={() => handleDelete(t.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label={`Delete training log ${t.date}, ${t.title}`}>
                           <Trash2 className="w-4 h-4" />
                         </button>
                       )}

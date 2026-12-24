@@ -86,7 +86,7 @@ The application is one Docker image that runs behind a Caddy reverse proxy (two 
 - Severity levels, resolution workflow, corrective actions
 - Linked to flights, pilots, and vehicles
 
-### Photo Gallery and Document Storage
+### Media and Document Storage
 - Photo uploads with date grouping and lightbox viewer
 - Batch upload support
 - Folder-based document storage with system folders

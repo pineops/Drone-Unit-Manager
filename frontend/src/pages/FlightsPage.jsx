@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { api } from '@/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/contexts/ToastContext'
-import { changedFields, flightSavedMessage, formatDistance, formatDuration, normalizeDateValue, showPickerSafely, zonedInputToUtcIso } from '@/lib/utils'
+import { changedFields, flightSavedMessage, formatDistance, formatDuration, normalizeDateValue, showPickerSafely, fieldToUtcIso } from '@/lib/utils'
 import { ownsFlight } from '@/lib/ownership'
 import { sortByName, sortVehicles, sortPilotsActiveFirst, vehicleDisplayName, telemetryLabel } from '@/lib/formatters'
 import { Plus, Search, CheckCircle, ChevronUp, ChevronDown, Pencil, X, Check, Download, Loader2, Copy, Trash2, History } from 'lucide-react'
@@ -85,8 +85,8 @@ function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachmen
     // The time inputs are wall clock in the display zone; the API stores UTC.
     // A missing date or duration is filled from the times by the API.
     try {
-      if (data.takeoff_time) data.takeoff_time = zonedInputToUtcIso(data.takeoff_time)
-      if (data.landing_time) data.landing_time = zonedInputToUtcIso(data.landing_time)
+      if (data.takeoff_time) data.takeoff_time = fieldToUtcIso(data.takeoff_time, 'Takeoff Time')
+      if (data.landing_time) data.landing_time = fieldToUtcIso(data.landing_time, 'Landing Time')
     } catch (err) {
       toast.error(err.message) // a time the clocks skip
       return

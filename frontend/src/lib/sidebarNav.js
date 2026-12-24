@@ -67,7 +67,7 @@ export const NAV_ITEMS = [
   { to: '/operating-authority', icon: Stamp, label: 'Operating Authority', group: 'Compliance', view: 'authority.view' },
   { to: '/alerts', icon: Bell, label: 'Alerts', group: 'Compliance', view: 'alerts.view' },
   { to: '/incidents', icon: AlertTriangle, label: 'Activity Reports', group: 'Compliance', view: 'incidents.view' },
-  { to: '/media', icon: Camera, label: 'Photo Gallery', group: 'Media & Reports', view: 'files.view' },
+  { to: '/media', icon: Camera, label: 'Media', group: 'Media & Reports', view: 'files.view' },
   { to: '/documents', icon: FolderOpen, label: 'Documents', group: 'Media & Reports', view: 'files.view' },
   { to: '/reports', icon: FileText, label: 'Reports', group: 'Media & Reports', view: REPORT_KEYS },
   { to: '/settings', icon: Settings, label: 'Settings', group: 'System' },

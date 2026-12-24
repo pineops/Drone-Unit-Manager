@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test'
 
 // Sidebar link label -> route. The label is the visible NavLink text; some
-// labels differ from their route (e.g. "Activity Reports" -> /incidents,
-// "Photo Gallery" -> /media), so map explicitly. Update here if the Sidebar
+// labels differ from their route (e.g. "Activity Reports" -> /incidents),
+// so map explicitly. Update here if the Sidebar
 // (frontend/src/components/layout/Sidebar.jsx) changes.
 export const SECTIONS = {
   Dashboard: '/',
@@ -23,7 +23,7 @@ export const SECTIONS = {
   Compliance: '/compliance',
   Alerts: '/alerts',
   'Activity Reports': '/incidents',
-  'Photo Gallery': '/media',
+  Media: '/media',
   Documents: '/documents',
   Reports: '/reports',
   Settings: '/settings',

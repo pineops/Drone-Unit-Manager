@@ -175,7 +175,7 @@ describe('FlightPlansPage', () => {
       await user.type(field, '2026-03-08T02:30')
       await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
 
-      expect(await screen.findByText(/does not exist in America\/Chicago/)).toBeInTheDocument()
+      expect(await screen.findByText(/^Planned Date\/Time: 2026-03-08 02:30 does not exist in America\/Chicago/)).toBeInTheDocument()
       expect(patched).toBe(false)
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     } finally {

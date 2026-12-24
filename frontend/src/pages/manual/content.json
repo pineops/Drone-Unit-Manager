@@ -32,7 +32,7 @@
         "steps": [
           "Open the app address in your browser. The setup screen appears.",
           "On the **Organization** step, enter **Organization Name**, pick your **Time Zone**, enter **Your Name** and **Email Address**. Your name and email address are required: sign-in codes go to the address, so you need it to sign in again. Then choose **Continue**.",
-          "On the **Create Admin Account** step, choose a **Username** and a **Password**, and type the password again in **Confirm Password**.",
+          "On the **Create Admin Account** step, choose a **Username** (it cannot contain @) and a **Password**, and type the password again in **Confirm Password**.",
           "Enter the **Install Token** (see the notes below), then choose **Create Account & Start**.",
           "On the next screen, set up any of the optional items you want: **Organization Logo**, **Skydio Integration**, email sending, and **Initial Flight Log Import**. Each one is separate, so skip what you do not need. Set up email sending before you sign out, or the next sign-in needs the command in **Sign-in security**.",
           "Choose **Go to Dashboard**."
@@ -149,7 +149,7 @@
         "summary": "Sign in with the username and password an admin gave you, then the code the app emails you. Your account is created by an admin, not by you.",
         "steps": [
           "Open the app address in your browser.",
-          "Enter your **Username** and **Password**. Both are case-sensitive.",
+          "Enter your **Username or email** (the email address on your account) and **Password**. The username and password are case-sensitive; the email address is not.",
           "Choose **Sign In**.",
           "If the app asks for a **Sign-in code**, open the email it sent to the address on your account, enter the 6 digits (you can paste them) and choose **Verify Code**."
         ],
@@ -2382,14 +2382,14 @@
   },
   {
     "id": "media",
-    "title": "Photo Gallery",
+    "title": "Media",
     "topics": [
       {
         "id": "browsing-photos",
         "title": "Browsing the photo gallery",
         "summary": "The gallery keeps photos from flights, training and events in one place, grouped by the date they were taken.",
         "steps": [
-          "Choose **Photo Gallery** in the sidebar.",
+          "Choose **Media** in the sidebar.",
           "Scroll down the date groups, or type in **Search photos...** to narrow the list.",
           "Choose a photo to open it large. Use the left and right arrow keys to move to the next photo, and Escape to close.",
           "Choose the info icon in the large view to see the title, description, date, file size and pilots."
@@ -2404,7 +2404,7 @@
         "title": "Uploading photos",
         "summary": "Add one photo or several at once, and say who is in them and when they were taken.",
         "steps": [
-          "On **Photo Gallery**, choose **Upload**. If the gallery is empty, choose **Upload First Photo**.",
+          "On **Media**, choose **Upload**. If the gallery is empty, choose **Upload First Photo**.",
           "Choose the photos. You can pick several at once.",
           "Add a **Title**, a **Description** and the **Date Taken** if you want to. All three are optional.",
           "Tick the pilots under **Associated Pilots** if they are in the photos.",
@@ -2530,7 +2530,7 @@
           "Restoring and placing a legal hold are for supervisors and admins by default. Only admins can release a hold or purge.",
           "A file on legal hold shows a lock. It cannot be edited, deleted or purged until the hold is released. It can still be moved to another folder.",
           "Purging removes the file from the server and cannot be undone.",
-          "The window works the same for photos. Choose **Recently deleted** on **Photo Gallery**.",
+          "The window works the same for photos. Choose **Recently deleted** on **Media**.",
           "The reason for a release is kept in the audit log. Releasing a hold and purging need an admin signed in to the app; an API token cannot do either."
         ]
       }
@@ -2712,7 +2712,7 @@
         "steps": [
           "Open **Settings**, then the **Users** tab.",
           "In **User Management**, choose **Add User**.",
-          "Fill in **Username**, **Display Name**, **Email** and **Password**. The email is required: sign-in codes and reset links go to it. The password needs at least 12 characters.",
+          "Fill in **Username**, **Display Name**, **Email** and **Password**. The username cannot contain @. The email is required: sign-in codes and reset links go to it. The password needs at least 12 characters.",
           "Pick the **Role**: Admin, Supervisor, Pilot or Viewer.",
           "Under **Link to Pilot**, pick the pilot record that belongs to this person, then choose **Create User**.",
           "To change a role later, use the menu in the **Role** column.",

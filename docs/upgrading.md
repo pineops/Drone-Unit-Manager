@@ -73,6 +73,13 @@ without it every visitor shares the proxy's address.
   loses it. The finished file waits in `backups/exports` in the data folder
   until the next export or a restart. Scripts can keep using
   `GET /api/backup/export`, which still streams the backup.
+- **Sign in with a username or the account's email address.** Text with an
+  @ is taken as an email address (capitals do not matter) and never as a
+  username. The sign-in limits count against the account however it is
+  named. A new username cannot contain @. An existing account whose username
+  has an @ signs in with its email address.
+- **A completed password reset clears the account's failed sign-in counts**,
+  so the new password is not refused for failures made with the old one.
 
 ## 4.0.0: what changes on upgrade
 

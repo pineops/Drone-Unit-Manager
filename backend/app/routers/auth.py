@@ -14,6 +14,7 @@ from typing import Annotated
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,7 @@ from app.services import sessions as sessions_service
 from app.services.audit_capture import set_actor
 from app.database import get_db
 from app.models.sign_in import EmailChange
-from app.models.user import User
+from app.models.user import User, email_key
 from app.schemas.user import (
     AdminResetPasswordRequest, ChangePasswordRequest, CodeRequest, EmailChangeRequest, LoginRequest, LoginResponse,
     ProfileUpdate, SetupRequest, TokenRequest, UserCreate, UserOut, UserUpdate,
@@ -671,10 +672,23 @@ def send_sign_in_code(db: Session, request: Request, response: Response, user: U
     return LoginResponse(status="code_sent")
 
 
+def _account_named(db: Session, typed: str) -> tuple[str, User | None]:
+    """The account the sign-in text names, and the name its limits count under.
+    Text with an @ is an email address, matched as the unique index compares
+    addresses and never as a username; other text is the username, exactly.
+    The limits count under the account's username however it was named, so
+    naming it by address gains no extra tries."""
+    if "@" in typed:
+        user = db.query(User).filter(func.lower(User.email) == email_key(typed)).first()
+        return (user.username if user else typed), user
+    return typed, db.query(User).filter(User.username == typed).first()
+
+
 @router.post("/login", response_model=LoginResponse, responses=responses(400, 401, 403, 429, 503),
              dependencies=[Depends(rate_limits.ceiling("sign-in"))])
 def login(req: LoginRequest, request: Request, response: Response, db: DBSession):
-    """Check a username and password, then sign in or email a code.
+    """Check a username (or the account's email address) and password, then
+    sign in or email a code.
 
     Answers "signed_in" (the session cookie is set) or "code_sent" (the code
     went to the account's address and the next step is /login/code). Who needs
@@ -691,17 +705,17 @@ def login(req: LoginRequest, request: Request, response: Response, db: DBSession
     check_sign_in_origin(request)
     client_ip = _client_ip(request)
     ip_blocks.refuse_if_blocked(db, client_ip)
-    attempt = policy.take_attempt("password_ip", policy.password_ip_key(req.username, client_ip))
+    name, user = _account_named(db, req.username)
+    attempt = policy.take_attempt("password_ip", policy.password_ip_key(name, client_ip))
     if not attempt.ok:
         _refuse(attempt.retry_after, "Too many sign-in attempts for this account from this network.")
     from app.services.audit import log_action
-    user = db.query(User).filter(User.username == req.username).first()
     if not user or not verify_password(req.password, user.password_hash):
         # On the missing-user path run a bcrypt verify against a dummy hash so
         # both branches cost one bcrypt op (mitigates username enumeration).
         if not user:
             verify_password(req.password, _DUMMY_HASH)
-        policy.count_password_failure(req.username)
+        policy.count_password_failure(name)
         ip_blocks.count_ip_failure(client_ip)
         log_action(db, None, req.username, "login_failed", "auth",
                    ip_address=client_ip,

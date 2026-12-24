@@ -396,7 +396,7 @@ export default function MissionLogPage() {
                   {canEditSome && (
                     <td className="px-2" onClick={e => e.stopPropagation()}>
                       {canEditLog(m) && (
-                        <button onClick={() => handleDelete(m.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label="Delete">
+                        <button onClick={() => handleDelete(m.id)} className="text-muted-foreground hover:text-destructive p-1" aria-label={`Delete mission log ${m.date}, ${m.title}`}>
                           <Trash2 className="w-4 h-4" />
                         </button>
                       )}

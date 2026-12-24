@@ -4,7 +4,7 @@ import { api, getSection } from '@/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { ownsFlight } from '@/lib/ownership'
 import { useToast } from '@/contexts/ToastContext'
-import { formatDuration, normalizeDateValue, metersToFeet, mpsToMph, formatTime, utcIsoToZonedInput, zonedInputToUtcIso, changedFields, flightSavedMessage, showPickerSafely, roundCoord } from '@/lib/utils'
+import { formatDuration, normalizeDateValue, metersToFeet, mpsToMph, formatTime, utcIsoToZonedInput, fieldToUtcIso, changedFields, flightSavedMessage, showPickerSafely, roundCoord } from '@/lib/utils'
 import { sortByName, sortVehicles, sortPilotsActiveFirst, vehicleDisplayName, telemetryLabel } from '@/lib/formatters'
 import { ArrowLeft, MapPin, Save, RefreshCw, Loader2, Download } from 'lucide-react'
 import { QuadcopterIcon } from '@/components/icons/QuadcopterIcon'
@@ -184,8 +184,8 @@ function buildFlightPayload(changes) {
   else delete data.duration_seconds
   Object.keys(data).forEach(k => { if (data[k] === '') data[k] = null })
   for (const k of NUMBER_FIELDS) if (data[k] != null) data[k] = Number.parseFloat(data[k])
-  if (data.takeoff_time) data.takeoff_time = zonedInputToUtcIso(data.takeoff_time)
-  if (data.landing_time) data.landing_time = zonedInputToUtcIso(data.landing_time)
+  if (data.takeoff_time) data.takeoff_time = fieldToUtcIso(data.takeoff_time, 'Takeoff Time')
+  if (data.landing_time) data.landing_time = fieldToUtcIso(data.landing_time, 'Landing Time')
   return data
 }
 

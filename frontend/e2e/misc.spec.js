@@ -15,7 +15,7 @@ import { test, expect } from '@playwright/test'
 //   - Calendar: h1 "Calendar", FullCalendar (.fc) renders a month title + day grid.
 //   - Documents: folder sidebar h2 "Folders" + "Document Storage" empty-state (no
 //     folder selected on load).
-//   - Media: h1 "Photo Gallery"; with no photos seeded it shows the "No Photos Yet"
+//   - Media: h2 "Media"; with no photos seeded it shows the "No Photos Yet"
 //     empty state.
 //   - Reports: h2 "Report Builder" + "Report Preview". Generate (default Flight
 //     Summary) -> POST /reports/generate -> preview renders a result section.
@@ -89,8 +89,9 @@ test.describe('settings + feature-area walks', () => {
   })
 
   test('media: photo gallery renders', async ({ page }) => {
-    await goto(page, 'Photo Gallery', /\/media(?:$|[/?])/)
-    await expect(page.getByRole('heading', { name: 'Photo Gallery', exact: true })).toBeVisible({ timeout: 15_000 })
+    await goto(page, 'Media', /\/media(?:$|[/?])/)
+    // The top bar's h1 says Media too; the page's own heading is in main.
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Media', exact: true })).toBeVisible({ timeout: 15_000 })
     // No photos seeded -> the gallery shows its empty state.
     await expect(page.getByRole('heading', { name: 'No Photos Yet' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('alert')).toHaveCount(0)

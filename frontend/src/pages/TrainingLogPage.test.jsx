@@ -41,6 +41,14 @@ describe('TrainingLogPage', () => {
     expect(screen.getByText('Sgt Lee')).toBeInTheDocument()
   })
 
+  it('names the record on each delete button', async () => {
+    mockMount()
+    renderWithProviders(<TrainingLogPage />, { role: 'admin' })
+    await screen.findByText('Night Ops Recurrent')
+    expect(screen.getAllByRole('button', { name: /^Delete training log/ }).map(b => b.getAttribute('aria-label')))
+      .toEqual(['Delete training log 2026-05-01, Night Ops Recurrent', 'Delete training log 2026-05-02, Initial Cert'])
+  })
+
   it('shows the empty state when there are no training logs', async () => {
     mockMount({ trainings: () => HttpResponse.json([]) })
     renderWithProviders(<TrainingLogPage />, { role: 'admin' })

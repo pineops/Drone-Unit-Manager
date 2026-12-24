@@ -25,7 +25,7 @@ const NAV = [
   { label: 'Fleet Health', url: '/fleet-health', view: 'fleet.view' },
   { label: 'Certifications', url: '/certifications', view: 'certifications.view' },
   { label: 'Maintenance', url: '/maintenance', view: 'maintenance.view' },
-  { label: 'Photo Gallery', url: '/media', view: 'files.view' },
+  { label: 'Media', url: '/media', view: 'files.view' },
   { label: 'Documents', url: '/documents', view: 'files.view' },
   { label: 'Reports', url: '/reports', view: REPORT_KEYS },
   { label: 'Compliance', url: '/compliance' },

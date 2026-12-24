@@ -15,10 +15,11 @@ from app.config import settings
 from app.models.audit_log import AuditLog
 from app.models.notification_preference import NotificationPreference
 from app.models.setting import Setting
-from app.models.sign_in import EmailChange, EmailCode, PasswordReset, SignInLink, TrustedDevice
+from app.models.sign_in import AuthThrottle, EmailChange, EmailCode, PasswordReset, SignInLink, TrustedDevice
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.services import email_codes
+from app.services.sign_in_policy import THROTTLE_LIMITS
 from tests.conftest import ADMIN_PASSWORD, PILOT_PASSWORD
 from tests.session_auth import (
     CODE_URL, LOGIN_URL, Mailbox, cookie_headers, ready_for_codes, response_cookie,
@@ -327,6 +328,25 @@ def test_a_reset_unlocks_the_account(client, db, ready, pilot_user, mail):
     db.expire_all()
     assert db.get(User, pilot_user.id).locked_at is None
     assert _actions(db, "unlock")
+    assert sign_in(client, "pilot", NEW_PASSWORD).status_code == 200
+
+
+def test_a_reset_clears_the_failed_password_counts(client, db, ready, pilot_user, mail):
+    """Failures with the old password refused this address; the reset proves
+    the mailbox, so the new password is not refused for them."""
+    _confirmed(db, pilot_user)
+    db.add(AuthThrottle(kind="password_ip", key="pilot|198.51.100.20", at=datetime.now(timezone.utc)))
+    db.add(AuthThrottle(kind="password_ip", key="pilotx|198.51.100.20", at=datetime.now(timezone.utc)))
+    db.commit()
+    for _ in range(THROTTLE_LIMITS["password_ip"]):
+        assert _password(client, "pilot", "Wrong1Password").status_code == 401
+    assert _password(client, "pilot", PILOT_PASSWORD).status_code == 429
+    client.post(FORGOT, json={"identifier": "pilot"})
+    assert client.post(RESET, json={"token": mail.last_token(), "new_password": NEW_PASSWORD}).status_code == 200
+    db.expire_all()
+    # Every address's count for this account goes; another account's stays.
+    assert [(t.kind, t.key) for t in db.query(AuthThrottle).filter(AuthThrottle.kind.in_(("password", "password_ip")))] \
+        == [("password_ip", "pilotx|198.51.100.20")]
     assert sign_in(client, "pilot", NEW_PASSWORD).status_code == 200
 
 

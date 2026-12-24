@@ -149,7 +149,7 @@ export default function MediaPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Camera className="w-6 h-6 text-primary" />
-          <h2 className="text-xl font-semibold text-foreground">Photo Gallery</h2>
+          <h2 className="text-xl font-semibold text-foreground">Media</h2>
           <span className="text-sm text-muted-foreground">({photos.length} photos)</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">

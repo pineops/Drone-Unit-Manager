@@ -337,9 +337,25 @@ export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
   // A wall time the clocks skip has no moment the zone shows it at: refuse it
   // rather than save the hour before or after.
   if (utcIsoToZonedInput(utc, tz) !== wall.slice(0, 16)) {
-    throw new Error(`${wall.replace('T', ' ')} does not exist in ${tz}: the clocks skip it. Pick another time.`)
+    throw new Error(`${wall.replace('T', ' ')} does not exist in ${tz} (the clocks skip it). Pick another time.`)
   }
   return utc
+}
+
+/**
+ * zonedInputToUtcIso in the display zone, for a form field: an error names the
+ * field, since a form can have more than one time.
+ * @param {string} wall - datetime-local value.
+ * @param {string} field - The field's visible label, e.g. 'Takeoff Time'.
+ * @returns {string|null} UTC ISO string, or null if empty.
+ * @throws {Error} As zonedInputToUtcIso, with the field's label in front.
+ */
+export function fieldToUtcIso(wall, field) {
+  try {
+    return zonedInputToUtcIso(wall)
+  } catch (err) {
+    throw new Error(`${field}: ${err.message}`)
+  }
 }
 
 /**
