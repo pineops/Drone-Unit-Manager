@@ -46,4 +46,38 @@ describe('useFocusTrap', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(opener).toHaveFocus()
   })
+
+  it('lets only the newest of two stacked dialogs trap Tab', async () => {
+    function Named({ name }) {
+      const ref = useRef(null)
+      useFocusTrap(ref, true)
+      return (
+        <div ref={ref} role="dialog" aria-label={name}>
+          <button type="button">{name} one</button>
+          <button type="button">{name} two</button>
+        </div>
+      )
+    }
+    function Stacked() {
+      const [top, setTop] = useState(false)
+      return (
+        <>
+          <Named name="Under" />
+          <button type="button" onClick={() => setTop(true)}>Open top</button>
+          {top && <Named name="Top" />}
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    render(<Stacked />)
+    await user.click(screen.getByRole('button', { name: 'Open top' }))
+    expect(screen.getByRole('button', { name: 'Top one' })).toHaveFocus()
+
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Top two' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Top one' })).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'Top two' })).toHaveFocus()
+  })
 })

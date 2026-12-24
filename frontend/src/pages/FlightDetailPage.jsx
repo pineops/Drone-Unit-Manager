@@ -609,7 +609,11 @@ export default function FlightDetailPage() {
   const canReview = can('flights.review')
 
   const handleSave = async () => {
-    const payload = buildFlightPayload(changedFields(initialEditForm(flight), editForm))
+    let payload
+    try { payload = buildFlightPayload(changedFields(initialEditForm(flight), editForm)) } catch (err) {
+      toast.error(err.message) // a takeoff or landing time the clocks skip
+      return
+    }
     if (Object.keys(payload).length === 0) {
       setEditing(false)
       return

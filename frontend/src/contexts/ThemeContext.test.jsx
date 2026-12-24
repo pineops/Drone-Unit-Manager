@@ -121,6 +121,18 @@ describe('applySavedTheme', () => {
     expect(result.current.theme).toBe('white-sandstone')
   })
 
+  it('shows the saved theme again after a pick fails to save', async () => {
+    server.use(http.patch('/api/auth/me', () => new HttpResponse(null, { status: 500 })))
+    const { result } = renderTheme()
+    act(() => result.current.applySavedTheme('sandstone'))
+
+    await act(async () => { await result.current.setTheme('carbon-amber') })
+    // The pick never reached the profile; a change made elsewhere shows.
+    act(() => result.current.applySavedTheme('white-sandstone'))
+
+    expect(result.current.theme).toBe('white-sandstone')
+  })
+
   it('shows the profile again after picking back the theme it already has', async () => {
     server.use(http.patch('/api/auth/me', () => HttpResponse.json({})))
     const { result } = renderTheme()

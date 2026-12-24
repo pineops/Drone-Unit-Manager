@@ -84,7 +84,11 @@ function PlanModal({ plan, pilots, vehicles, currentUser, canAssignAny, onSave, 
         return
       }
     }
-    const data = planPayload(editing ? changedFields(initial, form) : form, editing)
+    let data
+    try { data = planPayload(editing ? changedFields(initial, form) : form, editing) } catch (err) {
+      toast.error(err.message) // a planned time the clocks skip
+      return
+    }
     if (editing && Object.keys(data).length === 0) { onClose(); return }
     setSaving(true)
     try { await onSave(data) } finally { setSaving(false) }

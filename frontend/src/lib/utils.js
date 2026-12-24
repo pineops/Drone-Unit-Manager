@@ -298,6 +298,8 @@ export function utcIsoToZonedInput(iso, tz = getDisplayTimezone()) {
  * @param {string} wall - datetime-local value.
  * @param {string} [tz] - IANA zone; defaults to the configured display zone.
  * @returns {string|null} UTC ISO string, or null if empty.
+ * @throws {Error} When `wall` is a time the clocks skip in `tz` (the hour lost
+ *   to a daylight-saving change); the message says so, for the form to show.
  */
 export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
   if (!wall) return null
@@ -306,6 +308,7 @@ export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
     return Number.isNaN(d.getTime()) ? null : d.toISOString().replace('.000Z', 'Z')
   }
   if (!tz) return toLocal()
+  let utc
   try {
     const [datePart, timePart] = wall.split('T')
     const [y, mo, d] = datePart.split('-').map(Number)
@@ -326,11 +329,17 @@ export function zonedInputToUtcIso(wall, tz = getDisplayTimezone()) {
     // daylight-saving change from the moment meant; take the offset again at
     // the first guess, so the moment is the one the zone shows as `wall`.
     const first = asUTC - offsetAt(asUTC)
-    return new Date(asUTC - offsetAt(first)).toISOString().replace('.000Z', 'Z')
+    utc = new Date(asUTC - offsetAt(first)).toISOString().replace('.000Z', 'Z')
   } catch {
     // Invalid IANA zone name (e.g. from a raw API write bypassing the UI dropdowns).
     return toLocal()
   }
+  // A wall time the clocks skip has no moment the zone shows it at: refuse it
+  // rather than save the hour before or after.
+  if (utcIsoToZonedInput(utc, tz) !== wall.slice(0, 16)) {
+    throw new Error(`${wall.replace('T', ' ')} does not exist in ${tz}: the clocks skip it. Pick another time.`)
+  }
+  return utc
 }
 
 /**

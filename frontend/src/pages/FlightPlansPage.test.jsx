@@ -159,6 +159,30 @@ describe('FlightPlansPage', () => {
     }
   })
 
+  it('refuses a planned time the clocks skip and sends nothing', async () => {
+    setDisplayTimezone('America/Chicago')
+    try {
+      let patched = false
+      mockMount({ plans: () => HttpResponse.json([{ ...PLANS[0], date_planned: '2026-03-07T14:00:00Z' }]) })
+      server.use(http.patch('/api/flight-plans/:id', () => { patched = true; return HttpResponse.json(PLANS[0]) }))
+      const { user } = renderWithProviders(<FlightPlansPage />, { role: 'admin' })
+      await screen.findByText('River Patrol')
+      await user.click(screen.getAllByRole('button', { name: 'Edit plan' })[0])
+      const dialog = await screen.findByRole('dialog')
+      const field = within(dialog).getByLabelText('Planned Date/Time *')
+
+      await user.clear(field)
+      await user.type(field, '2026-03-08T02:30')
+      await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+      expect(await screen.findByText(/does not exist in America\/Chicago/)).toBeInTheDocument()
+      expect(patched).toBe(false)
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    } finally {
+      setDisplayTimezone(null)
+    }
+  })
+
   it('edit clears an emptied field with null', async () => {
     let body = null
     mockMount()

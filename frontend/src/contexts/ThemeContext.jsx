@@ -59,7 +59,9 @@ export function ThemeProvider({ children }) {
     try {
       await api.patch('/auth/me', { theme })
     } catch {
-      // User might not be logged in yet
+      // User might not be logged in yet. The pick was not saved, so it no
+      // longer holds back the profile's theme.
+      if (picked.current === theme) picked.current = null
     }
   }, [])
 

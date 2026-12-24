@@ -248,6 +248,12 @@ describe('timezone-aware formatting (America/Chicago)', () => {
     expect(zonedInputToUtcIso('2026-11-01T12:00', 'America/New_York')).toBe('2026-11-01T17:00:00Z')
   })
 
+  it('zonedInputToUtcIso refuses a wall time the clocks skip', () => {
+    expect(() => zonedInputToUtcIso('2026-03-08T02:30', 'America/Chicago')).toThrow(/does not exist in America\/Chicago/)
+    // The hour after the gap still converts.
+    expect(zonedInputToUtcIso('2026-03-08T03:30', 'America/Chicago')).toBe('2026-03-08T08:30:00Z')
+  })
+
   it('zonedInputToUtcIso round-trips a zoned wall value back to UTC Z', () => {
     expect(zonedInputToUtcIso('2026-06-24T11:26', 'America/Chicago')).toBe('2026-06-24T16:26:00Z')
   })

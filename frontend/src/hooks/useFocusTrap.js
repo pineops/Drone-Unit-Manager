@@ -2,13 +2,17 @@ import { useLayoutEffect } from 'react'
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
+// The open traps, newest last. Only the newest handles Tab, so a dialog
+// opened over another (search over the photo viewer) keeps focus.
+const openTraps = []
+
 /**
  * Keep keyboard focus inside a dialog while it is open: Tab and Shift+Tab
  * wrap around inside `ref`, focus outside it moves in (to the first control,
  * unless something inside already has it), and on close focus goes back to
  * where it was before. A layout effect, so a caller that focuses a control
  * in its own layout effect calls this hook first and the opener is recorded
- * before that focus moves.
+ * before that focus moves. With dialogs stacked, only the newest one traps.
  * @param {React.RefObject<HTMLElement>} ref - The dialog element.
  * @param {boolean} active - Whether the dialog is open.
  */
@@ -16,6 +20,8 @@ export function useFocusTrap(ref, active) {
   useLayoutEffect(() => {
     if (!active) return undefined
     const before = document.activeElement
+    const entry = {}
+    openTraps.push(entry)
     // Sorted into document order: not every DOM returns a selector list's
     // matches in that order.
     const focusable = () => (ref.current
@@ -25,7 +31,7 @@ export function useFocusTrap(ref, active) {
       : [])
 
     const onKey = (e) => {
-      if (e.key !== 'Tab' || !ref.current) return
+      if (e.key !== 'Tab' || !ref.current || openTraps.at(-1) !== entry) return
       const items = focusable()
       if (items.length === 0) {
         e.preventDefault()
@@ -49,6 +55,7 @@ export function useFocusTrap(ref, active) {
     if (ref.current && !ref.current.contains(document.activeElement)) focusable()[0]?.focus()
     return () => {
       document.removeEventListener('keydown', onKey)
+      openTraps.splice(openTraps.indexOf(entry), 1)
       if (before && typeof before.focus === 'function' && document.contains(before)) before.focus()
     }
   }, [ref, active])

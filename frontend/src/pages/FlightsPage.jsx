@@ -31,6 +31,7 @@ function ModalInput({ id, label, value, onChange, ...props }) {
 function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachments, onSave, onClose, initial, ownPilotId, canAssignAny }) {
   // Below edit at All a user may only log flights for their own pilot record.
   const choosable = canAssignAny ? pilots : pilots.filter(p => p.id === ownPilotId)
+  const toast = useToast()
   const keepsInitialPilot = initial?.pilot_id && (canAssignAny || initial.pilot_id === ownPilotId)
   const defaultPilot = canAssignAny ? null : ownPilotId
   const startPilot = keepsInitialPilot ? initial.pilot_id : defaultPilot
@@ -83,8 +84,13 @@ function FlightModal({ pilots, vehicles, purposes, batteries, sensors, attachmen
     for (const k of FLIGHT_NUMBER_FIELDS) if (k in data) data[k] = Number.parseFloat(data[k])
     // The time inputs are wall clock in the display zone; the API stores UTC.
     // A missing date or duration is filled from the times by the API.
-    if (data.takeoff_time) data.takeoff_time = zonedInputToUtcIso(data.takeoff_time)
-    if (data.landing_time) data.landing_time = zonedInputToUtcIso(data.landing_time)
+    try {
+      if (data.takeoff_time) data.takeoff_time = zonedInputToUtcIso(data.takeoff_time)
+      if (data.landing_time) data.landing_time = zonedInputToUtcIso(data.landing_time)
+    } catch (err) {
+      toast.error(err.message) // a time the clocks skip
+      return
+    }
     setSaving(true)
     try { await onSave(data) } finally { setSaving(false) }
   }
