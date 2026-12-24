@@ -126,12 +126,12 @@ export function FlightPathMap({ telemetry = [], takeoffLat, takeoffLon, landingL
           <Polyline positions={path} pathOptions={{ color: '#818cf8', weight: 3, opacity: 0.8 }} />
         )}
         {takeoffLat != null && takeoffLon != null && (
-          <Marker position={[takeoffLat, takeoffLon]}>
+          <Marker position={[takeoffLat, takeoffLon]} alt="Takeoff">
             <Popup>Takeoff</Popup>
           </Marker>
         )}
         {landingLat != null && landingLon != null && (
-          <Marker position={[landingLat, landingLon]}>
+          <Marker position={[landingLat, landingLon]} alt="Landing">
             <Popup>Landing</Popup>
           </Marker>
         )}
@@ -157,7 +157,7 @@ export function LocationPickerMap({ lat, lon, onSelect, height = '400px' }) {
       <MapContainer center={center} zoom={12} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
         <MapTiles attribution="&copy; OpenStreetMap" />
         {lat != null && lon != null && (
-          <Marker position={[lat, lon]}>
+          <Marker position={[lat, lon]} alt="Selected location">
             <Popup>Selected: {lat.toFixed(5)}, {lon.toFixed(5)}</Popup>
           </Marker>
         )}

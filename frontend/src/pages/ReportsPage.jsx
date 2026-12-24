@@ -375,8 +375,8 @@ export default function ReportsPage() {
                     <div className="flex items-center justify-between mb-1">
                       <p className="text-sm font-medium text-foreground">Pilots</p>
                       <div className="flex gap-2 text-xs">
-                        <button type="button" onClick={selectAllPilots} className="text-primary hover:underline">Select all</button>
-                        <button type="button" onClick={clearAllPilots} className="text-muted-foreground hover:underline">Clear</button>
+                        <button type="button" onClick={selectAllPilots} className="min-h-6 text-primary hover:underline">Select all</button>
+                        <button type="button" onClick={clearAllPilots} className="min-h-6 text-muted-foreground hover:underline">Clear</button>
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground mb-1">Leave empty to include all</p>
@@ -413,8 +413,8 @@ export default function ReportsPage() {
                     <div className="flex items-center justify-between mb-1">
                       <p className="text-sm font-medium text-foreground">Vehicles</p>
                       <div className="flex gap-2 text-xs">
-                        <button type="button" onClick={selectAllVehicles} className="text-primary hover:underline">Select all</button>
-                        <button type="button" onClick={clearAllVehicles} className="text-muted-foreground hover:underline">Clear</button>
+                        <button type="button" onClick={selectAllVehicles} className="min-h-6 text-primary hover:underline">Select all</button>
+                        <button type="button" onClick={clearAllVehicles} className="min-h-6 text-muted-foreground hover:underline">Clear</button>
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground mb-1">Leave empty to include all</p>

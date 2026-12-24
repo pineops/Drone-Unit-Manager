@@ -320,6 +320,15 @@ describe('FlightsPage', () => {
     expect(screen.getByLabelText('Select all flights on this page')).toBeInTheDocument()
   })
 
+  it('gives the row review and telemetry buttons a 24px target (WCAG 2.5.8)', async () => {
+    const flight = { ...FLIGHTS[1], has_telemetry: true, telemetry_synced: true }
+    mockMount({ flights: () => HttpResponse.json({ flights: [flight], total: 1, total_pages: 1 }) })
+    renderWithProviders(<FlightsPage />, { role: 'supervisor' })
+    const row = (await screen.findByRole('link', { name: 'Bob Roy' })).closest('tr')
+    expect(within(row).getByRole('button', { name: 'Reviewed' })).toHaveClass('min-h-6')
+    expect(within(row).getByRole('button', { name: 'Telemetry ✓' })).toHaveClass('min-h-6')
+  })
+
   describe('selection bar', () => {
     const bulkControls = () => [
       screen.getByLabelText('Reassign pilot for selected flights'),

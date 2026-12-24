@@ -287,6 +287,7 @@ export default function AirspacePage() {
             {selectedPoint && (
               <Marker
                 position={selectedPoint}
+                title="Selected point"
                 icon={L.divIcon({
                   className: '',
                   iconSize: [16, 16],
@@ -301,6 +302,7 @@ export default function AirspacePage() {
               <Marker
                 key={ac.icao}
                 position={[ac.lat, ac.lon]}
+                title={ac.callsign || ac.icao || 'Aircraft'}
                 icon={aircraftIcon(ac.track, getAltColor(ac.alt_baro))}
               >
                 <Popup className="themed-popup">

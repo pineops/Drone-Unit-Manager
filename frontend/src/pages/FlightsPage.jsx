@@ -759,7 +759,7 @@ export default function FlightsPage() {
                         const nextLabel = next === 'reviewed' ? 'Reviewed' : 'Needs Review'
                         return (
                           <button type="button" onClick={async (e) => { e.stopPropagation(); try { await api.patch(`/flights/${f.id}/review-status`, { review_status: next }); load() } catch (err) { toast.error(err.message) } }}
-                            className={`${badgeCls} cursor-pointer hover:brightness-110`} title={`Click to mark ${nextLabel}`}>{label}</button>
+                            className={`${badgeCls} min-h-6 items-center cursor-pointer hover:brightness-110`} title={`Click to mark ${nextLabel}`}>{label}</button>
                         )
                       }
                       return <span className={badgeCls}>{label}</span>
@@ -769,7 +769,7 @@ export default function FlightsPage() {
                       if (!label) return null
                       const cls = `text-[10px] leading-none ${f.has_telemetry ? 'text-success' : 'text-muted-foreground'}`
                       return canReview
-                        ? <button type="button" onClick={async (e) => { e.stopPropagation(); try { await api.patch(`/flights/${f.id}/telemetry-status`, { telemetry_synced: !f.telemetry_synced }); load() } catch (err) { toast.error(err.message) } }} className={`${cls} cursor-pointer hover:text-foreground`} title={f.telemetry_synced ? 'Click to let sync look for telemetry again' : 'Click to stop sync looking for telemetry'}>{label}</button>
+                        ? <button type="button" onClick={async (e) => { e.stopPropagation(); try { await api.patch(`/flights/${f.id}/telemetry-status`, { telemetry_synced: !f.telemetry_synced }); load() } catch (err) { toast.error(err.message) } }} className={`${cls} min-h-6 inline-flex items-center cursor-pointer hover:text-foreground`} title={f.telemetry_synced ? 'Click to let sync look for telemetry again' : 'Click to stop sync looking for telemetry'}>{label}</button>
                         : <span className={cls}>{label}</span>
                     })()}
                   </div>
