@@ -68,7 +68,7 @@
   --destructive: #a23c27;
   --destructive-fg: #ffffff;
   --border-color: #d3c6ad;
-  --input: #d3c6ad;
+  --input: #7f7667;
   --ring: #88531f;
   --sidebar: #ddd0b8;
   --sidebar-fg: #2e2a23;
@@ -103,7 +103,7 @@
   --destructive: #a23c27;
   --destructive-fg: #ffffff;
   --border-color: #dedad2;
-  --input: #dedad2;
+  --input: #86837d;
   --ring: #8f5a28;
   --sidebar: #e6e1d6;
   --sidebar-fg: #1f1d1a;
@@ -139,15 +139,15 @@
   --destructive: #f87171;
   --destructive-fg: #1f0a0a;
   --border-color: #2a2a2a;
-  --input: #2a2a2a;
+  --input: #747474;
   --ring: #d97706;
   --sidebar: #101010;
   --sidebar-fg: #ededed;
   --sidebar-accent: #202020;
   --success: #4ade80;
   --success-bg: rgba(74, 222, 128, 0.16);
-  --warning: #60a5fa;
-  --warning-bg: rgba(96, 165, 250, 0.16);
+  --warning: #74b0fb;
+  --warning-bg: rgba(116, 176, 251, 0.16);
   --info: #22d3ee;
   --info-bg: rgba(34, 211, 238, 0.16);
   --danger: #fca5a5;
@@ -170,9 +170,27 @@
   color: var(--popover-fg);
 }
 
+/* Borders take the theme's border color unless a class gives another. In the
+   base layer, so border color classes (border-primary, border-red-500) win. */
+@layer base {
+  * {
+    border-color: var(--border-color);
+  }
+  /* A form field's border is what shows where to type, so it reaches 3:1
+     against every surface it sits on (WCAG 1.4.11); card and table borders
+     stay soft. */
+  :is(input, select, textarea) {
+    border-color: var(--input);
+  }
+}
+@layer utilities {
+  :is(input, select, textarea).border-border {
+    border-color: var(--input);
+  }
+}
+
 /* Interactive feel */
 * {
-  border-color: var(--border-color);
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);

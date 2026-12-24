@@ -183,7 +183,8 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
                 cn(
                   'flex items-center gap-3 px-4 py-2.5 mx-2 rounded-lg text-sm transition-all duration-150 hover:translate-x-0.5',
                   isActive
-                    ? 'bg-primary/10 text-primary border-l-2 border-primary font-medium'
+                    // Dark text for 4.5:1 on the tint; the icon and edge carry the accent.
+                    ? 'bg-primary/10 text-sidebar-foreground [&>svg]:text-primary border-l-2 border-primary font-medium'
                     : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground'
                 )
               }
@@ -247,7 +248,7 @@ export function Sidebar({ mobileOpen, onMobileClose }) {
       <div className="border-t border-border p-3">
         {(!collapsed || mobileOpen) && user && (
           <div className="flex items-center gap-2 px-2 mb-2">
-            <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-medium">
+            <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-sm font-medium">
               {user.display_name?.charAt(0) || 'U'}
             </div>
             <div className="flex-1 min-w-0">

@@ -211,6 +211,15 @@ describe('THEMES export', () => {
     }
   })
 
+  it('sets the default border color in the base layer, so border classes win', async () => {
+    // Unlayered, `* { border-color }` beat every border color class:
+    // border-primary and border-red-500 all drew the plain border.
+    const css = await readIndexCss()
+    const unlayered = css.slice(css.indexOf('/* Interactive feel */'))
+    expect(unlayered.slice(0, unlayered.indexOf('}'))).not.toContain('border-color:')
+    expect(css).toMatch(/@layer base \{\s*\* \{\s*border-color: var\(--border-color\);/)
+  })
+
   it('keeps the sidebar visibly distinct from the working area', async () => {
     // The complaint that started this: nearly every theme had a sidebar within
     // a few luminance points of the background, so chrome and content read as
@@ -273,9 +282,27 @@ describe('theme contrast (WCAG 2.2 AA, 4.5:1 for text)', () => {
       }
       for (const status of ['success', 'warning', 'info', 'danger']) {
         // Status text on its own chip: the -bg token is the status colour at 16%.
+        // 4.6, not 4.5: the browser blends the 16% fill with its own rounding,
+        // and 4.52 here measured 4.497 on screen.
         const ratio = contrast(pick(status), tint(pick(status), 0.16, pick('card')))
-        if (ratio < 4.5) failing.push(`${status} on its chip ${ratio.toFixed(2)}`)
+        if (ratio < 4.6) failing.push(`${status} on its chip ${ratio.toFixed(2)}`)
       }
+      // The current page in the sidebar: its label on the 10% primary tint.
+      const current = tint(pick('primary'), 0.1, pick('sidebar'))
+      const label = contrast(pick('sidebar-fg'), current)
+      if (label < 4.5) failing.push(`sidebar-fg on the current-page tint ${label.toFixed(2)}`)
+      expect(failing).toEqual([])
+    })
+
+    it(`${id} gives form fields and the current-page marker 3:1 (WCAG 1.4.11)`, async () => {
+      const pick = themeTokens(await readIndexCss(), id)
+      const failing = []
+      for (const surface of ['bg', 'card', 'popover', 'secondary']) {
+        const ratio = contrast(pick('input'), pick(surface))
+        if (ratio < 3) failing.push(`field border on ${surface} ${ratio.toFixed(2)}`)
+      }
+      const marker = contrast(pick('primary'), tint(pick('primary'), 0.1, pick('sidebar')))
+      if (marker < 3) failing.push(`current-page icon and edge ${marker.toFixed(2)}`)
       expect(failing).toEqual([])
     })
   }
